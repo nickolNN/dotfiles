@@ -36,11 +36,10 @@ describe('stepAgentEnv', () => {
     expect(env.PI_AGENT_ROOM).toBeUndefined();
   });
 
-  it('не ходит в pi.dev: каталог и версия отключены, телеметрия выключена', () => {
+  it('не ходит в pi.dev: каталог и версия отключены', () => {
     const env = stepAgentEnv({ PATH: '/usr/bin' });
 
     expect(env.PI_OFFLINE).toBe('1');
     expect(env.PI_SKIP_VERSION_CHECK).toBe('1');
-    expect(env.PI_TELEMETRY).toBe('0');
   });
 });

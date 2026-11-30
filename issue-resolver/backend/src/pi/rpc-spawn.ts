@@ -81,7 +81,6 @@ export function stepAgentEnv(
   if (skillAllow !== undefined) env.PI_SKILL_ALLOW = skillAllow;
   env.PI_OFFLINE = '1';
   env.PI_SKIP_VERSION_CHECK = '1';
-  env.PI_TELEMETRY = '0';
   return env;
 }
 
