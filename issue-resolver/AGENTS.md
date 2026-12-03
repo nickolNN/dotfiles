@@ -42,6 +42,13 @@ Which document answers which question:
   fails without it.
 - Verification before reporting done: `npx tsc --noEmit` in `shared/`,
   `backend/`, `frontend/`, then `npx vitest run` in each.
+- A suite run is evidence only for the tree it started on. Write `HEAD`, the
+  wall-clock start and `free -m` into the log as the first line, and check that
+  no source file has an mtime past that stamp before you believe the result.
+- Acceptance of a commit runs against the commit, not the working directory:
+  `git checkout-index -a -f --prefix=/tmp/verify/`, then `node_modules` built
+  from symlinks with `@issue-resolver/*` pointed inside the copy. A dirty tree
+  carries other waves' edits, so its green log proves nothing about what lands.
 
 ## Language
 
