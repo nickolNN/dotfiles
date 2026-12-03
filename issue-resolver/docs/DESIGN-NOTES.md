@@ -43,6 +43,23 @@ exists…`). Without that rule an idle issue accepted a second `pending` and the
   execution order drifted away from the numbering (`#2 → #4 → #3` in a real run).
 - An iteration only becomes terminal through `completed`/`failed`; anything else
   leaves `startNextPendingIteration` never firing.
+- **`pending` is a claim on the next free slot, not a start.** Whoever frees the
+  slot starts it, so every path that frees one calls `startNextPendingIteration`:
+  the tail of `runIssueIteration`, `POST /iterations/:id/queue` (a draft queued
+  while the issue is idle) and the sessionless branch of
+  `POST /iterations/:id/abort` (an orphaned `running` row). `resumePendingIterations`
+  does the same at boot, after `reconcileInterruptedRuns`, because a restart kills
+  the process that would have fired the trigger. A status flip on its own is not a
+  start: the queue route used to only write `pending`, so a draft queued 28 minutes
+  after the running iteration had finished waited for a trigger that had already
+  happened (DS 2.0 iteration 26, zero `step_runs`, an hour in `pending`).
+- The one-agent-per-issue guard lives in `startNextPendingIteration` — it returns
+  early while the issue has a `running` or `preparing` iteration — and not in its
+  callers, so a new trigger cannot start a second pipeline by forgetting the check.
+- `runIssueIteration` re-reads the iteration row before preparing and returns a
+  terminal row as it is. Abort during preparation writes `cancelled`, and without
+  that read the prepare→run path resurrected the cancelled iteration to `running`
+  and ran the whole pipeline.
 - `refine` runs before `resolve` because the planner must not ask the user for
   what the task already states.
 - Stage outcomes survive a restart only inside one iteration and one plan:
@@ -373,12 +390,24 @@ one never runs the DDL.
 
 - The planner's primary output is a decision, not a document: how big the task
   is, and how many executors/stages it takes. `plan.md` is the executor's brief —
-  it reaches the execution step as `Task brief` (read from `plan.md`, capped at
-  12 000 characters, falling back to `summary`), so decisions settled in the
-  interview are not re-litigated downstream. Past the cap the prompt carries the
-  leading part plus a pointer to `plan.md`, which the executor can read in full;
-  the truncation is announced as a warning in the live log rather than silently
-  shortening the brief. Two more guards keep the prompt's rules observable
+  it reaches the execution step as `Task brief` (read from `plan.md`, falling back
+  to `summary`), so decisions settled in the interview are not re-litigated
+  downstream. The block always says `plan.md` at the working-folder root is the
+  authoritative text, so the inlined part is a convenience, never the source:
+  the engine inlines the leading 12 000 characters (`REFINED_PLAN_CHAR_LIMIT`),
+  and past that the executor reads the file. The cut is a **section** boundary —
+  the last heading that still leaves at least half the budget inside the excerpt
+  (`MIN_EXCERPT`), so no section is chopped mid-sentence — and when no heading
+  fits that window the cut falls back to a plain slice at the limit. Either way
+  the excerpt names the sections that fell outside, the `Task brief` block tells
+  the executor to read them before touching code, and the truncation is announced
+  as a warning in the live log rather than silently shortening the brief. The
+  planner is not asked to fit the cap: `step-refine.md` states the inline budget
+  as a fact about the engine and forbids measuring or trimming the draft, because
+  the cap costs nothing but the squeezing burned refine's self-retry budget on
+  `wc -c` loops and cut the acceptance criteria — the sections the prompt lists
+  last — out of the brief the `test` step relies on.
+  Two more guards keep the prompt's rules observable
   instead of trusted: a missing `plan.md` and a brief that cites `file.ts:335`
   both surface as warnings in the run log (`planShapeWarnings`) — the planner's
   boundary is prose, so its violation has to be visible somewhere mechanical. Sizing comes before the plan:
@@ -487,6 +516,18 @@ one never runs the DDL.
 - Deletion subscribes to SSE **before** issuing `DELETE`, otherwise the fast
   phases and `issue_deleted` are missed; a timeout drops the placeholder and
   warns that the task may be partially deleted.
+- The delete timeout (`DELETE_TIMEOUT_MS`, 15s) is a **stall detector, not a
+  total-duration deadline** (`views/tasks-list/useIssueDelete.ts`). It is re-armed
+  on every `issue_deleting` phase and **cancelled outright once the DB record is
+  gone** (`removing_container` / `removing_workspace`). The record is deleted at
+  `removing_db_record`, so from that point the task *is* deleted; the remaining
+  container removal and `rm -rf` of the workspace (Angular `node_modules` can take
+  far longer than 15s) are best-effort background cleanup. The old fixed deadline
+  waited for `issue_deleted` at the very end and fired during that normal slow
+  cleanup, so every real-world delete showed «Таймаут удаления… обновите страницу»
+  even though it succeeded. Progress is still shown through the phases and the
+  card is removed on `issue_deleted`; only a genuine pre-DB-removal stall now
+  raises the notice.
 
 ## 9. Workspace, files, security
 
@@ -609,6 +650,13 @@ one never runs the DDL.
   `resetPortAllocator`), so registry isolation between tests is a known gap, and a
   devops-run case that passes alone but fails in the full suite is a candidate for
   registry pollution rather than timing.
+- The same suite is flaky for a second, unrelated reason: these cases bind **real**
+  ports, so a listener left by an earlier file in the same run makes a later
+  allocation succeed with a different port and the entry-reuse assertion fails. Three
+  runs of one committed tree gave three different answers — `iteration-dev-server`, then
+  `devops-run`, then 105/105 — while every pair of those files run alone was green. Treat
+  a single dev-server failure in a full run as unproven: re-run the file in isolation
+  before believing it, and never conclude "memory pressure" from one log.
 - `stopDevServerProcess` refuses any `pid` that is not a positive integer *before* it
   looks at the cwd. `issues.dev_server_pid` is written from a spawn result, but it is read
   back after a restart and can arrive as `0` from a dirty row, and the stop path signals
@@ -625,6 +673,13 @@ one never runs the DDL.
   so a `mapper.ts` filter would fix only what the UI sees while decisions keep using the
   dead pid. `updated_at` is deliberately not bumped: it marks task progress, and a row
   that only lost a leftover process should not reorder the task list.
+- The read path normalizes the same pair: `toIssue` computes one `devServerAlive`
+  predicate and nulls `dev_server_port` together with `dev_server_pid`, so a GET/PUT can
+  never report a live port with a dead process - the task list badge is gated on the port
+  alone (`TaskCard.tsx:56`), so a pid-only filter would fix the detail panel and keep the
+  list lying. The two normalizations are not redundant: the projection hides the stale
+  pair from clients, only the boot sweep frees the number for `allocateDevPort`, because
+  the allocator reads the column, not the API.
 - `remoteBranchState` answers `exists | missing | unknown`, and only `missing` refuses
   the write. Failing open on a network timeout is a choice: refusing to edit because a
   git host hiccuped is worse than a clone error that lands in the apply's own `step_run`,
@@ -918,3 +973,65 @@ one never runs the DDL.
   `MAX_PIPELINE_ATTEMPTS` never appears as a literal in markdown.
 - `bin/embed-screenshots.mjs` is idempotent and exits 1 when placeholders or a
   screenshot file survive — the caller turns that into a warning, not a failure.
+- `blocked → needs_input` is **refine's alone** (`resolveStepReport` normalizes any
+  other step's `blocked` to `failed`). The reason is a specific dead end: a
+  `blocked` *result* means the agent finished, so there is no live session and no
+  `extension_ui_request` — the old step-agnostic mapping parked the iteration in
+  `needs_input` with **no question event**, and the UI had nothing to render or
+  answer (issue `8d8b82c6`, review parked 40 min). Only refine asks the user; a
+  review/test/devops blocker is a `critical` finding that routes back to
+  `resolve`, not a human park. When refine *does* park (a `blocked` result),
+  `parkNeedsInput` in `iteration/runner.ts` emits a `question` event carrying the
+  `summary`, and answering it resumes via `iteration-resume.ts` (re-run from the
+  parked refine with the answer as feedback). The `question` tool is gated to
+  interactive refine in `pi/extensions/question.ts` (`PI_SKILL_ALLOW` unset or
+  contains `refine`, and never `PI_REFINE_AUTONOMOUS=1`), so a non-refine agent
+  cannot ask live either.
+- After refine the pipeline never waits for a human — the user walks away during
+  grilling and expects the task to finish on its own. Three rules enforce it in
+  `nextStepDecision` (`shared/src/workflow.ts`): (1) budget exhaustion
+  (`attempt + 1 > MAX_PIPELINE_ATTEMPTS`) is terminal `iteration_failed`, not the
+  old `needs_input(max_attempts)` park — the `needs_input` transition kind was
+  removed entirely; (2) a blocking finding of `kind: 'plan'` routes to a `replan`
+  transition (back to refine), bounded by the same attempt budget; (3) a blocking
+  finding of `kind: 'decision'` is terminal `iteration_failed` — an irreversible
+  choice the code cannot settle is diagnosed, not guessed and not asked.
+  `FindingKind` (`defect`/`plan`/`decision`) lives in `shared/src/status.ts`;
+  `defect` is the default and still routes to `resolve`.
+- A `replan` runs refine in **autonomous mode**: `runner.ts` sets
+  `refineAutonomous`, `step-execution.ts` spawns with `round: roundStep(step) &&
+  !autonomous` and `PI_REFINE_AUTONOMOUS=1` (read by `question.ts`), and
+  `step-prompt.ts` prepends an `AUTONOMOUS RE-PLAN` block telling the agent to
+  revise `plan.md` from the blocking findings without asking and to record its
+  choices in the report's `decisions` array. The first refine stays interactive
+  (`refineAutonomous` starts false, read-and-reset before each refine run). The
+  refine self-retry (3) and pipeline-attempt (5) budgets are deliberately
+  unchanged — a replan consumes a pipeline attempt, it is not a new multiplier.
+- `pr` reuses the checked-out branch when it is already a feature branch
+  (`workspace.branch.startsWith('feature/')` in `pr-publish.ts`) instead of
+  always deriving `featureBranchName(title, id)`. The old behaviour invented a
+  second branch name from the issue id on a continuation run, force-pushed a new
+  branch and opened a second MR while the first stayed open (issue `8d8b82c6`).
+  `workspace.branch` is the prepared/checked-out branch — resolve leaves the tree
+  uncommitted and never switches branches — so no extra git call is needed. The
+  MR base still comes from `base_branch`; a task whose `base_branch` is itself a
+  feature branch is a separate data concern this does not redesign.
+- Two autonomy holes the first cut left, both closed: (1) `resolveStepReport`
+  exempted refine from the `blocked → failed` normalization unconditionally, so
+  an **autonomous** re-plan that returned `blocked` still parked `needs_input`
+  with the question tool disabled — a silent wait after the human left. The
+  exemption is now interactive-refine-only (`step !== refine || input.autonomous`),
+  and `step-cycle.ts` threads `autonomous` into `resolveStepReport`; an autonomous
+  refine `blocked` becomes `failed` and routes terminally. (2) `runner.ts` read
+  `refineAutonomous` and reset it to false in the same breath, so a refine
+  self-retry or gate-retry after a replan ran **interactive** again (round/question
+  re-enabled) and could ask the user. The flag is now sticky for the refine step
+  (`if (step !== refine) refineAutonomous = false`) and clears only when the
+  pipeline leaves refine. Prose alone ("do not report blocked") never enforced
+  either — the gate is the normalization and the sticky flag.
+- Autonomous `decisions` reach the human through the narrative, not the JSON: the
+  report step (`report-run/`) reads `iterations/<n>/.<step>.md` and the repo, while
+  `.issue-step-result.json` is overwritten by the next step. `output-contract.md`
+  therefore tells every step to write its `decisions` into its narrative too;
+  otherwise the report's "surface every autonomous decision" promise had no
+  source to read.
