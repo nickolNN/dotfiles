@@ -198,6 +198,10 @@ export async function prepareIssueWorkspace(
           .run();
       } else {
         releaseIssueDevPorts(input.issueId);
+        db.update(issues)
+          .set({ dev_server_port: null, dev_server_pid: null })
+          .where(eq(issues.id, input.issueId))
+          .run();
         devServerProblem = `dev server не запущен: нет ${repoName}/DEV_SERVER.sh`;
         console.error(`prepare: ${devServerProblem} (issue=${input.issueId})`);
       }
@@ -235,6 +239,10 @@ export async function prepareIssueWorkspace(
     return prepared;
   } catch (error) {
     releaseIssueDevPorts(input.issueId);
+    db.update(issues)
+      .set({ dev_server_port: null, dev_server_pid: null })
+      .where(eq(issues.id, input.issueId))
+      .run();
     console.error('workspace preparation failed', error);
     const failedAt = nowIso();
     const message = messageOf(error);

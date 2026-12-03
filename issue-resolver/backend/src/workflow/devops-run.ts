@@ -318,7 +318,7 @@ export async function runDevopsAgent(
     if (portAllocatedNow && ok === 0) {
       deps.db
         .update(issues)
-        .set({ dev_server_port: null })
+        .set({ dev_server_port: null, dev_server_pid: null })
         .where(eq(issues.id, input.issueId))
         .run();
       releaseIssueDevPorts(input.issueId);

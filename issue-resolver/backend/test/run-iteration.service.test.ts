@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -430,6 +431,67 @@ describe('runIssueIteration — прямой вызов', () => {
         db.select().from(issues).where(eq(issues.id, issueId)).get()?.status,
       ).toBe('failed');
       expect(pi.calls).toHaveLength(0);
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  it('prepareIssueWorkspace: падение prepare снимает пару dev_server с задачи', async () => {
+    const db = createDb(':memory:');
+    const { issueId, iteration } = seedIteration(db, ['resolve']);
+    const { deps, git } = makeDeps();
+    deps.workspaceRoot = mkdtempSync(join(tmpdir(), 'issue-resolver-'));
+    const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1e6)'], {
+      stdio: 'ignore',
+    });
+    db.update(issues)
+      .set({ dev_server_port: 5198, dev_server_pid: child.pid ?? null })
+      .where(eq(issues.id, issueId))
+      .run();
+    git.failNextWith(new Error('clone refused'));
+    const errorSpy = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+
+    try {
+      await expect(
+        prepareIssueWorkspace(db, deps, {
+          issueId,
+          iterationId: iteration.id,
+          repositories,
+        }),
+      ).rejects.toThrow('clone refused');
+
+      const row = db.select().from(issues).where(eq(issues.id, issueId)).get();
+      expect(row?.dev_server_port).toBeNull();
+      expect(row?.dev_server_pid).toBeNull();
+    } finally {
+      errorSpy.mockRestore();
+      child.kill('SIGKILL');
+    }
+  });
+
+  it('prepareIssueWorkspace: старт точки входа без DEV_SERVER.sh обнуляет пару', async () => {
+    const db = createDb(':memory:');
+    const { issueId, iteration } = seedIteration(db, ['resolve']);
+    const { deps } = makeDeps();
+    deps.workspaceRoot = mkdtempSync(join(tmpdir(), 'issue-resolver-'));
+    deps.devopsFactory = () =>
+      new FakeDevOpsAgent({ success: true, instructions: '# Run' });
+    db.update(issues)
+      .set({ dev_server_port: 5197, dev_server_pid: 12_345 })
+      .where(eq(issues.id, issueId))
+      .run();
+    const errorSpy = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+
+    try {
+      await prepareIssueWorkspace(db, deps, { issueId, iterationId: iteration.id, repositories });
+
+      const row = db.select().from(issues).where(eq(issues.id, issueId)).get();
+      expect(row?.dev_server_port).toBeNull();
+      expect(row?.dev_server_pid).toBeNull();
     } finally {
       errorSpy.mockRestore();
     }
