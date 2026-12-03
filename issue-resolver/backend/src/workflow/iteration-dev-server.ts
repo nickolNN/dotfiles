@@ -91,19 +91,22 @@ export async function restartDevServerForIteration(
       .set({ dev_server_port: null, dev_server_pid: null })
       .where(eq(issues.id, issueId))
       .run();
-    if (!existsSync(join(workspaceDir, entryName, DEV_SERVER_SCRIPT))) {
-      deps.sse.publish({
-        type: 'workspace_progress',
-        issueId,
-        data: JSON.stringify({
-          step: WorkspaceProgressStep.dev_server,
-          repo: entryName,
-          status: WorkspaceProgressStatus.warning,
-          message: `${DEV_SERVER_SCRIPT} не найден`,
-        }),
-        ts: nowIso(),
-      });
-    }
+    const missingScript = !existsSync(
+      join(workspaceDir, entryName, DEV_SERVER_SCRIPT),
+    );
+    deps.sse.publish({
+      type: 'workspace_progress',
+      issueId,
+      data: JSON.stringify({
+        step: WorkspaceProgressStep.dev_server,
+        repo: entryName,
+        status: WorkspaceProgressStatus.warning,
+        message: missingScript
+          ? `${DEV_SERVER_SCRIPT} не найден`
+          : 'не удалось запустить dev-сервер',
+      }),
+      ts: nowIso(),
+    });
     return;
   }
 

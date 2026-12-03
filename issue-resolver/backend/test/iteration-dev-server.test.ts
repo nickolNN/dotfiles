@@ -308,6 +308,36 @@ describe('restartDevServerForIteration — точка входа из issue_repo
     expect(await allocateDevPort('other-issue')).toBe(stored);
   });
 
+  it('невсполняемый DEV_SERVER.sh даёт warning и не оставляет висящий порт', async () => {
+    const db = createDb(':memory:');
+    const root = tempRoot();
+    const { issueId, repoDir } = seedIssue(db, root);
+    makeClonedRepo(repoDir);
+    seedRepositoryRow(db, issueId, { dev_server: true });
+    writeDevServerScript(repoDir, 'touch started.txt');
+    chmodSync(join(repoDir, 'DEV_SERVER.sh'), 0o644);
+    const stored = await allocateDevPort(issueId);
+    db.update(issues)
+      .set({ dev_server_port: stored, dev_server_pid: null })
+      .where(eq(issues.id, issueId))
+      .run();
+
+    const events = await restart(db, root, issueId);
+
+    expect(existsSync(join(repoDir, 'started.txt'))).toBe(false);
+    const row = issueRow(db, issueId);
+    expect(row?.dev_server_port).toBeNull();
+    expect(row?.dev_server_pid).toBeNull();
+
+    const warnings = devServerWarnings(events);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0].repo).toBe('app');
+    expect(String(warnings[0].message)).toContain('не удалось запустить');
+    expect(String(warnings[0].message)).not.toContain('не найден');
+
+    expect(await allocateDevPort('other-issue')).toBe(stored);
+  });
+
   it('зомби только в .dev-server.pid не обнуляет колонки, мёртвый сохранённый pid — обнуляет', async () => {
     const zombiePid = zombieChildPid();
     if (zombiePid === null) {
