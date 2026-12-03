@@ -41,6 +41,10 @@ function activeStepValues<T>(
   return active;
 }
 
+type CreateRepositoryPayload = NonNullable<
+  CreateIssueRequest['repositories']
+>[number] & { dev_server?: boolean };
+
 export function buildIssuePayload({
   title,
   jiraIssueUrl,
@@ -55,8 +59,7 @@ export function buildIssuePayload({
   workerCount,
   runImmediately,
 }: BuildIssuePayloadInput): CreateIssueRequest {
-  const activeRepositories: NonNullable<CreateIssueRequest['repositories']> =
-    [];
+  const activeRepositories: CreateRepositoryPayload[] = [];
   for (const repository of repositories) {
     if (repository.repo_id) {
       activeRepositories.push({
@@ -64,6 +67,7 @@ export function buildIssuePayload({
         base_branch: repository.base_branch,
         create_mr: chosenSteps.has(PipelineStep.pr) && prRepoIds.has(repository.repo_id),
         bootstrap_enabled: repository.bootstrap_enabled,
+        dev_server: repository.dev_server === true,
       });
     } else if (repository.repository_url) {
       activeRepositories.push({
@@ -71,6 +75,7 @@ export function buildIssuePayload({
         base_branch: repository.base_branch,
         create_mr: false,
         bootstrap_enabled: repository.bootstrap_enabled,
+        dev_server: repository.dev_server === true,
       });
     }
   }

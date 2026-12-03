@@ -60,22 +60,44 @@ interface IssueRepositories {
   selectTag: (tagId: string) => void;
   addRepository: () => void;
   toggleRepositoryBootstrap: (index: number) => void;
+  selectRepositoryDevServer: (index: number) => void;
+  clearRepositoryDevServer: () => void;
+  toggleRepositoryMr: (index: number) => void;
   removeRepository: (index: number) => void;
+}
+
+export interface UseIssueRepositoriesOptions {
+  defaultDevServer?: boolean;
+}
+
+function withDefaultDevServer(rows: RepoRowData[]): RepoRowData[] {
+  if (rows.some((row) => row.dev_server === true)) return rows;
+  const index = rows.findIndex((row) => row.bootstrap_enabled);
+  return index < 0
+    ? rows
+    : rows.map((row, position) =>
+        position === index ? { ...row, dev_server: true } : row,
+      );
 }
 
 export function useIssueRepositories(
   initial?: InitialRepository[],
+  options?: UseIssueRepositoriesOptions,
 ): IssueRepositories {
-  const [repositories, setRepositories] = useState<RepoRowData[]>(() =>
-    (initial ?? []).map((repository) => ({
+  const [repositories, setRepositories] = useState<RepoRowData[]>(() => {
+    const rows = (initial ?? []).map((repository) => ({
+      id: repository.id,
       repo_id: repository.repo_id,
       repository_url: repository.repository_url,
       base_branch: repository.base_branch,
       bootstrap_enabled: repository.bootstrap_enabled ?? true,
+      dev_server: repository.dev_server === true,
+      create_mr: repository.create_mr === true,
       branches: [],
       branchesLoading: Boolean(repository.repo_id),
-    })),
-  );
+    }));
+    return withDefault(rows);
+  });
 
   const {
     data: savedRepos = [],
@@ -106,6 +128,10 @@ export function useIssueRepositories(
       cancelled = true;
     };
   }, []);
+
+  function withDefault(rows: RepoRowData[]): RepoRowData[] {
+    return options?.defaultDevServer ? withDefaultDevServer(rows) : rows;
+  }
 
   function updateBaseBranch(index: number, value: string) {
     setRepositories((current) =>
@@ -155,13 +181,15 @@ export function useIssueRepositories(
         repo_id: repoId,
         base_branch: tr.repository.defaultBranch ?? '',
         bootstrap_enabled: tr.bootstrap_enabled,
+        dev_server: false,
+        create_mr: false,
         branches: [],
         branchesLoading: true,
       });
     }
     if (additions.length === 0) return;
 
-    setRepositories((current) => [...current, ...additions]);
+    setRepositories((current) => withDefault([...current, ...additions]));
 
     for (const row of additions) {
       loadBranches(
@@ -173,16 +201,20 @@ export function useIssueRepositories(
   }
 
   function addRepository() {
-    setRepositories((current) => [
-      ...current,
-      {
-        repo_id: '',
-        base_branch: '',
-        bootstrap_enabled: true,
-        branches: [],
-        branchesLoading: false,
-      },
-    ]);
+    setRepositories((current) =>
+      withDefault([
+        ...current,
+        {
+          repo_id: '',
+          base_branch: '',
+          bootstrap_enabled: true,
+          dev_server: false,
+          create_mr: false,
+          branches: [],
+          branchesLoading: false,
+        },
+      ]),
+    );
   }
 
   function toggleRepositoryBootstrap(index: number) {
@@ -192,8 +224,38 @@ export function useIssueRepositories(
           ? {
               ...repository,
               bootstrap_enabled: !repository.bootstrap_enabled,
+              dev_server: repository.bootstrap_enabled
+                ? false
+                : repository.dev_server,
             }
           : repository,
+      ),
+    );
+  }
+
+  function selectRepositoryDevServer(index: number) {
+    setRepositories((current) => {
+      const target = current[index];
+      if (target === undefined || !target.bootstrap_enabled) return current;
+      return current.map((repository, position) => ({
+        ...repository,
+        dev_server: position === index,
+      }));
+    });
+  }
+
+  function clearRepositoryDevServer() {
+    setRepositories((current) =>
+      current.map((repository) =>
+        repository.dev_server ? { ...repository, dev_server: false } : repository,
+      ),
+    );
+  }
+
+  function toggleRepositoryMr(index: number) {
+    setRepositories((current) =>
+      current.map((repository, i) =>
+        i === index ? { ...repository, create_mr: !repository.create_mr } : repository,
       ),
     );
   }
@@ -221,6 +283,9 @@ export function useIssueRepositories(
     selectTag,
     addRepository,
     toggleRepositoryBootstrap,
+    selectRepositoryDevServer,
+    clearRepositoryDevServer,
+    toggleRepositoryMr,
     removeRepository,
   };
 }

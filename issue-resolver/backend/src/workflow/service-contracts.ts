@@ -5,7 +5,6 @@ import type {
   StepThinkingLevels,
   ThinkingLevel,
 } from '@issue-resolver/shared';
-import type { ContainerController } from '../docker/controller';
 import type { GitPrepareResult } from '../git/service';
 import type { DevopsSettings, WorkflowCore } from './run-deps';
 
@@ -37,6 +36,7 @@ export interface RunIssueIterationInput {
     base_branch: string;
     create_mr?: boolean;
     bootstrap_enabled?: boolean;
+    dev_server?: boolean;
   }[];
   repoWorkspaces: GitPrepareResult['repoWorkspaces'];
   model?: string;

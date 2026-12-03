@@ -1,0 +1,426 @@
+import { randomUUID } from 'node:crypto';
+import { spawn } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createServer } from 'node:http';
+import { afterEach, describe, expect, it } from 'vitest';
+import { eq } from 'drizzle-orm';
+import type {
+  IterationRunDeps,
+  RunIssueIterationInput,
+} from '../src/workflow/run-iteration.service';
+import { restartDevServerForIteration } from '../src/workflow/iteration-dev-server';
+import { isProcessAlive } from '../src/workflow/dev-server';
+import type { Db } from '../src/db/client';
+import { createDb } from '../src/db/client';
+import { issueRepositories, issues } from '../src/db/schema';
+import { allocateDevPort, resetPortAllocator } from '../src/port-allocator';
+import { InMemorySseHub } from '../src/sse/hub';
+import { WorkspaceProgressStatus } from '@issue-resolver/shared';
+import type { SSEEvent } from '@issue-resolver/shared';
+
+const REPO_URL = 'https://example.com/acme/app.git';
+const LIB_URL = 'https://example.com/acme/lib.git';
+const NOW = '2026-06-01T00:00:00.000Z';
+
+const roots: string[] = [];
+
+function tempRoot(): string {
+  const root = mkdtempSync(join(tmpdir(), 'ir-dev-restart-'));
+  roots.push(root);
+  return root;
+}
+
+afterEach(() => {
+  resetPortAllocator();
+  for (const root of roots.splice(0)) {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+function seedIssue(
+  db: Db,
+  root: string,
+  patch?: Partial<typeof issues.$inferInsert>,
+): { issueId: string; repoDir: string } {
+  const issueId = randomUUID();
+  db.insert(issues)
+    .values({
+      id: issueId,
+      title: 'Dev server restart',
+      jira_issue_url: null,
+      pipeline_steps: ['resolve'],
+      container_name: null,
+      status: 'pending',
+      created_at: NOW,
+      updated_at: NOW,
+      ...patch,
+    })
+    .run();
+  return { issueId, repoDir: join(root, issueId, 'app') };
+}
+
+function seedRepositoryRow(
+  db: Db,
+  issueId: string,
+  row: {
+    repository_url?: string;
+    bootstrap_enabled?: boolean;
+    dev_server?: boolean;
+  } = {},
+): void {
+  db.insert(issueRepositories)
+    .values({
+      id: randomUUID(),
+      issue_id: issueId,
+      repository_url: row.repository_url ?? REPO_URL,
+      branch_name: 'main',
+      create_mr: false,
+      bootstrap_enabled: row.bootstrap_enabled ?? true,
+      dev_server: row.dev_server ?? false,
+      created_at: NOW,
+      updated_at: NOW,
+    })
+    .run();
+}
+
+function makeClonedRepo(repoDir: string): void {
+  mkdirSync(repoDir, { recursive: true });
+  mkdirSync(join(repoDir, '.git'), { recursive: true });
+}
+
+function writeDevServerScript(repoDir: string, body: string): void {
+  const scriptPath = join(repoDir, 'DEV_SERVER.sh');
+  writeFileSync(scriptPath, `#!/bin/sh\n${body}\n`);
+  chmodSync(scriptPath, 0o755);
+}
+
+async function spawnDetachedSleeper(cwd: string): Promise<number> {
+  const child = spawn('sleep', ['30'], {
+    cwd,
+    detached: true,
+    stdio: 'ignore',
+  });
+  child.unref();
+  const pid = child.pid ?? 0;
+  const deadline = Date.now() + 2000;
+  while (!existsSync(`/proc/${pid}/cwd`) && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  return pid;
+}
+
+function killGroup(pid: number): void {
+  if (pid <= 0) return;
+  try {
+    process.kill(-pid, 'SIGKILL');
+  } catch {
+    try {
+      process.kill(pid, 'SIGKILL');
+    } catch {
+      // already gone
+    }
+  }
+}
+
+function zombieChildPid(): number | null {
+  if (!existsSync('/proc')) return null;
+  const child = spawn('/bin/sh', ['-c', 'exit 0'], { stdio: 'ignore' });
+  const pid = child.pid ?? 0;
+  const deadline = Date.now() + 2000;
+  while (Date.now() < deadline) {
+    try {
+      const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
+      if (stat.slice(stat.lastIndexOf(')') + 1).trim().charAt(0) === 'Z') {
+        return pid;
+      }
+    } catch {
+      // потомок ещё не завершился
+    }
+  }
+  return null;
+}
+
+function runInput(issueId: string): RunIssueIterationInput {
+  return {
+    issue: { id: issueId, title: 'Dev server restart', pipelineSteps: ['resolve'] },
+    iteration: {
+      id: randomUUID(),
+      issueId,
+      number: 2,
+      context: '',
+      steps: ['resolve'],
+    },
+    repositories: [],
+    repoWorkspaces: [],
+  };
+}
+
+async function restart(
+  db: Db,
+  root: string,
+  issueId: string,
+): Promise<SSEEvent[]> {
+  const published: SSEEvent[] = [];
+  const hub = new InMemorySseHub();
+  hub.subscribeByIssue(issueId, (event) => published.push(event));
+  const deps = { workspaceRoot: root } as IterationRunDeps;
+  deps.sse = hub;
+  await restartDevServerForIteration(db, deps, runInput(issueId));
+  return published;
+}
+
+function devServerWarnings(events: SSEEvent[]): Array<Record<string, unknown>> {
+  return events
+    .filter((event) => event.type === 'workspace_progress')
+    .map((event) => JSON.parse(event.data) as Record<string, unknown>)
+    .filter(
+      (data) =>
+        data.step === 'dev_server' &&
+        data.status === WorkspaceProgressStatus.warning,
+    );
+}
+
+function issueRow(db: Db, issueId: string): typeof issues.$inferSelect | undefined {
+  return db.select().from(issues).where(eq(issues.id, issueId)).get();
+}
+
+async function waitForFile(path: string): Promise<boolean> {
+  const deadline = Date.now() + 3000;
+  while (!existsSync(path) && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  return existsSync(path);
+}
+
+async function readMarker(marker: string): Promise<string> {
+  return (await waitForFile(marker)) ? readFileSync(marker, 'utf8').trim() : '';
+}
+
+describe('restartDevServerForIteration — точка входа из issue_repositories.dev_server', () => {
+  it('без точки входа гасит сохранённый процесс и обнуляет колонки', async () => {
+    const db = createDb(':memory:');
+    const root = tempRoot();
+    const { issueId, repoDir } = seedIssue(db, root);
+    makeClonedRepo(repoDir);
+    seedRepositoryRow(db, issueId, { dev_server: false });
+    const pid = await spawnDetachedSleeper(repoDir);
+    db.update(issues)
+      .set({ dev_server_port: 5288, dev_server_pid: pid })
+      .where(eq(issues.id, issueId))
+      .run();
+
+    await restart(db, root, issueId);
+
+    expect(isProcessAlive(pid)).toBe(false);
+    const row = issueRow(db, issueId);
+    expect(row?.dev_server_port).toBeNull();
+    expect(row?.dev_server_pid).toBeNull();
+  });
+
+  it('без точки входа снимает процесс, оставленный только в pid-файле', async () => {
+    const db = createDb(':memory:');
+    const root = tempRoot();
+    const { issueId, repoDir } = seedIssue(db, root);
+    makeClonedRepo(repoDir);
+    seedRepositoryRow(db, issueId, { dev_server: false });
+    const orphan = await spawnDetachedSleeper(repoDir);
+    writeFileSync(join(repoDir, '.dev-server.pid'), `${orphan}\n`);
+
+    await restart(db, root, issueId);
+
+    expect(isProcessAlive(orphan)).toBe(false);
+    expect(issueRow(db, issueId)?.dev_server_pid).toBeNull();
+  });
+
+  it('точка входа переиспользует сохранённый порт', async () => {
+    const db = createDb(':memory:');
+    const root = tempRoot();
+    const { issueId, repoDir } = seedIssue(db, root);
+    makeClonedRepo(repoDir);
+    seedRepositoryRow(db, issueId, { dev_server: true });
+    const stored = await allocateDevPort(issueId);
+    db.update(issues)
+      .set({ dev_server_port: stored, dev_server_pid: null })
+      .where(eq(issues.id, issueId))
+      .run();
+    const marker = join(repoDir, 'port.txt');
+    writeDevServerScript(repoDir, `echo "$PORT" > "${marker}"`);
+
+    await restart(db, root, issueId);
+
+    expect(await readMarker(marker)).toBe(String(stored));
+    expect(issueRow(db, issueId)?.dev_server_port).toBe(stored);
+  });
+
+  it('точка входа берёт новый порт, когда сохранённый занят чужим', async () => {
+    const db = createDb(':memory:');
+    const root = tempRoot();
+    const { issueId, repoDir } = seedIssue(db, root);
+    makeClonedRepo(repoDir);
+    seedRepositoryRow(db, issueId, { dev_server: true });
+    const stored = await allocateDevPort(issueId);
+    const squatter = createServer((_request, response) => response.end('busy'));
+    await new Promise<void>((resolve) => squatter.listen(stored, '127.0.0.1', () => resolve()));
+    db.update(issues)
+      .set({ dev_server_port: stored, dev_server_pid: null })
+      .where(eq(issues.id, issueId))
+      .run();
+    const marker = join(repoDir, 'port.txt');
+    writeDevServerScript(repoDir, `echo "$PORT" > "${marker}"`);
+
+    try {
+      await restart(db, root, issueId);
+    } finally {
+      await new Promise<void>((resolve) => squatter.close(() => resolve()));
+    }
+
+    const port = await readMarker(marker);
+    expect(port).not.toBe('');
+    expect(port).not.toBe(String(stored));
+    expect(issueRow(db, issueId)?.dev_server_port).toBe(Number(port));
+  });
+
+  it('точка входа без DEV_SERVER.sh не оставляет висящий порт', async () => {
+    const db = createDb(':memory:');
+    const root = tempRoot();
+    const { issueId, repoDir } = seedIssue(db, root);
+    makeClonedRepo(repoDir);
+    seedRepositoryRow(db, issueId, { dev_server: true });
+    const stored = await allocateDevPort(issueId);
+    db.update(issues)
+      .set({ dev_server_port: stored, dev_server_pid: null })
+      .where(eq(issues.id, issueId))
+      .run();
+
+    const events = await restart(db, root, issueId);
+
+    const row = issueRow(db, issueId);
+    expect(row?.dev_server_port).toBeNull();
+    expect(row?.dev_server_pid).toBeNull();
+
+    const warnings = devServerWarnings(events);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0].repo).toBe('app');
+    expect(String(warnings[0].message)).toContain('DEV_SERVER.sh');
+
+    expect(await allocateDevPort('other-issue')).toBe(stored);
+  });
+
+  it('зомби только в .dev-server.pid не обнуляет колонки, мёртвый сохранённый pid — обнуляет', async () => {
+    const zombiePid = zombieChildPid();
+    if (zombiePid === null) {
+      expect(existsSync('/proc')).toBe(false);
+      return;
+    }
+
+    const db = createDb(':memory:');
+    const root = tempRoot();
+    const { issueId, repoDir } = seedIssue(db, root);
+    makeClonedRepo(repoDir);
+    seedRepositoryRow(db, issueId, { dev_server: false });
+    const stored = await allocateDevPort(issueId);
+    writeFileSync(join(repoDir, '.dev-server.pid'), `${zombiePid}\n`);
+    db.update(issues)
+      .set({ dev_server_port: stored, dev_server_pid: null })
+      .where(eq(issues.id, issueId))
+      .run();
+
+    await restart(db, root, issueId);
+
+    const row = issueRow(db, issueId);
+    expect(row?.dev_server_port).toBe(stored);
+    expect(row?.dev_server_pid).toBeNull();
+  });
+});
+
+describe('isProcessAlive — живой, зомби, несуществующий', () => {
+  it('потомок, заблокированный на чтении stdin, жив, после exit — мёртв', async () => {
+    const child = spawn('/bin/sh', ['-c', 'read _'], {
+      stdio: ['pipe', 'ignore', 'ignore'],
+    });
+    const pid = child.pid ?? 0;
+    const deadline = Date.now() + 2000;
+    while (!existsSync(`/proc/${pid}`) && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+
+    expect(isProcessAlive(pid)).toBe(true);
+
+    child.stdin?.end();
+    await new Promise((resolve) => child.once('exit', resolve));
+    expect(isProcessAlive(pid)).toBe(false);
+  });
+
+  it('зомби-потомок считается мёртвым', () => {
+    const zombiePid = zombieChildPid();
+    if (zombiePid === null) {
+      expect(existsSync('/proc')).toBe(false);
+      return;
+    }
+    expect(isProcessAlive(zombiePid)).toBe(false);
+  });
+
+  it('несуществующий и нулевой pid считаются мёртвыми', async () => {
+    const child = spawn('/bin/sh', ['-c', 'exit 3'], { stdio: 'ignore' });
+    const pid = child.pid ?? 0;
+    await new Promise((resolve) => child.once('exit', resolve));
+
+    expect(isProcessAlive(pid)).toBe(false);
+    expect(isProcessAlive(0)).toBe(false);
+    expect(isProcessAlive(-1)).toBe(false);
+  });
+});
+
+describe('restartDevServerForIteration — старт только точки входа', () => {
+  it('перезапуск стартует только точку входа, а не весь bootstrap-список', async () => {
+    const db = createDb(':memory:');
+    const root = tempRoot();
+    const { issueId, repoDir } = seedIssue(db, root);
+    const libDir = join(root, issueId, 'lib');
+    makeClonedRepo(repoDir);
+    makeClonedRepo(libDir);
+    seedRepositoryRow(db, issueId, { dev_server: false });
+    seedRepositoryRow(db, issueId, { repository_url: LIB_URL, dev_server: true });
+    const skippedMarker = join(repoDir, 'started.txt');
+    const marker = join(libDir, 'started.txt');
+    writeDevServerScript(repoDir, `touch "${skippedMarker}"`);
+    writeDevServerScript(libDir, `touch "${marker}"`);
+
+    await restart(db, root, issueId);
+
+    expect(await waitForFile(marker)).toBe(true);
+    expect(existsSync(skippedMarker)).toBe(false);
+    const row = issueRow(db, issueId);
+    expect(row?.dev_server_pid).not.toBeNull();
+    expect(row?.dev_server_port).not.toBeNull();
+    if (row?.dev_server_pid) killGroup(row.dev_server_pid);
+  });
+
+  it('мёртвый сохранённый pid чистит колонки и не поднимает новый сервер', async () => {
+    const zombiePid = zombieChildPid();
+    if (zombiePid === null) {
+      expect(existsSync('/proc')).toBe(false);
+      return;
+    }
+
+    const db = createDb(':memory:');
+    const root = tempRoot();
+    const { issueId, repoDir } = seedIssue(db, root);
+    makeClonedRepo(repoDir);
+    seedRepositoryRow(db, issueId, { dev_server: false });
+    const stored = await allocateDevPort(issueId);
+    writeFileSync(join(repoDir, '.dev-server.pid'), `${zombiePid}\n`);
+    db.update(issues)
+      .set({ dev_server_port: stored, dev_server_pid: zombiePid })
+      .where(eq(issues.id, issueId))
+      .run();
+
+    await restart(db, root, issueId);
+
+    const row = issueRow(db, issueId);
+    expect(row?.dev_server_port).toBeNull();
+    expect(row?.dev_server_pid).toBeNull();
+  });
+});

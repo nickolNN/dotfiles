@@ -181,7 +181,9 @@ repository analyzer, and the system starts exactly one `DEV_SERVER.sh` — the o
 of the first repository with bootstrap enabled — passing it in `$PORT`, so the
 entry script must honour `"${PORT:-<written port>}"`. A new iteration reuses the
 port (`reserveDevPort`) and moves only when the old one is busy. A run that
-produced no `RUN_INSTRUCTIONS.md` returns the port and clears the column.
+produced no `RUN_INSTRUCTIONS.md` returns the port and clears the column. At boot
+`reconcileInterruptedRuns` clears the stored pid and port of any issue whose dev-server
+process no longer exists, so a restart cannot leave the task pointing at a dead port.
 Repositories other than the entry point are upstreams on their own ports,
 outside that range, recorded in `WORKSPACE_INSTRUCTIONS.md`.
 
@@ -301,6 +303,64 @@ session is steerable through the same control routes as a step
 (`/iterations/:id/{control,prompt,abort,message}`), and `GET
 /issues/:id/{report,devops}/run` returns the stored `StepRunWithLog`, which is how
 the UI restores the output panel after a reload.
+
+`PUT /issues/:id/repositories` replaces the repository list of an idle task. The body
+is the whole desired list. A row carrying an `id` updates that stored row, and the
+columns the payload omits for it keep their stored values (so `create_mr`, edited by a
+different control, survives). A row without an `id` is inserted. A stored row whose
+`id` the body never mentions at all is deleted — that is the only way to remove a
+repository. `repository_url` of an existing row is immutable: a different repository is
+a delete plus an insert. The answer is `200` with the updated issue, which reports the
+stored state; cloning, dependency install and the DevOps run below happen in the
+background and never change the status code.
+
+The background apply announces itself in `step_runs` before it starts cloning: one row
+with `context = 'repos-edited'` and `iteration_id = NULL`, created `pending` and closed
+with the outcome (`success`, or `failed` with the message), so a second edit cannot start
+a parallel clone of the same task, and a clone or install failure always has somewhere to
+be recorded. Each progress event touches that row, so a long dependency install does not
+look orphaned to the gate below. When the DevOps agent runs it adds its own row as usual,
+which means one edit can leave two `repos-edited` rows: the apply and the agent.
+`workspace_progress` events carry the repository name, so a failure points at the row that
+failed rather than at the task in general.
+
+Before writing, the route refuses to race work that is actually alive: `409` with
+`code: "busy"` while an iteration is `running | preparing`, or `pending` and last touched
+less than two minutes ago; `409` with `code: "devops_active"` while a DevOps run owns the
+workspace — in-process, or a `step_runs` row whose `updated_at` is still fresh, whatever
+its status, because the session heartbeat is what makes freshness mean "alive" there. Freshness — `isSessionStale` with `SESSION_STALE_MS` — is the release valve, not
+the status of the issue: a prepare that died can park an iteration in `pending`, a killed
+backend parks the apply row there, and either would otherwise lock the list forever, while
+an issue can equally be `failed` with a run of it still writing. Because the branch check
+reaches the network and can take seconds, the same two gates are re-checked immediately
+before the write transaction.
+
+Row-level mistakes are `409` with a code, so the UI can point at the offending row:
+`duplicate` for a repeated `repository_url + base_branch`; `path_collision` for two
+rows that would clone into one directory — including two branches of the same URL,
+because one clone directory cannot hold both — the directory name being computed by the
+same helper the workspace uses, `extractRepoNameFromUrl`; `unknown_branch` when
+`git ls-remote` does not list the branch; `multiple_dev_servers` when more than one row
+asks to be the entry point. `400` covers an unknown `repositories[].id`, an attempt to
+change `repository_url`, a URL that yields no directory name, and `dev_server: true`
+without `bootstrap_enabled` — the entry point is started from the `DEV_SERVER.sh` that
+only a DevOps run writes.
+
+`dev_server` is read **per row**: a row that omits the key keeps its own stored flag, so
+a client that sends `dev_server: false` on one row cannot silently clear the entry point
+of another. The other rows are un-flagged only when the body names an entry point
+explicitly (`dev_server: true`), or when the stored entry row was itself unset or
+deleted. Zero flagged rows is a valid list and means "stop the dev server". A new row's
+branch is verified against the remote before the write, so a typo never reaches a clone.
+
+`dev_server` is the entry point of the issue's dev server and the only source of truth
+for it: the flag lives on `issue_repositories`, the partial unique index
+`issue_repositories_dev_server_unique` keeps at most one row per issue flagged, and
+every read of the entry point comes from the database. Migration seeds it from the
+first bootstrap row, so existing tasks keep behaving exactly as before. In
+`POST /issues` and in the draft `PUT /issues/:id` an explicit `dev_server` in the body
+wins: the first bootstrap row is picked only when no row sends the field, which also
+makes "a task with no dev server" expressible at creation time.
 
 `POST /issues/:id/devops` restarts the preparation for every repository with
 `bootstrap_enabled` (NULL counts as enabled) and an existing clone; it deletes

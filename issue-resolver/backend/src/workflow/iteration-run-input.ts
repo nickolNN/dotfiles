@@ -87,7 +87,7 @@ export async function buildRunIterationInput(
       .where(eq(issues.id, input.issue.id))
       .get()?.port ?? null;
   const devRepo = input.repositories.find(
-    (repo) => repo.bootstrap_enabled !== false,
+    (repo) => repo.dev_server === true,
   );
   const credentials = devRepo
     ? getRepositoryTestCredentials(db, devRepo.repository_url)

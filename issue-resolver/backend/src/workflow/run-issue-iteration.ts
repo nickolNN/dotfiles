@@ -1,5 +1,5 @@
 import { and, eq } from 'drizzle-orm';
-import { TaskStatus } from '@issue-resolver/shared';
+import { TaskStatus, WorkspaceProgressStatus, WorkspaceProgressStep } from '@issue-resolver/shared';
 import type { Db } from '../db/client';
 import { iterations } from '../db/schema';
 import { DEFAULT_WORKSPACE_ROOT } from '../workspace/paths';
@@ -28,6 +28,7 @@ import { spawnReportAgent } from './report-spawn';
 import { snapshotIterationResult } from './result-snapshot';
 import type { IterationRunDeps, RunIssueIterationInput } from './service-contracts';
 import { nowIso } from '../db/rows';
+import { messageOf } from '../util/errors';
 
 export async function runIssueIteration(
   db: Db,
@@ -37,8 +38,27 @@ export async function runIssueIteration(
   const iteration = buildIterationRow(input);
   const workspaceRoot = deps.workspaceRoot ?? DEFAULT_WORKSPACE_ROOT;
 
-  await restartDevServerForIteration(db, deps, input);
   markIterationRunning(db, deps, input);
+
+  try {
+    await restartDevServerForIteration(db, deps, input);
+  } catch (error) {
+    console.error('dev server restart failed', {
+      issueId: input.issue.id,
+      iterationId: input.iteration.id,
+      error,
+    });
+    deps.sse.publish({
+      type: 'workspace_progress',
+      issueId: input.issue.id,
+      data: JSON.stringify({
+        step: WorkspaceProgressStep.dev_server,
+        status: WorkspaceProgressStatus.error,
+        message: `dev-сервер не перезапущен: ${messageOf(error)}`,
+      }),
+      ts: nowIso(),
+    });
+  }
 
   const runInput = await buildRunIterationInput(db, deps, input, iteration);
 

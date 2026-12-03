@@ -1,9 +1,10 @@
 import { StepRunStatus, TaskStatus } from '@issue-resolver/shared';
 
-import { and, eq, inArray, or } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, or } from 'drizzle-orm';
 import type { Db } from './client';
 import { issues, iterations, stepRuns } from './schema';
 import { nowIso } from './rows';
+import { isProcessAlive } from '../workflow/dev-server';
 
 const INTERRUPTED_STEP_STATUSES: StepRunStatus[] = [
   StepRunStatus.pending,
@@ -96,6 +97,23 @@ export function reconcileInterruptedRuns(db: Db): void {
       .run();
     console.error(
       `[reconcile] stale pending iteration(s) in completed/failed issue(s): ${ids.length} issue(s) → pending`,
+    );
+  }
+
+  const deadDevServers = db
+    .select({ id: issues.id, pid: issues.dev_server_pid })
+    .from(issues)
+    .where(isNotNull(issues.dev_server_pid))
+    .all()
+    .filter((row) => row.pid !== null && !isProcessAlive(row.pid));
+
+  if (deadDevServers.length > 0) {
+    db.update(issues)
+      .set({ dev_server_pid: null, dev_server_port: null })
+      .where(inArray(issues.id, deadDevServers.map((row) => row.id)))
+      .run();
+    console.error(
+      `[reconcile] dead dev server(s): ${deadDevServers.length} issue(s) → dev_server_pid/port cleared`,
     );
   }
 }

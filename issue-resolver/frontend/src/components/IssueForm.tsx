@@ -71,8 +71,12 @@ function IssueFormView({
     selectTag,
     addRepository,
     toggleRepositoryBootstrap,
+    selectRepositoryDevServer,
+    clearRepositoryDevServer,
     removeRepository,
-  } = useIssueRepositories(initialData?.repositories);
+  } = useIssueRepositories(initialData?.repositories, {
+    defaultDevServer: true,
+  });
 
   const {
     selectedSteps,
@@ -156,6 +160,8 @@ function IssueFormView({
         onSelectRepo={selectRepository}
         onUpdateBranch={updateBaseBranch}
         onToggleBootstrap={toggleRepositoryBootstrap}
+        onSelectDevServer={selectRepositoryDevServer}
+        onClearDevServer={clearRepositoryDevServer}
         onRemove={removeRepository}
         onAdd={addRepository}
       />

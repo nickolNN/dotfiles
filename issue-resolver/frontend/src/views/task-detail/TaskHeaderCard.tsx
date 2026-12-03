@@ -1,6 +1,12 @@
 import type { ComponentProps, Dispatch, SetStateAction } from "react";
-import type { ModelDescriptor } from "@issue-resolver/shared";
-import { formatDateTime } from "@issue-resolver/shared";
+import { useState } from "react";
+import type {
+  Issue,
+  Iteration,
+  ModelDescriptor,
+} from "@issue-resolver/shared";
+import { formatDateTime, isIterationActive, RunState } from "@issue-resolver/shared";
+import { devServerPortOf } from "../../api/client";
 import { statusColor } from "../../theme";
 import DeleteTimeoutNotice from "../../components/DeleteTimeoutNotice";
 import DevopsPanel from "./DevopsPanel";
@@ -10,6 +16,8 @@ import CalendarIcon from "../../components/icons/CalendarIcon";
 import RefreshIcon from "../../components/icons/RefreshIcon";
 import ReportSection from "./ReportSection";
 import RepositoryStatusPanel from "./RepositoryStatusPanel";
+import RepositoriesEditModal from "./RepositoriesEditModal";
+import { useSavedRepos } from "../../stores/queries";
 import type { IterationActions } from "./useIterationActions";
 import type { useReportState } from "./useReportState";
 import type { LoadState } from "./types";
@@ -74,6 +82,23 @@ interface TaskHeaderCardProps {
   };
 }
 
+function repositoriesEditReason(
+  issue: Issue,
+  iterations: Iteration[],
+  devopsActive: boolean,
+): string | null {
+  if (iterations.some((iteration) => isIterationActive(iteration.status))) {
+    return "Задача занята итерацией — правка репозиториев недоступна до её завершения";
+  }
+  if (isIterationActive(issue.status)) {
+    return "Задача выполняется — правка репозиториев недоступна до её завершения";
+  }
+  if (devopsActive) {
+    return "DevOps собирает инструкции — правка репозиториев недоступна";
+  }
+  return null;
+}
+
 export default function TaskHeaderCard(props: TaskHeaderCardProps) {
   const {
     state,
@@ -118,6 +143,27 @@ export default function TaskHeaderCard(props: TaskHeaderCardProps) {
     setArtifactsOpen,
   } = result;
   const { issueFiles, fileError, handleDeleteFile, deletingFileId } = files;
+  const [repositoriesOpen, setRepositoriesOpen] = useState(false);
+  const {
+    data: savedRepos = [],
+    isLoading: savedReposLoading,
+  } = useSavedRepos();
+  const repositoriesReason =
+    state.status === AsyncStateStatus.ready
+      ? repositoriesEditReason(
+          state.data.issue,
+          state.data.iterations,
+          devopsStarting || devopsPhase === RunState.running,
+        )
+      : "Задача ещё не загрузилась";
+  const devServerPort =
+    state.status === AsyncStateStatus.ready
+      ? devServerPortOf(state.data.issue)
+      : null;
+  const devServerPid =
+    state.status === AsyncStateStatus.ready
+      ? (state.data.issue.dev_server_pid ?? null)
+      : null;
   const {
     unanswered: unansweredQuestions,
     submitting: questionSubmitting,
@@ -211,12 +257,28 @@ export default function TaskHeaderCard(props: TaskHeaderCardProps) {
                     stoppingDevServers={stoppingDevServers}
                     error={iterationActions.fetchReviewError}
                     message={iterationActions.fetchReviewMessage}
+                    onEdit={() => setRepositoriesOpen(true)}
+                    editDisabled={repositoriesReason !== null}
+                    editHint={
+                      repositoriesReason ?? "Изменить состав репозиториев"
+                    }
                     actions={{
                       onFetchReview: (iteration) =>
                         void iterationActions.handleFetchReview(iteration),
                       onStopDevServers: () => void handleStopDevServers(),
                       onCopyDevPort: copyDevServerPort,
                     }}
+                  />
+                )}
+                {repositoriesOpen && (
+                  <RepositoriesEditModal
+                    issueId={state.data.issue.id}
+                    repositories={state.data.issue.repositories}
+                    devServerPort={devServerPort}
+                    devServerPid={devServerPid}
+                    savedRepos={savedRepos}
+                    savedReposLoading={savedReposLoading}
+                    onClose={() => setRepositoriesOpen(false)}
                   />
                 )}
                 {state.status === AsyncStateStatus.ready && (

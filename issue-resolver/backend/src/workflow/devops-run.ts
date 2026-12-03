@@ -3,7 +3,6 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import {
   IssueRunKind,
-  PipelineStep,
   SessionAddress,
   StepRunStatus,
   extractRepoNameFromUrl,
@@ -22,6 +21,7 @@ import {
 import { dbRunInstructionsStore } from './db-adapters';
 import {
   collectDevOpsContext,
+  devServerEntryRepoName,
   finishDevopsSession,
   isDevopsRunActive,
   startDevopsSession,
@@ -88,6 +88,68 @@ function clearDevOpsArtifacts(hostDir: string, repoName: string): void {
   rmSync(join(repoDir, DEV_SERVER_LOG_FILE), { force: true });
 }
 
+type RepoOutcome = { repo: string; ok: boolean; error?: string };
+
+async function ensureEntryDevServer(
+  deps: DevopsRunDeps,
+  issueId: string,
+  hostDir: string,
+  devPort: number,
+  entryName: string | null,
+  targets: DevOpsRunRepos[],
+  results: RepoOutcome[],
+): Promise<string | null> {
+  if (entryName === null) {
+    return 'dev-сервер не запущен: у задачи нет репозитория-точки входа';
+  }
+  if (
+    !targets.some(
+      (repo) => extractRepoNameFromUrl(repo.repository_url) === entryName,
+    )
+  ) {
+    if (devPort > 0 && (await devServerResponds(devPort, 5, 600))) return null;
+    return `dev-сервер не запущен: ${entryName} не участвовала в этом прогоне`;
+  }
+
+  const scriptPath = join(hostDir, entryName, DEV_SERVER_SCRIPT);
+  const entryResult = results.find((item) => item.repo === entryName) ?? null;
+  let pid = readOwnedDevServerPid(hostDir, entryName);
+  let serving = pid !== null && (await devServerResponds(devPort, 5, 600));
+
+  if (!serving && entryResult?.ok === true && existsSync(scriptPath)) {
+    const started = startRepoDevServer(hostDir, entryName, devPort, issueId);
+    const attempts = Math.max(
+      1,
+      Math.ceil((deps.devServerStartupMs ?? DEV_SERVER_STARTUP_MS) / 1000),
+    );
+    serving =
+      started !== null && (await devServerResponds(devPort, attempts, 1000));
+    pid = serving ? started : null;
+  }
+
+  if (serving && pid !== null) {
+    deps.db
+      .update(issues)
+      .set({ dev_server_port: devPort, dev_server_pid: pid })
+      .where(eq(issues.id, issueId))
+      .run();
+    return null;
+  }
+  if (entryResult !== null && entryResult.ok && existsSync(scriptPath)) {
+    const logTail = readDevServerLogTail(hostDir, entryName);
+    entryResult.ok = false;
+    entryResult.error = `dev server не отвечает на :${devPort}${
+      logTail ? ` (${logTail})` : ''
+    }`;
+    clearDevServerPid(hostDir, entryName);
+    return null;
+  }
+  if (!existsSync(scriptPath)) {
+    return `dev-сервер не запущен: нет ${entryName}/DEV_SERVER.sh`;
+  }
+  return null;
+}
+
 export async function runDevopsAgent(
   deps: DevopsRunDeps,
   input: RunDevopsAgentInput,
@@ -102,14 +164,6 @@ export async function runDevopsAgent(
   ) {
     return;
   }
-
-  const handle = await startDevopsSession(deps.db, deps, {
-    issueId: input.issueId,
-    sessionId,
-    context: input.trigger ?? 'manual',
-    enabled: true,
-  });
-  if (!handle) return;
 
   const hostDir = workspaceHostDirFor(
     deps.workspaceRoot ?? DEFAULT_WORKSPACE_ROOT,
@@ -127,6 +181,14 @@ export async function runDevopsAgent(
       .get()?.port ?? undefined;
   let devPort = storedPort;
   let portAllocatedNow = false;
+
+  const handle = await startDevopsSession(deps.db, deps, {
+    issueId: input.issueId,
+    sessionId,
+    context: input.trigger ?? 'manual',
+    enabled: true,
+  });
+  if (!handle) return;
 
   const startedAt = Date.now();
   console.log(
@@ -191,7 +253,7 @@ export async function runDevopsAgent(
         .where(eq(issues.id, input.issueId))
         .run();
     }
-    const results: Array<{ repo: string; ok: boolean; error?: string }> = [];
+    const results: RepoOutcome[] = [];
 
     for (const repo of targets) {
       const repoName = extractRepoNameFromUrl(repo.repository_url);
@@ -239,43 +301,15 @@ export async function runDevopsAgent(
       }
     }
 
-    const entryRepo = targets[0];
-    if (devPort !== undefined && entryRepo && results[0]) {
-      const entryName = extractRepoNameFromUrl(entryRepo.repository_url);
-      const scriptPath = join(hostDir, entryName, DEV_SERVER_SCRIPT);
-      let pid = readOwnedDevServerPid(hostDir, entryName);
-      let serving = pid !== null && (await devServerResponds(devPort, 5, 600));
-      if (!serving && results[0].ok && existsSync(scriptPath)) {
-        const started = startRepoDevServer(
-          hostDir,
-          entryName,
-          devPort,
-          input.issueId,
-        );
-        const attempts = Math.max(
-          1,
-          Math.ceil((deps.devServerStartupMs ?? DEV_SERVER_STARTUP_MS) / 1000),
-        );
-        serving =
-          started !== null &&
-          (await devServerResponds(devPort, attempts, 1000));
-        pid = serving ? started : null;
-      }
-      if (serving && pid !== null) {
-        deps.db
-          .update(issues)
-          .set({ dev_server_port: devPort, dev_server_pid: pid })
-          .where(eq(issues.id, input.issueId))
-          .run();
-      } else if (results[0].ok && existsSync(scriptPath)) {
-        const logTail = readDevServerLogTail(hostDir, entryName);
-        results[0].ok = false;
-        results[0].error = `dev server не отвечает на :${devPort}${
-          logTail ? ` (${logTail})` : ''
-        }`;
-        clearDevServerPid(hostDir, entryName);
-      }
-    }
+    const entryNote = await ensureEntryDevServer(
+      deps,
+      input.issueId,
+      hostDir,
+      devPort,
+      devServerEntryRepoName(deps.db, input.issueId),
+      targets,
+      results,
+    );
 
     const failed = results.filter((item) => !item.ok);
     const ok = results.length - failed.length;
@@ -292,11 +326,14 @@ export async function runDevopsAgent(
     await finishDevopsSession(deps.db, deps, handle, {
       issueId: input.issueId,
       status,
-      summary: `DevOps: ${ok}/${results.length} репозиториев`,
+      summary:
+        entryNote === null
+          ? `DevOps: ${ok}/${results.length} репозиториев`
+          : `DevOps: ${ok}/${results.length} репозиториев; ${entryNote}`,
       feedback:
         failed.length > 0
           ? failed.map((item) => `${item.repo}: ${item.error}`).join('; ')
-          : null,
+          : entryNote,
     });
     console.log(
       `devops agent finished: issue=${input.issueId} status=${status} durationMs=${Date.now() - startedAt}`,

@@ -60,6 +60,7 @@ export async function prepareIssueWorkspace(
       repository_url: string;
       base_branch: string;
       bootstrap_enabled?: boolean;
+      dev_server?: boolean;
     }>;
   },
 ): Promise<GitPrepareResult['repoWorkspaces']> {
@@ -96,7 +97,7 @@ export async function prepareIssueWorkspace(
   }
 
   const devRepo = deps.devopsFactory
-    ? repos.find((repo) => repo.bootstrap_enabled !== false)
+    ? repos.find((repo) => repo.dev_server === true)
     : undefined;
   const devServerPort = devRepo
     ? await allocateDevPort(input.issueId)

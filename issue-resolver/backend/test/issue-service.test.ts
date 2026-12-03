@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { spawn } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -28,10 +30,26 @@ const service: IssueService = createIssueService();
 const tempRoots: string[] = [];
 
 afterAll(() => {
+  for (const child of liveProcesses.splice(0)) {
+    child.kill('SIGKILL');
+  }
   for (const root of tempRoots.splice(0)) {
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+const liveProcesses: ChildProcess[] = [];
+
+function liveDevServerPid(): number {
+  const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1_000_000)'], {
+    stdio: 'ignore',
+  });
+  if (child.pid === undefined) {
+    throw new Error('live child was not spawned');
+  }
+  liveProcesses.push(child);
+  return child.pid;
+}
 
 function makeRoot(): string {
   const root = mkdtempSync(join(tmpdir(), 'issue-service-'));
@@ -64,6 +82,7 @@ interface SeedIssueOptions {
   jira_issue_url?: string | null;
   source?: string | null;
   dev_server_port?: number | null;
+  dev_server_pid?: number | null;
   status?: TaskStatus;
   created_at?: string;
 }
@@ -80,6 +99,7 @@ function seedIssue(db: Db, opts: SeedIssueOptions = {}): string {
       jira_issue_url: opts.jira_issue_url ?? null,
       source: opts.source ?? null,
       dev_server_port: opts.dev_server_port ?? null,
+      dev_server_pid: opts.dev_server_pid ?? null,
       pipeline_steps: ['resolve'],
       status: opts.status ?? 'pending',
       created_at: created,
@@ -242,6 +262,7 @@ describe('getIssue', () => {
       jira_issue_url: 'https://jira.example/browse/ABC-1',
       source: 'jira',
       dev_server_port: 5101,
+      dev_server_pid: liveDevServerPid(),
       status: TaskStatus.pending,
     });
     const now = new Date().toISOString();

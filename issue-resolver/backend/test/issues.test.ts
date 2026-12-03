@@ -28,6 +28,29 @@ const ENDPOINT = '/issue-resolver/api/v1/issues';
 const post = (payload: object) =>
   app.inject({ method: 'POST', url: ENDPOINT, payload });
 
+async function waitFor(probe: () => boolean, attempts = 400): Promise<void> {
+  for (let index = 0; index < attempts; index += 1) {
+    if (probe()) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  throw new Error('условие не наступило за отведённое время');
+}
+
+function iterationStatusOf(issueId: string): string | undefined {
+  return db
+    .select({ status: iterations.status })
+    .from(iterations)
+    .where(eq(iterations.issue_id, issueId))
+    .get()?.status;
+}
+
+function iterationSettled(issueId: string): boolean {
+  const status = iterationStatusOf(issueId);
+  return (
+    status !== undefined && status !== 'pending' && status !== 'preparing'
+  );
+}
+
 afterAll(async () => {
   await app.close();
 });
@@ -98,6 +121,67 @@ describe('POST /issues — успешное создание', () => {
     expect(dbByUrl.get('https://github.com/acme/lib.git')).toBe(true);
   });
 
+  it('точкой входа dev-сервера становится первая bootstrap-enabled строка', async () => {
+    const response = await post({
+      title: 'Две репозитория',
+      repositories: [
+        {
+          repository_url: 'https://github.com/acme/upstream.git',
+          base_branch: 'main',
+          bootstrap_enabled: false,
+        },
+        {
+          repository_url: 'https://github.com/acme/app.git',
+          base_branch: 'main',
+        },
+        {
+          repository_url: 'https://github.com/acme/lib.git',
+          base_branch: 'main',
+        },
+      ],
+    });
+
+    expect(response.statusCode).toBe(201);
+    const body = response.json();
+    const rows = db
+      .select()
+      .from(issueRepositories)
+      .where(eq(issueRepositories.issue_id, body.id))
+      .all();
+
+    expect(
+      rows
+        .filter((row) => row.dev_server)
+        .map((row) => row.repository_url),
+    ).toEqual(['https://github.com/acme/app.git']);
+    expect(
+      body.repositories.filter((repo: { dev_server: boolean }) => repo.dev_server)
+        .length,
+    ).toBe(1);
+  });
+
+  it('без bootstrap-enabled строк точка входа не назначается', async () => {
+    const response = await post({
+      title: 'Только upstream',
+      repositories: [
+        {
+          repository_url: 'https://github.com/acme/upstream-only.git',
+          base_branch: 'main',
+          bootstrap_enabled: false,
+        },
+      ],
+    });
+
+    expect(response.statusCode).toBe(201);
+    const rows = db
+      .select()
+      .from(issueRepositories)
+      .where(eq(issueRepositories.issue_id, response.json().id))
+      .all();
+
+    expect(rows.every((row) => row.dev_server === false)).toBe(true);
+  });
+
   it('title передан без jira → 201, jira_issue_url === null', async () => {
     const response = await post({
       title: 'Моя задача',
@@ -164,6 +248,8 @@ describe('POST /issues — успешное создание', () => {
       'develop',
       'main',
     ]);
+
+    await waitFor(() => iterationSettled(body.id));
 
     const iterationRows = db
       .select()

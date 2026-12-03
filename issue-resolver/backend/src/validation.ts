@@ -33,37 +33,87 @@ const repoLocationSchema = z
     message: 'repository_url должен быть URL',
   });
 
+export const issueRepositoryInputSchema = z.object({
+  repo_id: z.string().uuid().optional(),
+  repository_url: repoLocationSchema.optional(),
+  base_branch: z.string().min(1).optional(),
+  create_mr: z.boolean().optional(),
+  bootstrap_enabled: z.boolean().default(true),
+  dev_server: z.boolean().optional(),
+});
+
+const issueRepositoryRowSchema = issueRepositoryInputSchema.extend({
+  id: z.string().uuid().optional(),
+  bootstrap_enabled: z.boolean().optional(),
+});
+
+function requireRepositoryTarget(
+  repository: {
+    repo_id?: string;
+    repository_url?: string;
+    base_branch?: string;
+  },
+  ctx: z.RefinementCtx,
+): void {
+  if (!repository.repo_id && !repository.repository_url) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'repo_id или repository_url обязателен',
+      path: ['repo_id'],
+    });
+  }
+  if (!repository.repo_id && !repository.base_branch) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'base_branch обязателен, если не указан repo_id',
+      path: ['base_branch'],
+    });
+  }
+}
+
+function requireBootstrapForDevServer(
+  repository: {
+    bootstrap_enabled?: boolean;
+    dev_server?: boolean;
+  },
+  ctx: z.RefinementCtx,
+): void {
+  if (repository.dev_server === true && repository.bootstrap_enabled === false) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message:
+        'точка входа dev-сервера требует включённого bootstrap: без инструкции DevOps-агент не создаст DEV_SERVER.sh',
+      path: ['dev_server'],
+    });
+  }
+}
+
+function withRepositoryRules<T extends z.ZodTypeAny>(schema: T) {
+  return schema.superRefine((repository, ctx) => {
+    requireRepositoryTarget(repository, ctx);
+    requireBootstrapForDevServer(repository, ctx);
+  });
+}
+
+function requireSingleDevServer(
+  repositories: { dev_server?: boolean }[],
+  ctx: z.RefinementCtx,
+): void {
+  if (repositories.filter((repository) => repository.dev_server === true).length > 1) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'точка входа dev-сервера может быть только одна',
+      path: ['repositories'],
+    });
+  }
+}
+
 export const createIssueRequestSchema = z
   .object({
     title: z.string().optional(),
     jira_issue_url: z.string().url().optional(),
     repositories: z
-      .array(
-        z
-          .object({
-            repo_id: z.string().uuid().optional(),
-            repository_url: repoLocationSchema.optional(),
-            base_branch: z.string().min(1).optional(),
-            create_mr: z.boolean().optional(),
-            bootstrap_enabled: z.boolean().default(true),
-          })
-          .superRefine((repository, ctx) => {
-            if (!repository.repo_id && !repository.repository_url) {
-              ctx.addIssue({
-                code: z.ZodIssueCode.custom,
-                message: 'repo_id или repository_url обязателен',
-                path: ['repo_id'],
-              });
-            }
-            if (!repository.repo_id && !repository.base_branch) {
-              ctx.addIssue({
-                code: z.ZodIssueCode.custom,
-                message: 'base_branch обязателен, если не указан repo_id',
-                path: ['base_branch'],
-              });
-            }
-          }),
-      )
+      .array(withRepositoryRules(issueRepositoryInputSchema))
       .optional(),
     additional_context: z.string().optional(),
     desired_result: z
@@ -88,7 +138,10 @@ export const createIssueRequestSchema = z
       message: 'title обязателен, если не указан jira_issue_url',
       path: ['title'],
     },
-  );
+  )
+  .superRefine((data, ctx) => {
+    requireSingleDevServer(data.repositories ?? [], ctx);
+  });
 
 export const createIterationRequestSchema = z.object({
   context: z.string().min(1),
@@ -178,17 +231,13 @@ export const updateIssueRequestSchema = z.object({
   devops_thinking_level: thinkingLevelSchema.optional().nullable(),
   worker_count: z.number().int().min(0).optional().nullable(),
   tag_id: z.string().optional().nullable(),
+  repositories: z.array(withRepositoryRules(issueRepositoryInputSchema)).optional(),
+});
+
+export const updateIssueRepositoriesRequestSchema = z.object({
   repositories: z
-    .array(
-      z.object({
-        repo_id: z.string().uuid().optional(),
-        repository_url: repoLocationSchema.optional(),
-        base_branch: z.string().min(1).optional(),
-        create_mr: z.boolean().optional(),
-        bootstrap_enabled: z.boolean().optional().default(true),
-      }),
-    )
-    .optional(),
+    .array(withRepositoryRules(issueRepositoryRowSchema))
+    .min(1, 'хотя бы один репозиторий обязателен'),
 });
 
 export function formatZodError(error: z.ZodError): string {

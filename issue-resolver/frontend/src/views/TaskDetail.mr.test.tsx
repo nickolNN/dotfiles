@@ -13,6 +13,7 @@ function makeRepository(
     branch_name: 'main',
     create_mr: true,
     bootstrap_enabled: true,
+    dev_server: false,
     created_at: '2026-10-16T00:00:00.000Z',
     updated_at: '2026-10-16T00:00:00.000Z',
     ...overrides,

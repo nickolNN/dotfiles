@@ -9,6 +9,8 @@ interface RepositoriesFieldProps {
   onSelectRepo: (index: number, repoId: string) => void;
   onUpdateBranch: (index: number, value: string) => void;
   onToggleBootstrap: (index: number) => void;
+  onSelectDevServer: (index: number) => void;
+  onClearDevServer: () => void;
   onRemove: (index: number) => void;
   onAdd: () => void;
 }
@@ -21,6 +23,8 @@ export default function RepositoriesField({
   onSelectRepo,
   onUpdateBranch,
   onToggleBootstrap,
+  onSelectDevServer,
+  onClearDevServer,
   onRemove,
   onAdd,
 }: RepositoriesFieldProps) {
@@ -54,10 +58,29 @@ export default function RepositoriesField({
             onSelectRepo={onSelectRepo}
             onUpdateBranch={onUpdateBranch}
             onToggleBootstrap={onToggleBootstrap}
+            onSelectDevServer={onSelectDevServer}
             onRemove={onRemove}
           />
         ))}
       </div>
+      {repositories.some((repository) => repository.bootstrap_enabled) && (
+        <div className="mt-2 flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            data-testid="dev-server-clear"
+            onClick={onClearDevServer}
+            className="text-xs font-medium text-[#008F11] underline hover:text-[#00FF41]"
+          >
+            {repositories.some((repository) => repository.dev_server)
+              ? 'Отключить dev-сервер задачи'
+              : 'Dev-сервер задачи не выбран'}
+          </button>
+          <span className="text-xs text-[#00FF41]/50">
+            Dev-сервер запускается для одного репозитория с включённым
+            bootstrap; без него сервер задачи не стартует.
+          </span>
+        </div>
+      )}
       {repositories.length === 0 && (
         <p className="mt-2 text-xs text-[#00FF41]/50">
           {!savedReposLoading && savedRepos.length === 0

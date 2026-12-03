@@ -84,11 +84,23 @@ export function clearDevServerPid(
 }
 
 export function isProcessAlive(pid: number): boolean {
+  if (pid <= 0) return false;
   try {
     process.kill(pid, 0);
-    return true;
   } catch {
     return false;
+  }
+  if (!existsSync('/proc')) return true;
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
+    return stat.slice(stat.lastIndexOf(')') + 1).trim().charAt(0) !== 'Z';
+  } catch {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
   }
 }
 
@@ -204,6 +216,10 @@ export async function stopDevServerProcess(
   pid: number,
   ownedDir?: string,
 ): Promise<void> {
+  if (!Number.isInteger(pid) || pid <= 0) {
+    console.error(`refusing to stop pid ${pid}: not a process id`);
+    return;
+  }
   if (ownedDir !== undefined && pidServesDir(pid, ownedDir) === false) {
     console.error(`refusing to stop pid ${pid}: its cwd is outside ${ownedDir}`);
     return;

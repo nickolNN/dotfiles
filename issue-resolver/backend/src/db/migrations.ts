@@ -129,6 +129,11 @@ const ISSUE_REPOSITORY_COLUMNS: readonly ColumnMigration[] = [
   },
 ];
 
+const DEV_SERVER_INDEX = `
+CREATE UNIQUE INDEX IF NOT EXISTS issue_repositories_dev_server_unique
+  ON issue_repositories(issue_id) WHERE dev_server = 1;
+`;
+
 const REPOSITORY_COLUMNS: readonly ColumnMigration[] = [
   {
     column: 'url',
@@ -217,6 +222,23 @@ const RETRO_RUN_COLUMNS: readonly ColumnMigration[] = [
   },
 ];
 
+function ensureDevServerColumn(sqlite: Database.Database): void {
+  if (!columnsOf(sqlite, 'issue_repositories').has('dev_server')) {
+    sqlite.exec(
+      'ALTER TABLE issue_repositories ADD COLUMN dev_server INTEGER NOT NULL DEFAULT 0',
+    );
+    sqlite.exec(`
+UPDATE issue_repositories
+SET dev_server = 1
+WHERE rowid IN (
+  SELECT MIN(rowid) FROM issue_repositories
+  WHERE bootstrap_enabled IS NOT 0
+  GROUP BY issue_id
+)`);
+  }
+  sqlite.exec(DEV_SERVER_INDEX);
+}
+
 function ensureStepRunIssueColumn(sqlite: Database.Database): void {
   const columns = sqlite.pragma('table_info(step_runs)') as {
     name: string;
@@ -266,6 +288,7 @@ export function runMigrations(sqlite: Database.Database): void {
   applyColumnMigrations(sqlite, 'iterations', ITERATION_COLUMNS);
   applyColumnMigrations(sqlite, 'issues', ISSUE_COLUMNS);
   applyColumnMigrations(sqlite, 'issue_repositories', ISSUE_REPOSITORY_COLUMNS);
+  ensureDevServerColumn(sqlite);
   applyColumnMigrations(sqlite, 'retro_runs', RETRO_RUN_COLUMNS);
   applyColumnMigrations(sqlite, 'step_runs', STEP_RUN_COLUMNS);
   ensureStepRunIssueColumn(sqlite);

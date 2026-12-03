@@ -149,7 +149,11 @@ function makeDeps(): {
 }
 
 const repositories = [
-  { repository_url: 'https://example.com/app.git', base_branch: 'main' },
+  {
+    repository_url: 'https://example.com/app.git',
+    base_branch: 'main',
+    dev_server: true,
+  },
 ];
 
 describe('runIssueIteration — прямой вызов', () => {

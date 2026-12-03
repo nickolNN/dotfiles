@@ -65,6 +65,9 @@ export const issueRepositories = sqliteTable(
     bootstrap_enabled: integer('bootstrap_enabled', { mode: 'boolean' })
       .notNull()
       .default(true),
+    dev_server: integer('dev_server', { mode: 'boolean' })
+      .notNull()
+      .default(false),
     created_at: text('created_at').notNull(),
     updated_at: text('updated_at').notNull(),
   },
@@ -72,6 +75,9 @@ export const issueRepositories = sqliteTable(
     uniqueRepository: uniqueIndex(
       'issue_repositories_issue_id_repository_url_branch_name_unique',
     ).on(table.issue_id, table.repository_url, table.branch_name),
+    uniqueDevServer: uniqueIndex('issue_repositories_dev_server_unique')
+      .on(table.issue_id)
+      .where(sql`${table.dev_server} = 1`),
   }),
 );
 

@@ -68,6 +68,7 @@ CREATE TABLE IF NOT EXISTS issue_repositories (
   branch_name TEXT NOT NULL,
   create_mr INTEGER NOT NULL DEFAULT 0,
   bootstrap_enabled INTEGER NOT NULL DEFAULT 1,
+  dev_server INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );

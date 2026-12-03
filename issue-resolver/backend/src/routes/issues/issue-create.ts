@@ -85,6 +85,9 @@ export function registerIssueCreate(ctx: IssuesContext): void {
     const isReviewNeed = body.is_review_need ?? false;
     const reviewContext = body.review_context ?? '';
     const desiredResult: DesiredResult = body.desired_result ?? DesiredResult.md;
+    const explicitEntrySent = (body.repositories ?? []).some(
+      (repository) => repository.dev_server !== undefined,
+    );
     const repositories: IssueRepositorySelection[] = [];
     for (const repository of body.repositories ?? []) {
       const resolved = resolveRepositoryInput(db, repository);
@@ -104,11 +107,15 @@ export function registerIssueCreate(ctx: IssuesContext): void {
           `Repository ${repository.repo_id ?? repositoryUrl} не содержит default branch — укажите base_branch`,
         );
       }
+      const bootstrapEnabled = repository.bootstrap_enabled ?? true;
       repositories.push({
         repository_url: repositoryUrl,
         base_branch: baseBranch,
         create_mr: repository.create_mr ?? false,
-        bootstrap_enabled: repository.bootstrap_enabled ?? true,
+        bootstrap_enabled: bootstrapEnabled,
+        dev_server: explicitEntrySent
+          ? repository.dev_server === true
+          : bootstrapEnabled && !repositories.some((item) => item.dev_server),
       });
     }
 
@@ -126,6 +133,7 @@ export function registerIssueCreate(ctx: IssuesContext): void {
       branch_name: repository.base_branch,
       create_mr: repository.create_mr,
       bootstrap_enabled: repository.bootstrap_enabled,
+      dev_server: repository.dev_server,
       created_at: now,
       updated_at: now,
     }));

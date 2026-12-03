@@ -195,6 +195,7 @@ describe('NewIssue', () => {
         base_branch: 'develop',
         create_mr: false,
         bootstrap_enabled: true,
+        dev_server: true,
       },
     ]);
   });
@@ -346,6 +347,7 @@ describe('NewIssue', () => {
           base_branch: 'main',
           create_mr: false,
           bootstrap_enabled: true,
+          dev_server: true,
         },
       ]);
     });
@@ -777,6 +779,7 @@ describe('NewIssue', () => {
           base_branch: 'main',
           create_mr: false,
           bootstrap_enabled: true,
+          dev_server: true,
         },
       ]);
       expect(form.getAll('files')).toHaveLength(1);

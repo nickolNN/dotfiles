@@ -8,6 +8,7 @@ import {
 import { eq } from 'drizzle-orm';
 import type { Db } from '../db/client';
 import { issueRepositories, issues, iterations } from '../db/schema';
+import { isProcessAlive } from '../workflow/dev-server';
 import { workspaceHostDirFor } from '../workspace/paths';
 import { DesiredResult } from '@issue-resolver/shared';
 
@@ -47,9 +48,13 @@ export function toIssue(
       branch_name: repository.branch_name,
       create_mr: !!repository.create_mr,
       bootstrap_enabled: repository.bootstrap_enabled ?? true,
+      dev_server: repository.dev_server,
       created_at: repository.created_at,
       updated_at: repository.updated_at,
     }));
+
+  const devServerAlive =
+    row.dev_server_pid !== null && isProcessAlive(row.dev_server_pid);
 
   const iterationRows = db
     .select()
@@ -64,7 +69,8 @@ export function toIssue(
     desired_result: row.desired_result ?? DesiredResult.md,
     jira_issue_url: row.jira_issue_url,
     source: row.source ?? null,
-    dev_server_port: row.dev_server_port ?? null,
+    dev_server_port: devServerAlive ? row.dev_server_port ?? null : null,
+    dev_server_pid: devServerAlive ? row.dev_server_pid : null,
     repositories,
     pipeline_steps: row.pipeline_steps,
     step_models: row.step_models ?? undefined,

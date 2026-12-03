@@ -8,6 +8,7 @@ import {
 } from '@issue-resolver/shared';
 import type { SessionStats } from '@issue-resolver/shared';
 import { getTag } from '../repositories/tags.repo';
+import { listIssueRepositories } from '../repositories/issue-repositories.repo';
 import { issues } from '../db/schema';
 import {
   appendStepRunEvent,
@@ -38,6 +39,18 @@ export interface DevOpsContext {
   reposInstructions: string | null;
 }
 
+export function devServerEntryRepoUrl(db: Db, issueId: string): string | null {
+  return (
+    listIssueRepositories(db, issueId).find((repository) => repository.dev_server)
+      ?.repository_url ?? null
+  );
+}
+
+export function devServerEntryRepoName(db: Db, issueId: string): string | null {
+  const repositoryUrl = devServerEntryRepoUrl(db, issueId);
+  return repositoryUrl === null ? null : extractRepoNameFromUrl(repositoryUrl);
+}
+
 export function collectDevOpsContext(
   db: Db,
   issueId: string,
@@ -49,6 +62,7 @@ export function collectDevOpsContext(
     .where(eq(issues.id, issueId))
     .get();
   const tag = issueRow?.tag_id ? getTag(db, issueRow.tag_id) : undefined;
+  const entryRepoName = devServerEntryRepoName(db, issueId);
 
   if (tag) {
     return {
@@ -57,11 +71,7 @@ export function collectDevOpsContext(
         tag.repositories
           .map((tr) => extractRepoNameFromUrl(tr.repository.url))
           .join(', ') || null,
-      reposRequireDevServer:
-        tag.repositories
-          .filter((tr) => tr.bootstrap_enabled)
-          .map((tr) => extractRepoNameFromUrl(tr.repository.url))
-          .join(', ') || null,
+      reposRequireDevServer: entryRepoName,
       reposInstructions: tag.repositories
         .map((tr) => {
           const name = extractRepoNameFromUrl(tr.repository.url);
@@ -78,11 +88,7 @@ export function collectDevOpsContext(
       repositories
         .map((r) => extractRepoNameFromUrl(r.repository_url))
         .join(', ') || null,
-    reposRequireDevServer:
-      repositories
-        .filter((r) => r.bootstrap_enabled !== false)
-        .map((r) => extractRepoNameFromUrl(r.repository_url))
-        .join(', ') || null,
+    reposRequireDevServer: entryRepoName,
     reposInstructions: null,
   };
 }

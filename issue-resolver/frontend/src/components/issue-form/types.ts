@@ -7,10 +7,12 @@ import type {
 } from '@issue-resolver/shared';
 
 export interface InitialRepository {
+  id?: string;
   repo_id: string;
   repository_url?: string;
   base_branch: string;
   bootstrap_enabled?: boolean;
+  dev_server?: boolean;
   create_mr?: boolean;
 }
 

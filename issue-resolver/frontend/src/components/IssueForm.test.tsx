@@ -356,6 +356,7 @@ describe('IssueForm', () => {
           base_branch: 'main',
           create_mr: false,
           bootstrap_enabled: true,
+          dev_server: true,
         },
       ]);
     });
@@ -380,6 +381,7 @@ describe('IssueForm', () => {
           base_branch: 'main',
           create_mr: true,
           bootstrap_enabled: true,
+          dev_server: true,
         },
       ]);
     });

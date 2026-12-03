@@ -19,6 +19,21 @@ afterEach(async () => {
 
 type App = ReturnType<typeof buildApp>;
 
+async function waitForSettled(app: App, url: string): Promise<void> {
+  for (let index = 0; index < 400; index += 1) {
+    const response = await app.inject({ method: 'GET', url });
+    const body = response.json();
+    const rows: Array<{ status?: string }> = Array.isArray(body) ? body : [body];
+    if (
+      rows.every((row) => row.status !== 'pending' && row.status !== 'preparing')
+    ) {
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  throw new Error('условие не наступило за отведённое время');
+}
+
 async function createIssue(app: App, title = 'Задача'): Promise<string> {
   const response = await app.inject({
     method: 'POST',
@@ -38,6 +53,7 @@ describe('GET /issues/:id', () => {
   it('существующая задача → 200 и полный Issue', async () => {
     const app = makeApp();
     const id = await createIssue(app, 'Детали');
+    await waitForSettled(app, `${ROUTE_PATH}/${id}`);
 
     const response = await app.inject({ method: 'GET', url: `${ROUTE_PATH}/${id}` });
 
@@ -69,6 +85,7 @@ describe('GET /issues/:id/iterations', () => {
   it('сразу после создания → 200 с iteration #1', async () => {
     const app = makeApp();
     const id = await createIssue(app);
+    await waitForSettled(app, `${ROUTE_PATH}/${id}/iterations`);
 
     const response = await app.inject({
       method: 'GET',

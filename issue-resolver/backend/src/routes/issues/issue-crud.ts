@@ -98,7 +98,14 @@ export function registerIssueCrud(ctx: IssuesContext): void {
             .where(eq(issueRepositories.issue_id, id))
             .run();
 
-          const repoRows = body.repositories.map((repo) => {
+          const explicitEntrySent = body.repositories.some(
+            (repo) => repo.dev_server !== undefined,
+          );
+          const entryIndex = explicitEntrySent
+            ? -1
+            : body.repositories.findIndex((repo) => repo.bootstrap_enabled ?? true);
+
+          const repoRows = body.repositories.map((repo, index) => {
             const resolved = resolveRepositoryInput(db, repo);
             if (!resolved) {
               throw new Error(`Repository not found: ${repo.repo_id}`);
@@ -118,6 +125,9 @@ export function registerIssueCrud(ctx: IssuesContext): void {
               branch_name: baseBranch,
               create_mr: repo.create_mr ?? false,
               bootstrap_enabled: repo.bootstrap_enabled ?? true,
+              dev_server: explicitEntrySent
+                ? repo.dev_server === true
+                : index === entryIndex,
               created_at: now,
               updated_at: now,
             };
