@@ -311,6 +311,125 @@ describe('applyRepositories', () => {
     });
   });
 
+  it('пустая дельта переносит клон, которого нет на диске', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'ir-apply-'));
+    roots.push(root);
+    const db = createDb(':memory:');
+    const rows = [row(REPO_A, { dev_server: true })];
+    const issueId = seed(db, root);
+    writeRows(db, issueId, rows);
+    const calls: DevopsCall[] = [];
+    const git = new FakeGitService();
+
+    await applyRepositories(db, makeDeps(root, calls, git), {
+      issueId,
+      before: rows,
+    });
+
+    expect(git.prepares).toHaveLength(1);
+    expect(git.prepares[0].repoUrls).toEqual([REPO_A]);
+    expect(git.prepares[0].baseBranches).toEqual(['main']);
+    expect(git.prepares[0].workspacePath).toBe(join(root, issueId));
+    expect(git.dependenciesInstalled).toEqual([]);
+    expect(calls).toEqual([]);
+    expect(devopsRuns(db, issueId)).toEqual([
+      { status: 'success', context: 'repos-edited', step: 'devops' },
+    ]);
+    expect(issueRow(db, issueId)).toEqual({
+      status: TaskStatus.completed,
+      port: STORED_PORT,
+      pid: null,
+    });
+  });
+
+  it('чинит только пропавшие строки, готовые на диске не клонирует', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'ir-apply-'));
+    roots.push(root);
+    const db = createDb(':memory:');
+    const ready = row(REPO_A);
+    const lost = row(REPO_B);
+    const issueId = seed(db, root, [ready]);
+    writeRows(db, issueId, [ready, lost]);
+    const calls: DevopsCall[] = [];
+    const git = new FakeGitService();
+
+    await applyRepositories(db, makeDeps(root, calls, git), {
+      issueId,
+      before: [ready, lost],
+    });
+
+    expect(git.prepares).toHaveLength(1);
+    expect(git.prepares[0].repoUrls).toEqual([REPO_B]);
+    expect(calls).toEqual([]);
+  });
+
+  it('провал повторного переноса закрывает маркер failed с причиной', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'ir-apply-'));
+    roots.push(root);
+    const db = createDb(':memory:');
+    const rows = [row(REPO_A)];
+    const issueId = seed(db, root);
+    writeRows(db, issueId, rows);
+    const git = new FakeGitService();
+    git.failNextWith(new Error('transfer timeout after 1800000ms'));
+    const { hub, events } = recordingHub();
+
+    await applyRepositories(db, makeDeps(root, [], git, hub), {
+      issueId,
+      before: rows,
+    });
+
+    const runs = db
+      .select({ status: stepRuns.status, feedback: stepRuns.feedback })
+      .from(stepRuns)
+      .where(eq(stepRuns.issue_id, issueId))
+      .all();
+    expect(runs).toHaveLength(1);
+    expect(runs[0].status).toBe(StepRunStatus.failed);
+    expect(runs[0].feedback).toContain('transfer timeout');
+    expect(issueRow(db, issueId)?.status).toBe(TaskStatus.completed);
+    const failed = progressEvents(events).filter((data) => data.status === 'error');
+    expect(failed).toHaveLength(1);
+    expect(failed[0].repo).toBe(nameOf(REPO_A));
+  });
+
+  it('пустая дельта при готовом клоне остаётся пустой работой', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'ir-apply-'));
+    roots.push(root);
+    const db = createDb(':memory:');
+    const rows = [row(REPO_A), row(REPO_B)];
+    const issueId = seed(db, root, rows);
+    writeRows(db, issueId, rows);
+    const calls: DevopsCall[] = [];
+    const git = new FakeGitService();
+
+    await applyRepositories(db, makeDeps(root, calls, git), {
+      issueId,
+      before: rows,
+    });
+
+    expect(git.prepares).toEqual([]);
+    expect(devopsRuns(db, issueId)).toEqual([]);
+    expect(calls).toEqual([]);
+  });
+
+  it('непустая дельта остаётся дельтой: пропавший клон другой строки не чинится', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'ir-apply-'));
+    roots.push(root);
+    const db = createDb(':memory:');
+    const before = [row(REPO_A)];
+    const after = [row(REPO_A), row(REPO_B)];
+    const issueId = seed(db, root, [row(REPO_B)]);
+    writeRows(db, issueId, after);
+    const calls: DevopsCall[] = [];
+    const git = new FakeGitService();
+
+    await applyRepositories(db, makeDeps(root, calls, git), { issueId, before });
+
+    expect(git.prepares).toHaveLength(1);
+    expect(git.prepares[0].repoUrls).toEqual([REPO_B]);
+  });
+
   it('перезапуск при смене точки входа использует сохранённый порт', async () => {
     const root = mkdtempSync(join(tmpdir(), 'ir-apply-'));
     roots.push(root);

@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -73,6 +73,7 @@ function tempRoot(): string {
 
 function makeApp(db: Db) {
   const git = new FakeGitService();
+  const workspaceRoot = tempRoot();
   const app = buildApp(db, {
     container: new FakeContainerController(),
     git,
@@ -81,10 +82,10 @@ function makeApp(db: Db) {
     control: new InMemoryStepSessionRegistry(),
     sse: new InMemorySseHub(),
     local: true,
-    workspaceRoot: tempRoot(),
+    workspaceRoot,
   });
   openApps.push(app);
-  return { app, git };
+  return { app, git, workspaceRoot };
 }
 
 interface SeedRepository {
@@ -845,6 +846,60 @@ describe('PUT /issues/:id/repositories — diff и dev_server', () => {
     expect(
       git.prepares.flatMap((prepare) => prepare.repoUrls),
     ).not.toContain(REPO_A);
+  });
+
+  it('тот же payload чинит клон, которого нет на диске', async () => {
+    const db = createDb(':memory:');
+    const issueId = seedIssue(db, [{ id: ID_A, url: REPO_A }]);
+    const { app, git } = makeApp(db);
+
+    const response = await app.inject({
+      method: 'PUT',
+      url: `${ROUTE}/${issueId}/repositories`,
+      payload: { repositories: [row(ID_A, REPO_A)] },
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(
+      await waitFor(() =>
+        git.prepares.some((prepare) => prepare.repoUrls.includes(REPO_A)),
+      ),
+    ).toBe(true);
+    expect(git.prepares.flatMap((prepare) => prepare.repoUrls)).toEqual([REPO_A]);
+    expect(
+      await waitFor(() =>
+        db
+          .select({ status: stepRuns.status })
+          .from(stepRuns)
+          .where(eq(stepRuns.issue_id, issueId))
+          .all()
+          .some((run) => run.status === StepRunStatus.success),
+      ),
+    ).toBe(true);
+  });
+
+  it('тот же payload при готовом клоне не зовёт git и не пишет маркер', async () => {
+    const db = createDb(':memory:');
+    const issueId = seedIssue(db, [{ id: ID_A, url: REPO_A }]);
+    const { app, git, workspaceRoot } = makeApp(db);
+    mkdirSync(join(workspaceRoot, issueId, 'alpha', '.git'), { recursive: true });
+
+    const response = await app.inject({
+      method: 'PUT',
+      url: `${ROUTE}/${issueId}/repositories`,
+      payload: { repositories: [row(ID_A, REPO_A)] },
+    });
+
+    expect(response.statusCode).toBe(200);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(git.prepares).toEqual([]);
+    expect(
+      db
+        .select({ id: stepRuns.id })
+        .from(stepRuns)
+        .where(eq(stepRuns.issue_id, issueId))
+        .all(),
+    ).toEqual([]);
   });
 
   it('200 отдаёт обновлённую задачу с id и dev_server строк', async () => {

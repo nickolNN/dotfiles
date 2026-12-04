@@ -1,4 +1,4 @@
-import { rmSync } from 'node:fs';
+import { existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import {
@@ -17,6 +17,7 @@ import { issues } from '../db/schema';
 import { nowIso } from '../db/rows';
 import { releaseIssueDevPorts } from '../port-allocator';
 import type { GitService } from '../git/service';
+import { repoName } from '../git/paths';
 import type { DevopsSettings } from './run-deps';
 import type { SseHub } from '../sse/hub';
 import type { StepSessionRegistry } from '../pi/session-registry';
@@ -159,16 +160,16 @@ export async function applyRepositories(
   deps: ReposApplyDeps,
   input: ApplyRepositoriesInput,
 ): Promise<void> {
-  const delta = repositoriesDelta(
-    input.before,
-    listIssueRepositories(db, input.issueId),
-  );
-  if (delta.empty) return;
-
   const hostDir = workspaceHostDirFor(
     deps.workspaceRoot ?? DEFAULT_WORKSPACE_ROOT,
     input.issueId,
   );
+  const stored = listIssueRepositories(db, input.issueId);
+  const delta = repositoriesDelta(input.before, stored);
+  const repair = delta.empty ? missingCheckouts(hostDir, stored) : [];
+  if (delta.empty && repair.length === 0) return;
+  const cloneRows = dedupeRows([...delta.clone, ...repair]);
+
   const sessionId = SessionAddress.forIssueRun(
     input.issueId,
     IssueRunKind.devops,
@@ -224,11 +225,11 @@ export async function applyRepositories(
     clearRepoArtifacts(hostDir, extractRepoNameFromUrl(row.repository_url));
   }
 
-  if (delta.clone.length > 0) {
+  if (cloneRows.length > 0) {
     try {
       await deps.git.prepare({
-        repoUrls: delta.clone.map((row) => row.repository_url),
-        baseBranches: delta.clone.map((row) => row.base_branch),
+        repoUrls: cloneRows.map((row) => row.repository_url),
+        baseBranches: cloneRows.map((row) => row.base_branch),
         workspacePath: hostDir,
         onRepoProgress: (repoUrl, status) =>
           progress({
@@ -239,7 +240,7 @@ export async function applyRepositories(
       });
     } catch (error) {
       const message = messageOf(error);
-      for (const row of delta.clone) {
+      for (const row of cloneRows) {
         progress({
           step: WorkspaceProgressStep.cloning,
           repo: extractRepoNameFromUrl(row.repository_url),
@@ -339,6 +340,15 @@ function createProgressReporter(
       ts: nowIso(),
     });
   };
+}
+
+function missingCheckouts(
+  hostDir: string,
+  rows: RepositoryRow[],
+): RepositoryRow[] {
+  return rows.filter(
+    (row) => !existsSync(join(hostDir, repoName(row.repository_url), '.git')),
+  );
 }
 
 function clearRepoArtifacts(hostDir: string, repoDirName: string): void {
