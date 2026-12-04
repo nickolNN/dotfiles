@@ -10,7 +10,7 @@ import {
 import { installDependencies } from './install';
 import { DEFAULT_ORIGINALS_ROOT } from './paths';
 import { prepareRepos } from './prepare';
-import { devServerTimeoutMs, gitTimeoutMs } from './timeouts';
+import { devServerTimeoutMs, gitCloneTimeoutMs, gitTimeoutMs } from './timeouts';
 import type {
   DevServerStartResult,
   GitCommitInput,
@@ -29,8 +29,9 @@ export class GitCliService implements GitService {
     exec: GitExecFile = defaultGitExecFile,
     timeoutMs: number = gitTimeoutMs(),
     private readonly devServerTimeout: number = devServerTimeoutMs(),
+    transferTimeoutMs: number = gitCloneTimeoutMs(),
   ) {
-    this.ctx = createGitContext(exec, timeoutMs);
+    this.ctx = createGitContext(exec, timeoutMs, transferTimeoutMs);
   }
 
   prepare(input: GitPrepareInput): Promise<GitPrepareResult> {

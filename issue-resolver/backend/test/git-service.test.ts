@@ -1,17 +1,23 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { SESSION_HEARTBEAT_MS, WorkspaceProgressStatus } from '@issue-resolver/shared';
 import {
   detectInstallCommand,
   extractPort,
   GitCliService,
   gitCachePath,
+  gitCloneTimeoutMs,
   gitTimeoutMs,
   parseRunCommand,
   type GitExecFile,
   type GitExecOptions,
 } from '../src/git/service';
+
+function killedGitError(message: string): Error {
+  return Object.assign(new Error(message), { killed: true, signal: 'SIGTERM' });
+}
 
 const tempDirs: string[] = [];
 
@@ -62,6 +68,8 @@ describe('GitCliService — таймаут git', () => {
       path.join(workspace, 'originals'),
       exec,
       40,
+      30_000,
+      40,
     );
 
     await expect(
@@ -96,7 +104,7 @@ describe('GitCliService — таймаут git', () => {
       }
       return Promise.resolve({ stdout: '', stderr: '' });
     };
-    const service = new GitCliService(originalsRoot, exec, 20);
+    const service = new GitCliService(originalsRoot, exec, 20, 30_000, 20);
 
     const result = await service.prepare({
       repoUrls: [repoUrl],
@@ -106,6 +114,169 @@ describe('GitCliService — таймаут git', () => {
 
     expect(result.repoWorkspaces).toHaveLength(1);
     expect(result.repoWorkspaces[0].path).toBe(path.join(workspace, 'cached'));
+  });
+});
+
+describe('GitCliService — таймаут переносов', () => {
+  const savedClone = process.env.GIT_CLONE_TIMEOUT_MS;
+  const savedShort = process.env.GIT_TIMEOUT_MS;
+
+  afterEach(() => {
+    if (savedClone === undefined) delete process.env.GIT_CLONE_TIMEOUT_MS;
+    else process.env.GIT_CLONE_TIMEOUT_MS = savedClone;
+    if (savedShort === undefined) delete process.env.GIT_TIMEOUT_MS;
+    else process.env.GIT_TIMEOUT_MS = savedShort;
+  });
+
+  it('gitCloneTimeoutMs читает GIT_CLONE_TIMEOUT_MS, иначе default 1800000', () => {
+    delete process.env.GIT_CLONE_TIMEOUT_MS;
+    expect(gitCloneTimeoutMs()).toBe(1_800_000);
+
+    process.env.GIT_CLONE_TIMEOUT_MS = '2500';
+    expect(gitCloneTimeoutMs()).toBe(2500);
+
+    process.env.GIT_CLONE_TIMEOUT_MS = 'not-a-number';
+    expect(gitCloneTimeoutMs()).toBe(1_800_000);
+
+    process.env.GIT_CLONE_TIMEOUT_MS = '0';
+    expect(gitCloneTimeoutMs()).toBe(1_800_000);
+  });
+
+  it('дефолт коротких операций остаётся 300000 после появления переносов', () => {
+    delete process.env.GIT_TIMEOUT_MS;
+    expect(gitTimeoutMs()).toBe(300_000);
+  });
+
+  it('clone --bare идёт на GIT_CLONE_TIMEOUT_MS и называет его в ошибке', async () => {
+    const workspace = await mkdtemp(path.join(tmpdir(), 'ir-xfer-'));
+    tempDirs.push(workspace);
+    delete process.env.GIT_CLONE_TIMEOUT_MS;
+    delete process.env.GIT_TIMEOUT_MS;
+    const seen: { args: string[]; timeout: number }[] = [];
+    const exec: GitExecFile = async (_file, args, options) => {
+      seen.push({ args, timeout: options.timeout });
+      throw killedGitError('Command failed: git clone --bare');
+    };
+    const service = new GitCliService(path.join(workspace, 'originals'), exec);
+
+    await expect(
+      service.prepare({
+        repoUrls: ['https://example.com/clients.git'],
+        baseBranches: ['main'],
+        workspacePath: workspace,
+      }),
+    ).rejects.toThrow(
+      /timed out after 1800000ms \(signal SIGTERM\) — увеличить таймаут: GIT_CLONE_TIMEOUT_MS/,
+    );
+    expect(seen[0].args.slice(0, 2)).toEqual(['clone', '--bare']);
+    expect(seen[0].timeout).toBe(1_800_000);
+  });
+
+  it('fetch, clone --branch и pull — переносы, remote set-url и config — короткие', async () => {
+    const workspace = await mkdtemp(path.join(tmpdir(), 'ir-xfer-'));
+    tempDirs.push(workspace);
+    const originalsRoot = path.join(workspace, 'originals');
+    const repoUrl = 'https://example.com/clients.git';
+    await mkdir(gitCachePath(originalsRoot, repoUrl), { recursive: true });
+
+    const seen: { args: string[]; timeout: number }[] = [];
+    const exec: GitExecFile = async (_file, args, options) => {
+      seen.push({ args, timeout: options.timeout });
+      if (args.includes('pull')) throw killedGitError('Command failed: git pull');
+      return { stdout: '', stderr: '' };
+    };
+    const service = new GitCliService(
+      originalsRoot,
+      exec,
+      300_000,
+      30_000,
+      900_000,
+    );
+
+    await expect(
+      service.prepare({
+        repoUrls: [repoUrl],
+        baseBranches: ['main'],
+        workspacePath: workspace,
+      }),
+    ).rejects.toThrow(/timed out after 900000ms/);
+
+    const timeoutsOf = (needle: string): number[] =>
+      seen
+        .filter((call) => call.args.includes(needle))
+        .map((call) => call.timeout);
+    expect(timeoutsOf('fetch')).toEqual([900_000]);
+    expect(timeoutsOf('--branch')).toEqual([900_000]);
+    expect(timeoutsOf('pull')).toEqual([900_000]);
+    expect(timeoutsOf('remote')).toEqual([300_000]);
+    expect(timeoutsOf('config')).toEqual([300_000]);
+  });
+
+  it('зависшая короткая команда по-прежнему советует GIT_TIMEOUT_MS', async () => {
+    const workspace = await mkdtemp(path.join(tmpdir(), 'ir-xfer-'));
+    tempDirs.push(workspace);
+    delete process.env.GIT_CLONE_TIMEOUT_MS;
+    delete process.env.GIT_TIMEOUT_MS;
+    const exec: GitExecFile = async (_file, args) => {
+      if (args.includes('remote')) {
+        throw killedGitError('Command failed: git remote set-url');
+      }
+      return { stdout: '', stderr: '' };
+    };
+    const service = new GitCliService(path.join(workspace, 'originals'), exec);
+
+    await expect(
+      service.prepare({
+        repoUrls: ['https://example.com/small.git'],
+        baseBranches: ['main'],
+        workspacePath: workspace,
+      }),
+    ).rejects.toThrow(
+      /timed out after 300000ms \(signal SIGTERM\) — увеличить таймаут: GIT_TIMEOUT_MS/,
+    );
+  });
+
+  it('долгий перенос отдаёт onRepoProgress running по heartbeat, пока clone не вернулся', async () => {
+    vi.useFakeTimers();
+    try {
+      const workspace = await mkdtemp(path.join(tmpdir(), 'ir-xfer-'));
+      tempDirs.push(workspace);
+      const repoUrl = 'https://example.com/slow.git';
+      let release: (error: Error) => void = () => undefined;
+      const ticks: WorkspaceProgressStatus[] = [];
+      const exec: GitExecFile = () =>
+        new Promise((_resolve, reject) => {
+          release = reject;
+        });
+      const service = new GitCliService(
+        path.join(workspace, 'originals'),
+        exec,
+        300_000,
+        30_000,
+        1_800_000,
+      );
+
+      const pending = service.prepare({
+        repoUrls: [repoUrl],
+        baseBranches: ['main'],
+        workspacePath: workspace,
+        onRepoProgress: (_url, status) => {
+          ticks.push(status);
+        },
+      });
+
+      await vi.waitFor(() => expect(ticks).toHaveLength(1));
+      await vi.advanceTimersByTimeAsync(SESSION_HEARTBEAT_MS * 5);
+      expect(ticks).toEqual(
+        new Array(6).fill(WorkspaceProgressStatus.running),
+      );
+
+      release(killedGitError('Command failed: git clone --bare'));
+      await expect(pending).rejects.toThrow(/timed out after 1800000ms/);
+      expect(ticks).toHaveLength(6);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
