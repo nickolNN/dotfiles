@@ -20,6 +20,7 @@ import { InMemoryStepSessionRegistry } from '../src/pi/session-registry';
 import { FakeMrClient } from '../src/pr/mr';
 import { InMemorySseHub } from '../src/sse/hub';
 import { buildApp } from '../src/app';
+import { DEV_SERVER_RESTART_CONTEXT } from '../src/workflow/iteration-dev-server';
 
 vi.mock('../src/git/ls-remote', () => ({
   RemoteBranchState: { exists: 'exists', missing: 'missing', unknown: 'unknown' },
@@ -406,6 +407,35 @@ describe('PUT /issues/:id/repositories — валидация и гейты', ()
     expect(response.statusCode).toBe(409);
     expect(response.json().code).toBe('devops_active');
     expect(response.json().error).toContain('DevOps-прогон уже активен');
+  });
+
+  it('failed step_run с причиной рестарта dev-сервера не блокирует правку', async () => {
+    const db = createDb(':memory:');
+    const issueId = seedIssue(db, [{ id: ID_A, url: REPO_A }]);
+    const now = new Date().toISOString();
+    db.insert(stepRuns)
+      .values({
+        id: randomUUID(),
+        issue_id: issueId,
+        iteration_id: null,
+        step: PipelineStep.devops,
+        attempt: 1,
+        status: StepRunStatus.failed,
+        context: DEV_SERVER_RESTART_CONTEXT,
+        feedback: 'dev-сервер не перезапущен: Нет свободных dev-портов',
+        created_at: now,
+        updated_at: now,
+      })
+      .run();
+
+    const response = await put(db, issueId, [
+      row(ID_A, REPO_A, { base_branch: 'dev' }),
+    ]);
+
+    expect(response.statusCode).toBe(200);
+    expect(rowsOf(db, issueId)).toEqual([
+      expect.objectContaining({ repository_url: REPO_A, branch_name: 'dev' }),
+    ]);
   });
 
   it('две точки входа → 409 multiple_dev_servers', async () => {

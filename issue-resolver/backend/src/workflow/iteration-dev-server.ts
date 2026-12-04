@@ -2,6 +2,9 @@ import { eq } from 'drizzle-orm';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  SyntheticDevopsContext,
+  PipelineStep,
+  StepRunStatus,
   WorkspaceProgressStatus,
   WorkspaceProgressStep,
   extractRepoNameFromUrl,
@@ -9,6 +12,11 @@ import {
 import type { Db } from '../db/client';
 import { nowIso } from '../db/rows';
 import { issues } from '../db/schema';
+import {
+  createStepRun,
+  listStepRunsByIssue,
+  updateStepRun,
+} from '../repositories/step-runs.repo';
 import { listIssueRepositories } from '../repositories/issue-repositories.repo';
 import {
   DEFAULT_WORKSPACE_ROOT,
@@ -22,6 +30,56 @@ import {
   stopDevServerProcess,
 } from './dev-server';
 import type { IterationRunDeps, RunIssueIterationInput } from './service-contracts';
+import { messageOf } from '../util/errors';
+
+export const DEV_SERVER_RESTART_CONTEXT = SyntheticDevopsContext.dev_server_restart;
+
+async function recordRestartFailure(
+  db: Db,
+  issueId: string,
+  message: string,
+): Promise<void> {
+  const previous = await listStepRunsByIssue(db, issueId);
+  const marker = await createStepRun(db, {
+    issueId,
+    iterationId: null,
+    step: PipelineStep.devops,
+    attempt:
+      previous.filter((row) => row.step === PipelineStep.devops).length + 1,
+    context: DEV_SERVER_RESTART_CONTEXT,
+  });
+  await updateStepRun(db, marker.id, {
+    status: StepRunStatus.failed,
+    feedback: message,
+  });
+}
+
+async function failDevServerRestart(
+  db: Db,
+  deps: IterationRunDeps,
+  issueId: string,
+  entryName: string,
+  status: WorkspaceProgressStatus,
+  message: string,
+): Promise<void> {
+  releaseIssueDevPorts(issueId);
+  db.update(issues)
+    .set({ dev_server_port: null, dev_server_pid: null })
+    .where(eq(issues.id, issueId))
+    .run();
+  deps.sse.publish({
+    type: 'workspace_progress',
+    issueId,
+    data: JSON.stringify({
+      step: WorkspaceProgressStep.dev_server,
+      repo: entryName,
+      status,
+      message,
+    }),
+    ts: nowIso(),
+  });
+  await recordRestartFailure(db, issueId, message);
+}
 
 function liveDevServerPids(
   workspaceDir: string,
@@ -79,34 +137,39 @@ export async function restartDevServerForIteration(
 
   if (entryName === null) return;
 
-  const port =
-    storedPort !== null && (await reserveDevPort(issueId, storedPort))
-      ? storedPort
-      : await allocateDevPort(issueId);
+  let port: number;
+  try {
+    port =
+      storedPort !== null && (await reserveDevPort(issueId, storedPort))
+        ? storedPort
+        : await allocateDevPort(issueId);
+  } catch (error) {
+    await failDevServerRestart(
+      db,
+      deps,
+      issueId,
+      entryName,
+      WorkspaceProgressStatus.error,
+      `dev-сервер не перезапущен: ${messageOf(error)}`,
+    );
+    return;
+  }
   const pid = startRepoDevServer(workspaceDir, entryName, port, issueId);
 
   if (pid === null) {
-    releaseIssueDevPorts(issueId);
-    db.update(issues)
-      .set({ dev_server_port: null, dev_server_pid: null })
-      .where(eq(issues.id, issueId))
-      .run();
     const missingScript = !existsSync(
       join(workspaceDir, entryName, DEV_SERVER_SCRIPT),
     );
-    deps.sse.publish({
-      type: 'workspace_progress',
+    await failDevServerRestart(
+      db,
+      deps,
       issueId,
-      data: JSON.stringify({
-        step: WorkspaceProgressStep.dev_server,
-        repo: entryName,
-        status: WorkspaceProgressStatus.warning,
-        message: missingScript
-          ? `${DEV_SERVER_SCRIPT} не найден`
-          : 'не удалось запустить dev-сервер',
-      }),
-      ts: nowIso(),
-    });
+      entryName,
+      WorkspaceProgressStatus.warning,
+      missingScript
+        ? `${DEV_SERVER_SCRIPT} не найден`
+        : 'не удалось запустить dev-сервер',
+    );
     return;
   }
 

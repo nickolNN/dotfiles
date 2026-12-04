@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { parseSessionStats, type PipelineStep, type SessionEvent, type SessionStats, type StepOutput, type StepRun, StepRunStatus, type StepRunWithLog } from '@issue-resolver/shared';
-import { and, asc, desc, eq, getTableColumns, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableColumns, notInArray, sql } from 'drizzle-orm';
 import { capSessionEvents } from '../pi/session-events-cap';
 import type { Db } from '../db/client';
 import { nowIso, parseJsonColumn } from '../db/rows';
@@ -193,12 +193,17 @@ export async function getLatestStepRunForIssue(
   db: Db,
   issueId: string,
   step: PipelineStep,
+  excludeContexts: readonly string[] = [],
 ): Promise<StepRun | null> {
+  const filters = [eq(stepRuns.issue_id, issueId), eq(stepRuns.step, step)];
+  if (excludeContexts.length > 0) {
+    filters.push(notInArray(stepRuns.context, [...excludeContexts]));
+  }
   return (
     db
       .select()
       .from(stepRuns)
-      .where(and(eq(stepRuns.issue_id, issueId), eq(stepRuns.step, step)))
+      .where(and(...filters))
       .orderBy(desc(stepRuns.created_at), desc(sql`rowid`))
       .get() ?? null
   );

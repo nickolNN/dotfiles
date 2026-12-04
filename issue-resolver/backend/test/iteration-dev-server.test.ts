@@ -23,16 +23,23 @@ import { restartDevServerForIteration } from '../src/workflow/iteration-dev-serv
 import { isProcessAlive } from '../src/workflow/dev-server';
 import type { Db } from '../src/db/client';
 import { createDb } from '../src/db/client';
-import { issueRepositories, issues } from '../src/db/schema';
+import { issueRepositories, issues, stepRuns } from '../src/db/schema';
 import {
   allocateDevPort,
   isDevPortFree,
+  PORT_RANGE_END,
   PORT_RANGE_START,
   releaseIssueDevPorts,
+  reserveDevPort,
   resetPortAllocator,
 } from '../src/port-allocator';
+import { DEV_SERVER_RESTART_CONTEXT } from '../src/workflow/iteration-dev-server';
 import { InMemorySseHub } from '../src/sse/hub';
-import { WorkspaceProgressStatus } from '@issue-resolver/shared';
+import {
+  PipelineStep,
+  StepRunStatus,
+  WorkspaceProgressStatus,
+} from '@issue-resolver/shared';
 import type { SSEEvent } from '@issue-resolver/shared';
 
 const REPO_URL = 'https://example.com/acme/app.git';
@@ -298,15 +305,32 @@ async function restart(
   return published;
 }
 
-function devServerWarnings(events: SSEEvent[]): Array<Record<string, unknown>> {
+function devServerProgress(
+  events: SSEEvent[],
+  status: WorkspaceProgressStatus,
+): Array<Record<string, unknown>> {
   return events
     .filter((event) => event.type === 'workspace_progress')
     .map((event) => JSON.parse(event.data) as Record<string, unknown>)
-    .filter(
-      (data) =>
-        data.step === 'dev_server' &&
-        data.status === WorkspaceProgressStatus.warning,
-    );
+    .filter((data) => data.step === 'dev_server' && data.status === status);
+}
+
+function devServerWarnings(events: SSEEvent[]): Array<Record<string, unknown>> {
+  return devServerProgress(events, WorkspaceProgressStatus.warning);
+}
+
+async function occupyDevPortWindow(): Promise<void> {
+  for (let port = PORT_RANGE_START; port <= PORT_RANGE_END; port += 1) {
+    await reserveDevPort(`window-squatter-${port}`, port);
+  }
+}
+
+function restartFailures(db: Db): Array<typeof stepRuns.$inferSelect> {
+  return db
+    .select()
+    .from(stepRuns)
+    .where(eq(stepRuns.context, DEV_SERVER_RESTART_CONTEXT))
+    .all();
 }
 
 function issueRow(db: Db, issueId: string): typeof issues.$inferSelect | undefined {
@@ -598,5 +622,108 @@ describe('изоляция портов внутри файла', () => {
     releaseIssueDevPorts('isolation-pin-first');
     expect(await allocateDevPort('isolation-pin-second')).toBe(first);
     releaseIssueDevPorts('isolation-pin-second');
+  });
+});
+
+describe('restartDevServerForIteration — отказ выделения порта', () => {
+  it('окно исчерпано: пара обнулена, причина в step_runs, прогон не бросает', async () => {
+    const db = createDb(':memory:');
+    const root = tempRoot();
+    const { issueId } = seedIssue(db, root);
+    makeClonedRepo(join(root, issueId, 'app'));
+    seedRepositoryRow(db, issueId, { dev_server: true });
+    const stalePort = await allocateDevPort(issueId);
+    releaseIssueDevPorts(issueId);
+    db.update(issues)
+      .set({ dev_server_port: stalePort, dev_server_pid: 999_999 })
+      .where(eq(issues.id, issueId))
+      .run();
+
+    await occupyDevPortWindow();
+    let allocatorMessage = '';
+    try {
+      await allocateDevPort('window-probe');
+    } catch (error) {
+      allocatorMessage = (error as Error).message;
+    }
+    expect(allocatorMessage).not.toBe('');
+
+    const events = await restart(db, root, issueId);
+
+    const row = issueRow(db, issueId);
+    expect(row?.dev_server_port).toBeNull();
+    expect(row?.dev_server_pid).toBeNull();
+
+    const errors = devServerProgress(events, WorkspaceProgressStatus.error);
+    expect(errors).toHaveLength(1);
+    expect(String(errors[0].message)).toBe(
+      `dev-сервер не перезапущен: ${allocatorMessage}`,
+    );
+
+    const failures = restartFailures(db);
+    expect(failures).toHaveLength(1);
+    expect(failures[0].status).toBe(StepRunStatus.failed);
+    expect(failures[0].step).toBe(PipelineStep.devops);
+    expect(failures[0].iteration_id).toBeNull();
+    expect(String(failures[0].feedback)).toBe(
+      `dev-сервер не перезапущен: ${allocatorMessage}`,
+    );
+  });
+
+  it('окно исчерпано без живого процесса: устаревший порт не остаётся в строке', async () => {
+    const db = createDb(':memory:');
+    const root = tempRoot();
+    const { issueId } = seedIssue(db, root);
+    makeClonedRepo(join(root, issueId, 'app'));
+    seedRepositoryRow(db, issueId, { dev_server: true });
+    const stalePort = await allocateDevPort(issueId);
+    releaseIssueDevPorts(issueId);
+    db.update(issues)
+      .set({ dev_server_port: stalePort, dev_server_pid: null })
+      .where(eq(issues.id, issueId))
+      .run();
+    await occupyDevPortWindow();
+
+    await restart(db, root, issueId);
+
+    const row = issueRow(db, issueId);
+    expect(row?.dev_server_port).toBeNull();
+    expect(row?.dev_server_pid).toBeNull();
+    expect(restartFailures(db)).toHaveLength(1);
+  });
+
+  it('повторный отказ пишет отдельную строку причины, а не затирает первую', async () => {
+    const db = createDb(':memory:');
+    const root = tempRoot();
+    const { issueId } = seedIssue(db, root);
+    makeClonedRepo(join(root, issueId, 'app'));
+    seedRepositoryRow(db, issueId, { dev_server: true });
+    await occupyDevPortWindow();
+
+    await restart(db, root, issueId);
+    await restart(db, root, issueId);
+
+    const failures = restartFailures(db);
+    expect(failures).toHaveLength(2);
+    expect(failures.map((run) => run.attempt)).toEqual([1, 2]);
+    expect(failures.every((run) => run.status === StepRunStatus.failed)).toBe(
+      true,
+    );
+  });
+
+  it('успешный рестарт не оставляет строку причины', async () => {
+    const db = createDb(':memory:');
+    const root = tempRoot();
+    const { issueId, repoDir } = seedIssue(db, root);
+    makeClonedRepo(repoDir);
+    writeDevServerScript(repoDir, 'sleep 30 & echo $! > .dev-server.pid; wait');
+    seedRepositoryRow(db, issueId, { dev_server: true });
+
+    const events = await restart(db, root, issueId);
+    const row = issueRow(db, issueId);
+    if (row?.dev_server_pid) killGroup(row.dev_server_pid);
+
+    expect(devServerWarnings(events)).toHaveLength(0);
+    expect(restartFailures(db)).toEqual([]);
   });
 });

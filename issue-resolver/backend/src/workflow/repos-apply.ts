@@ -2,6 +2,7 @@ import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import {
+  SyntheticDevopsContext,
   IssueRunKind,
   PipelineStep,
   SessionAddress,
@@ -41,7 +42,7 @@ import { listIssueRepositories } from '../repositories/issue-repositories.repo';
 import { stepStatusEvent } from './sse-events';
 import { messageOf } from '../util/errors';
 
-export const REPOS_EDITED_TRIGGER = 'repos-edited';
+export const REPOS_EDITED_TRIGGER = SyntheticDevopsContext.repos_edited;
 
 export interface RepositoryRow {
   id: string;
