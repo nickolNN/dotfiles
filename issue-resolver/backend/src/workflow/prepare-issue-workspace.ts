@@ -17,6 +17,7 @@ import type { SseHub } from '../sse/hub';
 import { issues, iterations } from '../db/schema';
 import type { Db } from '../db/client';
 import { allocateDevPort, releaseIssueDevPorts } from '../port-allocator';
+import { listClaimedDevPorts } from '../repositories/dev-ports.repo';
 import { updateTagRunInstructions } from '../repositories/tags.repo';
 import {
   DEFAULT_WORKSPACE_ROOT,
@@ -101,7 +102,7 @@ export async function prepareIssueWorkspace(
     ? repos.find((repo) => repo.dev_server === true)
     : undefined;
   const devServerPort = devRepo
-    ? await allocateDevPort(input.issueId)
+    ? await allocateDevPort(input.issueId, listClaimedDevPorts(db, input.issueId))
     : undefined;
 
   const {

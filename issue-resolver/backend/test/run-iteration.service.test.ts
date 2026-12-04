@@ -37,6 +37,11 @@ import {
   type IterationRunDeps,
 } from '../src/workflow/run-iteration.service';
 import { FakeDevOpsAgent } from './fixtures/fake-devops';
+import {
+  firstFreePortInWindow,
+  seedForeignPortClaim,
+} from './fixtures/dev-port-claims';
+import { releaseIssueDevPorts } from '../src/port-allocator';
 import { StepReportStatus, TaskStatus, RunInstructionsStatus } from '@issue-resolver/shared';
 
 const NOW = '2026-06-01T00:00:00.000Z';
@@ -1174,6 +1179,52 @@ describe('runIssueIteration — разовая подготовка рабоче
     } finally {
       errorSpy.mockRestore();
     }
+  });
+
+  it('подготовка обходит порт, заявленный другой задачей и ещё не связанный', async () => {
+    const db = createDb(':memory:');
+    const { issueId, iteration } = seedIteration(db, ['resolve']);
+    const { deps } = makeDeps();
+    const root = tempRoot();
+    deps.workspaceRoot = root;
+    deps.local = true;
+    const ports: Array<number | undefined> = [];
+    deps.devopsFactory = () => ({
+      async runDevOps(
+        _workspaceDir: string,
+        _repoUrl: string,
+        _repoName: string,
+        devServerPort?: number,
+      ) {
+        ports.push(devServerPort);
+        return { success: true, instructions: '# Run' };
+      },
+    });
+
+    const claimedRaw = await firstFreePortInWindow();
+
+    expect(claimedRaw).not.toBeNull();
+    const claimed = claimedRaw as number;
+    seedForeignPortClaim(db, claimed);
+    const errorSpy = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+
+    try {
+      await prepareIssueWorkspace(db, deps, {
+        issueId,
+        iterationId: iteration.id,
+        repositories,
+      });
+    } finally {
+      errorSpy.mockRestore();
+      releaseIssueDevPorts(issueId);
+    }
+
+    expect(ports).toHaveLength(1);
+    expect(ports[0]).toBeDefined();
+    expect(ports[0]).not.toBe(claimed);
+    expect(ports[0]).toBeGreaterThan(claimed);
   });
 });
 class ThrowingStepStatusHub extends InMemorySseHub {

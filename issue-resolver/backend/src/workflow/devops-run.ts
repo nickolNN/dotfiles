@@ -1,6 +1,6 @@
 import { existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import {
   IssueRunKind,
   SessionAddress,
@@ -344,6 +344,14 @@ export async function runDevopsAgent(
     );
   } catch (error) {
     const message = messageOf(error);
+    if (portAllocatedNow) {
+      deps.db
+        .update(issues)
+        .set({ dev_server_port: null, dev_server_pid: null })
+        .where(and(eq(issues.id, input.issueId), isNull(issues.dev_server_pid)))
+        .run();
+      releaseIssueDevPorts(input.issueId);
+    }
     await finishDevopsSession(deps.db, deps, handle, {
       issueId: input.issueId,
       status: StepRunStatus.failed,

@@ -201,6 +201,7 @@ export async function getLatestStepRunForIssue(
       .from(stepRuns)
       .where(and(eq(stepRuns.issue_id, issueId), eq(stepRuns.step, step)))
       .orderBy(desc(stepRuns.created_at), desc(sql`rowid`))
+      .limit(1)
       .get() ?? null
   );
 }
@@ -220,6 +221,7 @@ export async function getLatestDevopsRun(
       .from(stepRuns)
       .where(and(...filters))
       .orderBy(desc(stepRuns.created_at), desc(sql`rowid`))
+      .limit(1)
       .get() ?? null
   );
 }

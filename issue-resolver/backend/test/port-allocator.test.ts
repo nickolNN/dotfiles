@@ -277,7 +277,7 @@ describe('выдача внутри окна процесса', () => {
       const free = await freePorts(PORT_RANGE_START, PORT_RANGE_END);
 
       expect(free.length).toBeGreaterThan(0);
-      expect(await allocateDevPort('window-base')).toBe(free[0]);
+      expect(await allocateDevPort('window-base', [])).toBe(free[0]);
     },
   );
 
@@ -288,9 +288,9 @@ describe('выдача внутри окна процесса', () => {
 
       expect(free.length).toBeGreaterThanOrEqual(3);
       const issued = [
-        await allocateDevPort('series-a'),
-        await allocateDevPort('series-b'),
-        await allocateDevPort('series-c'),
+        await allocateDevPort('series-a', []),
+        await allocateDevPort('series-b', []),
+        await allocateDevPort('series-c', []),
       ];
 
       expect(issued).toEqual(free.slice(0, 3));
@@ -321,7 +321,7 @@ describe('выдача внутри окна процесса', () => {
       expect(await isDevPortFree(squatted)).toBe(false);
 
       const free = await freePorts(PORT_RANGE_START, PORT_RANGE_END);
-      const port = await allocateDevPort('foreign-squatter');
+      const port = await allocateDevPort('foreign-squatter', []);
 
       expect(port).toBe(free[0]);
       expect(port).not.toBe(squatted);
@@ -329,27 +329,27 @@ describe('выдача внутри окна процесса', () => {
   );
 
   it('освобождённый порт возвращается в пул и выдаётся снова', async () => {
-    const first = await allocateDevPort('release-a');
+    const first = await allocateDevPort('release-a', []);
 
     releaseIssueDevPorts('release-a');
 
-    expect(await allocateDevPort('release-b')).toBe(first);
+    expect(await allocateDevPort('release-b', [])).toBe(first);
   });
 
   it('reserve и release работают с портом вне активного окна', async () => {
     const stored = await firstFreePort(disjointWindow());
 
-    expect(await reserveDevPort('cross-a', stored)).toBe(true);
-    expect(await reserveDevPort('cross-b', stored)).toBe(false);
+    expect(await reserveDevPort('cross-a', stored, [])).toBe(true);
+    expect(await reserveDevPort('cross-b', stored, [])).toBe(false);
 
-    const mine = await allocateDevPort('cross-a');
+    const mine = await allocateDevPort('cross-a', []);
 
     expect(mine).toBeGreaterThanOrEqual(PORT_RANGE_START);
     expect(mine).toBeLessThanOrEqual(PORT_RANGE_END);
 
     releaseIssueDevPorts('cross-a');
 
-    expect(await reserveDevPort('cross-b', stored)).toBe(true);
+    expect(await reserveDevPort('cross-b', stored, [])).toBe(true);
 
     releaseIssueDevPorts('cross-b');
   });
@@ -364,7 +364,7 @@ describe('выдача внутри окна процесса', () => {
 
       expect(await squatter(blocked)).not.toBeNull();
 
-      const port = await allocateDevPort('stepped');
+      const port = await allocateDevPort('stepped', []);
 
       expect(port).toBeGreaterThan(blocked);
       expect(port).toBeLessThanOrEqual(PORT_RANGE_END);
@@ -381,7 +381,7 @@ describe('порты, заявленные другими задачами', () 
 
     expect(await isDevPortFree(claimed)).toBe(true);
     expect(await allocateDevPort('claims-skip', [claimed])).toBe(free[1]);
-    expect(await allocateDevPort('claims-absent')).toBe(claimed);
+    expect(await allocateDevPort('claims-absent', [])).toBe(claimed);
   });
 
   it('заявка вне окна выдачу не сдвигает', async () => {
@@ -396,7 +396,7 @@ describe('порты, заявленные другими задачами', () 
     const stored = await firstFreePort(disjointWindow());
 
     expect(await reserveDevPort('claims-first', stored, [stored])).toBe(false);
-    expect(await reserveDevPort('claims-first', stored)).toBe(true);
+    expect(await reserveDevPort('claims-first', stored, [])).toBe(true);
   });
 
   it('исчерпание чужой заявкой считает её активной задачей, а не сквоттером', async () => {

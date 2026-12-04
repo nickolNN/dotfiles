@@ -1062,7 +1062,7 @@ describe('точка входа dev-сервера', () => {
     const libRowId = seedRepositoryRow(db, issueId, { repository_url: LIB_URL });
     makeClonedRepo(repoDir);
     makeClonedRepo(libDir);
-    const port = await allocateDevPort(issueId);
+    const port = await allocateDevPort(issueId, []);
     const child = trackChild(
       spawn(
       process.execPath,
@@ -1379,6 +1379,76 @@ describe('порты, заявленные другими задачами в Б
 
     releaseIssueDevPorts(issueId);
   });
+
+  it('исключение после выдачи порта снимает пару, и порт возвращается в пул', async () => {
+    const db = createDb(':memory:');
+    const root = tempRoot();
+    const sse = new RecordingSseHub();
+    const { issueId, repoDir, repoRowId } = seedIssue(db, root);
+    makeClonedRepo(repoDir);
+    const { factory, calls } = trackingFactory(() => {
+      throw new Error('pi runner упал после записи порта');
+    });
+
+    await runDevopsAgent(buildDeps(db, root, factory, sse), {
+      issueId,
+      repositories: [{ id: repoRowId, repository_url: REPO_URL }],
+    });
+
+    const allocated = calls[0]?.devServerPort;
+
+    expect(calls).toHaveLength(1);
+    expect(allocated).toBeDefined();
+    const row = db
+      .select({
+        port: issues.dev_server_port,
+        pid: issues.dev_server_pid,
+      })
+      .from(issues)
+      .where(eq(issues.id, issueId))
+      .get();
+
+    expect(row?.port).toBeNull();
+    expect(row?.pid).toBeNull();
+    expect(await allocateDevPort('after-throw', [])).toBe(allocated);
+
+    releaseIssueDevPorts('after-throw');
+  });
+
+  it('исключение после записи pid оставляет пару: живой dev-сервер не теряет владельца', async () => {
+    const db = createDb(':memory:');
+    const root = tempRoot();
+    const sse = new RecordingSseHub();
+    const { issueId, repoDir, repoRowId } = seedIssue(db, root);
+    makeClonedRepo(repoDir);
+    const livePid = process.pid;
+    const { factory, calls } = trackingFactory(() => {
+      db.update(issues)
+        .set({ dev_server_pid: livePid })
+        .where(eq(issues.id, issueId))
+        .run();
+      throw new Error('точка входа запустилась, агент упал после этого');
+    });
+
+    await runDevopsAgent(buildDeps(db, root, factory, sse), {
+      issueId,
+      repositories: [{ id: repoRowId, repository_url: REPO_URL }],
+    });
+
+    const row = db
+      .select({
+        port: issues.dev_server_port,
+        pid: issues.dev_server_pid,
+      })
+      .from(issues)
+      .where(eq(issues.id, issueId))
+      .get();
+
+    expect(row?.pid).toBe(livePid);
+    expect(row?.port).toBe(calls[0]?.devServerPort);
+
+    releaseIssueDevPorts(issueId);
+  });
 });
 
 describe('изоляция портов внутри файла', () => {
@@ -1389,9 +1459,9 @@ describe('изоляция портов внутри файла', () => {
     }
     expect(stillFree).toEqual(portsFreeAtStart);
 
-    const first = await allocateDevPort('isolation-pin-first');
+    const first = await allocateDevPort('isolation-pin-first', []);
     releaseIssueDevPorts('isolation-pin-first');
-    expect(await allocateDevPort('isolation-pin-second')).toBe(first);
+    expect(await allocateDevPort('isolation-pin-second', [])).toBe(first);
     releaseIssueDevPorts('isolation-pin-second');
   });
 });

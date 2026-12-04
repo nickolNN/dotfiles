@@ -321,7 +321,7 @@ function devServerWarnings(events: SSEEvent[]): Array<Record<string, unknown>> {
 
 async function occupyDevPortWindow(): Promise<void> {
   for (let port = PORT_RANGE_START; port <= PORT_RANGE_END; port += 1) {
-    await reserveDevPort(`window-squatter-${port}`, port);
+    await reserveDevPort(`window-squatter-${port}`, port, []);
   }
 }
 
@@ -391,7 +391,7 @@ describe('restartDevServerForIteration — точка входа из issue_repo
     const { issueId, repoDir } = seedIssue(db, root);
     makeClonedRepo(repoDir);
     seedRepositoryRow(db, issueId, { dev_server: true });
-    const stored = await allocateDevPort(issueId);
+    const stored = await allocateDevPort(issueId, []);
     db.update(issues)
       .set({ dev_server_port: stored, dev_server_pid: null })
       .where(eq(issues.id, issueId))
@@ -411,7 +411,7 @@ describe('restartDevServerForIteration — точка входа из issue_repo
     const { issueId, repoDir } = seedIssue(db, root);
     makeClonedRepo(repoDir);
     seedRepositoryRow(db, issueId, { dev_server: true });
-    const stored = await allocateDevPort(issueId);
+    const stored = await allocateDevPort(issueId, []);
     const squatter = trackListener(
       createServer((_request, response) => response.end('busy')),
     );
@@ -441,7 +441,7 @@ describe('restartDevServerForIteration — точка входа из issue_repo
     const { issueId, repoDir } = seedIssue(db, root);
     makeClonedRepo(repoDir);
     seedRepositoryRow(db, issueId, { dev_server: true });
-    const stored = await allocateDevPort(issueId);
+    const stored = await allocateDevPort(issueId, []);
     db.update(issues)
       .set({ dev_server_port: stored, dev_server_pid: null })
       .where(eq(issues.id, issueId))
@@ -458,7 +458,7 @@ describe('restartDevServerForIteration — точка входа из issue_repo
     expect(warnings[0].repo).toBe('app');
     expect(String(warnings[0].message)).toContain('DEV_SERVER.sh');
 
-    expect(await allocateDevPort('other-issue')).toBe(stored);
+    expect(await allocateDevPort('other-issue', [])).toBe(stored);
   });
 
   it('невсполняемый DEV_SERVER.sh даёт warning и не оставляет висящий порт', async () => {
@@ -469,7 +469,7 @@ describe('restartDevServerForIteration — точка входа из issue_repo
     seedRepositoryRow(db, issueId, { dev_server: true });
     writeDevServerScript(repoDir, 'touch started.txt');
     chmodSync(join(repoDir, 'DEV_SERVER.sh'), 0o644);
-    const stored = await allocateDevPort(issueId);
+    const stored = await allocateDevPort(issueId, []);
     db.update(issues)
       .set({ dev_server_port: stored, dev_server_pid: null })
       .where(eq(issues.id, issueId))
@@ -488,7 +488,7 @@ describe('restartDevServerForIteration — точка входа из issue_repo
     expect(String(warnings[0].message)).toContain('не удалось запустить');
     expect(String(warnings[0].message)).not.toContain('не найден');
 
-    expect(await allocateDevPort('other-issue')).toBe(stored);
+    expect(await allocateDevPort('other-issue', [])).toBe(stored);
   });
 
   it('зомби только в .dev-server.pid не обнуляет колонки, мёртвый сохранённый pid — обнуляет', async () => {
@@ -503,7 +503,7 @@ describe('restartDevServerForIteration — точка входа из issue_repo
     const { issueId, repoDir } = seedIssue(db, root);
     makeClonedRepo(repoDir);
     seedRepositoryRow(db, issueId, { dev_server: false });
-    const stored = await allocateDevPort(issueId);
+    const stored = await allocateDevPort(issueId, []);
     writeFileSync(join(repoDir, '.dev-server.pid'), `${zombiePid}\n`);
     db.update(issues)
       .set({ dev_server_port: stored, dev_server_pid: null })
@@ -595,7 +595,7 @@ describe('restartDevServerForIteration — старт только точки в
     const { issueId, repoDir } = seedIssue(db, root);
     makeClonedRepo(repoDir);
     seedRepositoryRow(db, issueId, { dev_server: false });
-    const stored = await allocateDevPort(issueId);
+    const stored = await allocateDevPort(issueId, []);
     writeFileSync(join(repoDir, '.dev-server.pid'), `${zombiePid}\n`);
     db.update(issues)
       .set({ dev_server_port: stored, dev_server_pid: zombiePid })
@@ -693,9 +693,9 @@ describe('изоляция портов внутри файла', () => {
     }
     expect(stillFree).toEqual(portsFreeAtStart);
 
-    const first = await allocateDevPort('isolation-pin-first');
+    const first = await allocateDevPort('isolation-pin-first', []);
     releaseIssueDevPorts('isolation-pin-first');
-    expect(await allocateDevPort('isolation-pin-second')).toBe(first);
+    expect(await allocateDevPort('isolation-pin-second', [])).toBe(first);
     releaseIssueDevPorts('isolation-pin-second');
   });
 });
@@ -707,7 +707,7 @@ describe('restartDevServerForIteration — отказ выделения пор�
     const { issueId } = seedIssue(db, root);
     makeClonedRepo(join(root, issueId, 'app'));
     seedRepositoryRow(db, issueId, { dev_server: true });
-    const stalePort = await allocateDevPort(issueId);
+    const stalePort = await allocateDevPort(issueId, []);
     releaseIssueDevPorts(issueId);
     db.update(issues)
       .set({ dev_server_port: stalePort, dev_server_pid: 999_999 })
@@ -717,7 +717,7 @@ describe('restartDevServerForIteration — отказ выделения пор�
     await occupyDevPortWindow();
     let allocatorMessage = '';
     try {
-      await allocateDevPort('window-probe');
+      await allocateDevPort('window-probe', []);
     } catch (error) {
       allocatorMessage = (error as Error).message;
     }
@@ -751,7 +751,7 @@ describe('restartDevServerForIteration — отказ выделения пор�
     const { issueId } = seedIssue(db, root);
     makeClonedRepo(join(root, issueId, 'app'));
     seedRepositoryRow(db, issueId, { dev_server: true });
-    const stalePort = await allocateDevPort(issueId);
+    const stalePort = await allocateDevPort(issueId, []);
     releaseIssueDevPorts(issueId);
     db.update(issues)
       .set({ dev_server_port: stalePort, dev_server_pid: null })

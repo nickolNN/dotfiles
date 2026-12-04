@@ -134,7 +134,7 @@ export async function isDevPortFree(port: number): Promise<boolean> {
 
 export async function allocateDevPort(
   issueId: string,
-  claimedPorts: Iterable<number> = [],
+  claimedPorts: Iterable<number>,
 ): Promise<number> {
   const claimed = new Set(claimedPorts);
   let externalBusy = 0;
@@ -153,7 +153,7 @@ export async function allocateDevPort(
 export async function reserveDevPort(
   issueId: string,
   port: number,
-  claimedPorts: Iterable<number> = [],
+  claimedPorts: Iterable<number>,
 ): Promise<boolean> {
   const owner = portOwner.get(port);
   if (owner !== undefined && owner !== issueId) return false;
