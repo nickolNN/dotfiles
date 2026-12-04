@@ -3,15 +3,10 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PipelineStep, StepRunStatus, SyntheticDevopsContext, TaskStatus } from '@issue-resolver/shared';
-import Database from 'better-sqlite3';
 import { eq, sql } from 'drizzle-orm';
-import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Db } from '../src/db/client';
 import { createDb } from '../src/db/client';
-import { DDL } from '../src/db/ddl';
-import { runMigrations } from '../src/db/migrations';
-import * as schema from '../src/db/schema';
 import { issueRepositories, issues, iterations, stepRuns } from '../src/db/schema';
 import { FakeGitService } from '../src/git/service';
 import { InMemorySseHub } from '../src/sse/hub';
@@ -24,6 +19,7 @@ import {
   type RepositoryRow,
 } from '../src/workflow/repos-apply';
 import { runDevopsAgent } from '../src/workflow/devops-run';
+import { tracedDb } from './fixtures/traced-db';
 
 vi.mock('../src/workflow/devops-run', async (importOriginal) => {
   const actual =
@@ -162,18 +158,6 @@ function devopsRuns(db: Db, issueId: string) {
     .from(stepRuns)
     .where(eq(stepRuns.issue_id, issueId))
     .all();
-}
-
-function tracedDb(file: string, trace: string[]): Db {
-  const sqlite = new Database(file, {
-    verbose: (message?: unknown) => {
-      trace.push(String(message));
-    },
-  });
-  sqlite.pragma('foreign_keys = ON');
-  sqlite.exec(DDL);
-  runMigrations(sqlite);
-  return drizzle(sqlite, { schema });
 }
 
 function stepRunListSelects(statements: string[]): string[] {
