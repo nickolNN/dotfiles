@@ -30,7 +30,7 @@ export function useDevopsState(issueId: string | null | undefined) {
       setDevopsError(null);
       setDevopsStatusInfo(next);
       setDevopsRunning(next.status === RunState.running);
-      if (next.status !== RunState.running) {
+      if (next.status !== RunState.running && next.runId) {
         hydrateLaggingRun(
           () => getDevopsRun(issueId as string),
           ctx,

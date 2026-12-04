@@ -6,12 +6,18 @@ import {
 import type { IssuesContext } from './context';
 import {
   getLatestDevopsRun,
+  getLatestSyntheticDevopsRun,
   getStepRunWithLog,
 } from '../../repositories/step-runs.repo';
 import { isDevopsRunActive, runDevopsAgent } from '../../workflow/run-iteration.service';
 import { ROUTE_PATH } from './paths';
 import { badRequest, conflict, notFound } from '../params';
-import { abortStaleRun, runStatusPayload, statusFromRun } from './latest-run';
+import {
+  abortStaleRun,
+  runStatusPayload,
+  statusFromRun,
+  syntheticDevopsNotice,
+} from './latest-run';
 
 export function registerIssueDevops(ctx: IssuesContext): void {
   const { app, db, deps, service, config } = ctx;
@@ -67,10 +73,14 @@ export function registerIssueDevops(ctx: IssuesContext): void {
         now: Date.now(),
       });
       const status = statusFromRun(run, active) ?? RunState.idle;
+      const notice = syntheticDevopsNotice(
+        await getLatestSyntheticDevopsRun(db, id),
+      );
 
       return {
         status,
         ...runStatusPayload(run),
+        ...(notice ? { notice } : {}),
       };
     },
   );

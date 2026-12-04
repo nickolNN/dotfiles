@@ -9,7 +9,7 @@ import {
 } from '@testing-library/react';
 import type { Issue, Iteration, StepRunWithLog } from '@issue-resolver/shared';
 import TaskDetail from './TaskDetail';
-import { TaskStatus, StepRunStatus } from '@issue-resolver/shared';
+import { TaskStatus, StepRunStatus, SyntheticDevopsContext } from '@issue-resolver/shared';
 
 const DEVOPS_SESSION = 'issue.issue-1.devops';
 
@@ -359,5 +359,34 @@ describe('TaskDetail — DevOps задачи', () => {
     render(<TaskDetail issueId="issue-1" />);
 
     expect(await screen.findByTestId('devops-expand')).toBeInTheDocument();
+  });
+
+  it('только синтетический маркер: причина показана, лога по-прежнему нет', async () => {
+    const fetchMock = stubFetch({
+      devopsStatus: () =>
+        jsonResponse({
+          status: 'idle',
+          notice: {
+            context: SyntheticDevopsContext.dev_server_restart,
+            feedback: 'Нет свободных dev-портов в окне процесса 5175–5199',
+            at: '2026-12-04T07:04:31.000Z',
+          },
+        }),
+      devopsRun: () => notFoundResponse(),
+    });
+    render(<TaskDetail issueId="issue-1" />);
+
+    const notice = await screen.findByTestId('devops-notice');
+    expect(notice.textContent).toMatch(
+      /Не удалось перезапустить dev-сервер: Нет свободных dev-портов в окне процесса 5175–5199/,
+    );
+    expect(screen.getByTestId('devops-idle')).toBeInTheDocument();
+    expect(screen.queryByTestId('devops-failed')).toBeNull();
+    expect(screen.queryByTestId('devops-expand')).toBeNull();
+
+    const runRequests = fetchMock.mock.calls.filter(([input]) =>
+      String(input).endsWith('/devops/run'),
+    );
+    expect(runRequests).toHaveLength(0);
   });
 });

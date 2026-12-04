@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { parseSessionStats, PipelineStep, type SessionEvent, type SessionStats, type StepOutput, type StepRun, StepRunStatus, type StepRunWithLog } from '@issue-resolver/shared';
-import { and, asc, desc, eq, getTableColumns, notInArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableColumns, inArray, notInArray, sql } from 'drizzle-orm';
 import { SYNTHETIC_DEVOPS_CONTEXTS } from '@issue-resolver/shared';
 import { capSessionEvents } from '../pi/session-events-cap';
 import type { Db } from '../db/client';
@@ -217,6 +217,37 @@ export async function getLatestDevopsRun(
   return (
     db
       .select()
+      .from(stepRuns)
+      .where(and(...filters))
+      .orderBy(desc(stepRuns.created_at), desc(sql`rowid`))
+      .get() ?? null
+  );
+}
+
+export interface SyntheticDevopsRunRow {
+  context: string;
+  status: StepRunStatus;
+  feedback: string | null;
+  updated_at: string;
+}
+
+export async function getLatestSyntheticDevopsRun(
+  db: Db,
+  issueId: string,
+): Promise<SyntheticDevopsRunRow | null> {
+  const filters = [
+    eq(stepRuns.issue_id, issueId),
+    eq(stepRuns.step, PipelineStep.devops),
+    inArray(stepRuns.context, [...SYNTHETIC_DEVOPS_CONTEXTS]),
+  ];
+  return (
+    db
+      .select({
+        context: stepRuns.context,
+        status: stepRuns.status,
+        feedback: stepRuns.feedback,
+        updated_at: stepRuns.updated_at,
+      })
       .from(stepRuns)
       .where(and(...filters))
       .orderBy(desc(stepRuns.created_at), desc(sql`rowid`))

@@ -15,12 +15,14 @@ import {
   appendStepRunEvent,
   createStepOutput,
   createStepRun,
+  getLatestDevopsRun,
+  getLatestSyntheticDevopsRun,
   getStepRun,
   listStepRunsByIteration,
   listStepRunsWithLog,
   updateStepRun,
 } from '../src/repositories/step-runs.repo';
-import { StepRunStatus } from '@issue-resolver/shared';
+import { StepRunStatus, SyntheticDevopsContext } from '@issue-resolver/shared';
 
 function makeDb(): Db {
   return createDb(':memory:');
@@ -673,5 +675,101 @@ describe('appendStepRunEvent — бюджет лога', () => {
     expect(bytes).toBeLessThanOrEqual(2_000_000 + 10_000);
     expect(events.filter(isTruncationMarker)).toHaveLength(1);
     expect(JSON.stringify(events.at(-1))).toContain('39:');
+  });
+});
+
+function seedIssueOnly(db: Db): string {
+  const now = new Date().toISOString();
+  const issueId = randomUUID();
+
+  db.insert(issues)
+    .values({
+      id: issueId,
+      title: 'Задача для синтетических маркеров',
+      jira_issue_url: null,
+      pipeline_steps: ['resolve'],
+      container_name: null,
+      status: 'pending',
+      created_at: now,
+      updated_at: now,
+    })
+    .run();
+
+  return issueId;
+}
+
+describe('getLatestSyntheticDevopsRun и getLatestDevopsRun не пересекаются', () => {
+  it('синтетическая функция не отдаёт реальный прогон, даже когда тот новее маркера', async () => {
+    const db = makeDb();
+    const issueId = seedIssueOnly(db);
+    const marker = await createStepRun(db, {
+      issueId,
+      iterationId: null,
+      step: 'devops',
+      attempt: 1,
+      context: SyntheticDevopsContext.repos_edited,
+    });
+    await appendStepRunEvent(db, marker.id, {
+      type: 'text',
+      text: 'x'.padEnd(50_000, 'log'),
+    });
+    await updateStepRun(db, marker.id, {
+      status: StepRunStatus.failed,
+      feedback: 'git clone --bare timed out',
+    });
+    await delay(5);
+    const real = await createStepRun(db, {
+      issueId,
+      iterationId: null,
+      step: 'devops',
+      attempt: 2,
+      context: 'post-prepare',
+    });
+    await updateStepRun(db, real.id, { status: StepRunStatus.success });
+
+    expect(await getLatestSyntheticDevopsRun(db, issueId)).toEqual({
+      context: SyntheticDevopsContext.repos_edited,
+      status: StepRunStatus.failed,
+      feedback: 'git clone --bare timed out',
+      updated_at: marker.updated_at,
+    });
+    expect(await getLatestDevopsRun(db, issueId)).toMatchObject({
+      id: real.id,
+      context: 'post-prepare',
+    });
+  });
+
+  it('getLatestDevopsRun не отдаёт синтетическую строку, даже когда она новее прогона', async () => {
+    const db = makeDb();
+    const issueId = seedIssueOnly(db);
+    const real = await createStepRun(db, {
+      issueId,
+      iterationId: null,
+      step: 'devops',
+      attempt: 1,
+      context: 'manual',
+    });
+    await updateStepRun(db, real.id, { status: StepRunStatus.success });
+    await delay(5);
+    const marker = await createStepRun(db, {
+      issueId,
+      iterationId: null,
+      step: 'devops',
+      attempt: 2,
+      context: SyntheticDevopsContext.dev_server_restart,
+    });
+    await updateStepRun(db, marker.id, {
+      status: StepRunStatus.failed,
+      feedback: 'Нет свободных dev-портов',
+    });
+
+    expect(await getLatestDevopsRun(db, issueId)).toMatchObject({
+      id: real.id,
+      context: 'manual',
+    });
+    expect(await getLatestSyntheticDevopsRun(db, issueId)).toMatchObject({
+      context: SyntheticDevopsContext.dev_server_restart,
+      feedback: 'Нет свободных dev-портов',
+    });
   });
 });
