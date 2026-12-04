@@ -719,6 +719,10 @@ repository added by editing a live task.
   suppresses an older failure on purpose (the last automatic action finished cleanly, older
   history belongs to the timeline); and ordering is `created_at DESC, rowid DESC` while `at`
   reports `updated_at` — the two columns answer different questions, do not swap them.
+  The `rowid` tie-breaker is load-bearing, not decoration: `nowIso` has second precision, so a
+  failed transfer and its successful retry one second later share `created_at`. Measured over
+  HTTP on a disposable instance — the notice cleared only because of `rowid desc`; ordering by
+  either timestamp alone returned the failed row and left the warning on screen.
   The panel does not request the run log when there is no `runId`, so an idle task with a
   notice makes no 404 request at all.
 - Saving an unchanged list repairs a checkout that is missing. The delta of an idempotent
