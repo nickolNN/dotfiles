@@ -184,3 +184,17 @@ instead of an impression; the full lists are reproducible by the same method.
   `backend/src/port-allocator.ts:73` and
   `frontend/src/views/task-detail/RepositoriesEditModal.tsx:180`. eslint passes both, which is
   why an audit found them and a lint run did not.
+
+## Commit `ae2eddb4` carries code under a `docs:` subject
+
+Recorded rather than rewritten. The coordinator staged the legacy-PUT fix
+(`backend/src/routes/issues/issue-crud.ts`, `backend/test/pipeline-selection.test.ts`) for
+acceptance, then committed a docs change without clearing the index, so both landed together
+under «docs: count the standards debt instead of sampling it». The content is correct and was
+verified on that SHA — backend `tsc` 0, 128 tests passed, eslint 0, and two mutations reproduced
+the defects — but the subject does not describe it. Anyone bisecting for the entry-point
+promotion fix must look at `ae2eddb4`, not at a commit named after it.
+
+The rule this teaches is the one already written for agents and forgotten by the coordinator:
+read `git diff --cached --numstat` immediately before every commit, and expect it to contain
+exactly the files you mean. A shared index is shared state; staging is not a private scratchpad.
