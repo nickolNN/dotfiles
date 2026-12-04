@@ -811,6 +811,15 @@ repository added by editing a live task.
   unchanged, because both read the claim set before either writes — the 2/7 versus 4/7 spread
   between runs is scheduler noise, not an effect. So the remaining hole is exactly the
   concurrent-read instant, not the whole probe-to-bind interval.
+  A claim also has no owner and no expiry: the failure path now releases it, but any future
+  early return between the claim write and the bind re-opens the leak, and the exhaustion
+  message would still call such a row «у активных задач». The structural close, proposed and
+  deliberately not implemented in this wave: a unique index on `issues(dev_server_port)`
+  (SQLite allows many NULLs, and the live table has no duplicate claims), making the claim
+  write itself the mutual exclusion — allocation becomes claim-or-retry, which also closes the
+  concurrent-read instant. It changes write semantics on a live table, so it needs its own
+  change and its own rehearsal. A softer variant — store the claiming pid and drop claims whose
+  process is gone — needs a new column, so it is not the cheaper option it looks like.
 - Two deliberate asymmetries: `PORT_RANGE_LABEL` stays the whole managed range, because its
   only consumer is `prompts/devops.md`, which tells the upstream agent to pick a port *outside*
   what the allocator owns — narrowing it to 25 would authorise occupying seven neighbouring
