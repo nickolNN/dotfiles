@@ -13,10 +13,17 @@ import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { TaskStatus } from '@issue-resolver/shared';
 import type { DesiredResult, SSEEvent } from '@issue-resolver/shared';
+import Database from 'better-sqlite3';
+import { eq } from 'drizzle-orm';
 import { afterAll, describe, expect, it, vi } from 'vitest';
+import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { createDb } from '../src/db/client';
 import type { Db } from '../src/db/client';
+import { DDL } from '../src/db/ddl';
+import { runMigrations } from '../src/db/migrations';
+import * as schema from '../src/db/schema';
 import { issueRepositories, issues, iterations } from '../src/db/schema';
+import { toIssue } from '../src/issues/mapper';
 import { FakeContainerController } from '../src/docker/controller';
 import { createIssueService, type IssueService } from '../src/issues/service';
 import { InMemorySseHub } from '../src/sse/hub';
@@ -223,7 +230,7 @@ describe('listIssues', () => {
       status: 'pending',
       repositories: [],
     });
-    expect(list[0]!.workspace_missing).toBe(true);
+    expect(list[0]!.workspace_missing).toBe(false);
   });
 
   it('сортирует по created_at DESC', () => {
@@ -583,5 +590,135 @@ describe('deleteIssue', () => {
     expect(events.some((event) => event.type === 'issue_deleted')).toBe(false);
 
     deleteSpy.mockRestore();
+  });
+});
+
+describe('workspace_missing — отсутствие чекаута у сохранённой репы', () => {
+  const APP_URL = 'https://github.com/acme/app.git';
+  const LIB_URL = 'https://github.com/acme/lib.git';
+
+  function seedRepo(
+    db: Db,
+    issueId: string,
+    url: string,
+    instructions?: string,
+  ): void {
+    const now = new Date().toISOString();
+    db.insert(issueRepositories)
+      .values({
+        id: randomUUID(),
+        issue_id: issueId,
+        repository_url: url,
+        branch_name: 'main',
+        create_mr: false,
+        bootstrap_enabled: false,
+        dev_server: false,
+        run_instructions: instructions ?? null,
+        created_at: now,
+        updated_at: now,
+      })
+      .run();
+  }
+
+  function checkoutOf(root: string, issueId: string, url: string): void {
+    const dir = url.replace(/\/+$/, '').replace(/\.git$/, '').split(/[\\/]/).pop();
+    mkdirSync(join(root, issueId, dir!, '.git'), { recursive: true });
+  }
+
+  it('каталог задачи создан, чекаута нет — флаг true', () => {
+    const db = newDb();
+    const root = makeRoot();
+    const { config } = makeConfig(root);
+    const id = seedIssue(db, {});
+    seedRepo(db, id, APP_URL);
+    mkdirSync(join(root, id), { recursive: true });
+
+    expect(service.getIssue(db, config, id)!.workspace_missing).toBe(true);
+  });
+
+  it('чекауты всех сохранённых реп на месте — флаг false', () => {
+    const db = newDb();
+    const root = makeRoot();
+    const { config } = makeConfig(root);
+    const id = seedIssue(db, {});
+    seedRepo(db, id, APP_URL);
+    seedRepo(db, id, LIB_URL);
+    mkdirSync(join(root, id), { recursive: true });
+    checkoutOf(root, id, APP_URL);
+    checkoutOf(root, id, LIB_URL);
+
+    expect(service.getIssue(db, config, id)!.workspace_missing).toBe(false);
+  });
+
+  it('ни одной сохранённой репы — флаг false и без каталога, и с каталогом', () => {
+    const db = newDb();
+    const root = makeRoot();
+    const { config } = makeConfig(root);
+    const absent = seedIssue(db, { title: 'no-dir' });
+    const present = seedIssue(db, { title: 'with-dir' });
+    mkdirSync(join(root, present), { recursive: true });
+
+    expect(service.getIssue(db, config, absent)!.workspace_missing).toBe(false);
+    expect(service.getIssue(db, config, present)!.workspace_missing).toBe(false);
+  });
+
+  it('частичная передача: одна репа склонирована, вторая нет — флаг true', () => {
+    const db = newDb();
+    const root = makeRoot();
+    const { config } = makeConfig(root);
+    const id = seedIssue(db, {});
+    seedRepo(db, id, APP_URL);
+    seedRepo(db, id, LIB_URL);
+    mkdirSync(join(root, id), { recursive: true });
+    checkoutOf(root, id, APP_URL);
+
+    expect(service.getIssue(db, config, id)!.workspace_missing).toBe(true);
+  });
+
+  it('список задач несёт тот же флаг, что и одна задача', () => {
+    const db = newDb();
+    const root = makeRoot();
+    const { config } = makeConfig(root);
+    const id = seedIssue(db, {});
+    seedRepo(db, id, APP_URL);
+    mkdirSync(join(root, id), { recursive: true });
+
+    const listed = service.listIssues(db, config);
+
+    expect(listed.map((issue) => issue.workspace_missing)).toEqual([true]);
+    expect(listed[0]!.workspace_missing).toBe(
+      service.getIssue(db, config, id)!.workspace_missing,
+    );
+  });
+
+  it('mapper читает issue_repositories узко: без run_instructions', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'issue-service-trace-'));
+    const trace: string[] = [];
+    const sqlite = new Database(join(dir, 'trace.db'), {
+      verbose: (message?: unknown) => {
+        trace.push(String(message));
+      },
+    });
+    sqlite.pragma('foreign_keys = ON');
+    sqlite.exec(DDL);
+    runMigrations(sqlite);
+    const db = drizzle(sqlite, { schema });
+    const root = makeRoot();
+    const id = seedIssue(db, {});
+    seedRepo(db, id, APP_URL, `# Run\n${'x'.repeat(200_000)}`);
+    const row = db.select().from(issues).where(eq(issues.id, id)).get()!;
+
+    const mark = trace.length;
+    const mapped = toIssue(db, row, root);
+    const reads = trace
+      .slice(mark)
+      .filter((statement) => /from "issue_repositories"/i.test(statement));
+
+    expect(reads).toHaveLength(1);
+    expect(reads[0]).not.toContain('run_instructions');
+    expect(mapped.repositories).toHaveLength(1);
+    expect(mapped.workspace_missing).toBe(true);
+
+    rmSync(dir, { recursive: true, force: true });
   });
 });
