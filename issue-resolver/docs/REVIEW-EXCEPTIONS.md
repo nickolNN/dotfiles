@@ -29,7 +29,10 @@ the code behind it changes, rather than amending it.
   `FastifyReply | null` reads worse than three explicit lines. The literal and
   the 404 body already live once, in `notFound`.
 
-- **active-run registries stay separate.** `devops-session.ts` keeps a `Set` keyed
+- **active-run registries stay separate instances, not separate shapes.** The shape is
+  already shared: `util/active-runs.ts:23 createActiveRuns` (on `main` since `54670716`) is
+  used by `devops-session.ts:98`, `report-run/tracking.ts:4` and `retro/active-runs.ts:4`.
+  What differs is the policy each instance carries. `devops-session.ts` keys a set keyed
   by `issueId` where a second start logs and returns; `report-run/tracking.ts`
   keys the same way but answers skip/409 *and* keeps `lastReportOutcome` next to
   it; `retro/active-runs.ts` keys by `runId` and exposes
@@ -90,7 +93,7 @@ the code behind it changes, rather than amending it.
 
 - **`useStepAgentData.ts` keeps its own `loading → ready|empty` transition.** `collectionState` recomputes from the query on every render, while this hook must not clobber an already-loaded list when a background refetch lands — the guard on the current status is the difference, not a copy, reviewed 2026-11-05.
 
-- **`FooterData`/`resolveFooter` stay in `components/SessionStatsBar.tsx`.** Four modules import them, which reads like a domain helper living in a component, but the function is four private helpers (`lastLiveUsage`, `lastStatsEvent`, `finiteOrNull`) plus the type, and the component is their only renderer. Extracting them would move the helpers into a module that no component can explain, to save one import path, reviewed 2026-11-05.
+- **`FooterData`/`resolveFooter` stay in `components/SessionStatsBar.tsx`.** Five modules import them (`ReportSection`, `StepRunLog`, `DevopsPanel`, `RetroRunOutput`, `RunStatsLine`), which reads like a domain helper living in a component, but the function is four private helpers (`lastLiveUsage`, `lastStatsEvent`, `finiteOrNull`) plus the type, and the component is their only renderer. Extracting them would move the helpers into a module that no component can explain, to save one import path, reviewed 2026-11-05.
 
 - **`SessionEvent` discriminants stay inline literal types.** The union in `shared/src/types/session.ts` is the single source (`type: 'question'`, `'usage'`, …); `frontend/src/api/sse/parsers.ts` keeps a runtime `Set` of those names because a compiled type union cannot be enumerated at runtime. A frozen object would add a *third* place listing the same names and drift on the next event kind, and the parser's `Set` is the only value-side consumer, reviewed 2026-11-05.
 
@@ -138,9 +141,9 @@ the code behind it changes, rather than amending it.
   instead of one it cannot run. The invariant the spec forbids is a *silent
   reshape of a valid plan*, and this is not that, reviewed 2026-11-06.
 - `backend/src/workflow/repos-apply.ts` — **above the 400-line ceiling, accepted
-  2026-12-04, not a finding to rediscover.** It was 412 lines before this wave, the
-  empty-delta repair added 10, and deleting the sibling sweep took 22 back out: 402 at
-  `691162c0`, two over the ceiling. The file is one background operation with a single owner of
+  2026-12-04, not a finding to rediscover.** The file is new in this wave: born at 409 in
+  `76d877f5`, 412 from `92d05afb`, +10 for the empty-delta repair, +2 in `211dedd8`, −22 when
+  the sibling sweep went — 402 at `c4cdf251`, two over the ceiling. The file is one background operation with a single owner of
   the marker, the heartbeat and every failure branch; splitting `repositoriesDelta` (a pure
   DB diff) from the execution body is a real improvement but moves code three agents were
   reading at the time, so it is deferred rather than done badly. The cyclomatic complexity of
@@ -181,10 +184,18 @@ instead of an impression; the full lists are reproducible by the same method.
   with no consumer at all, 38 values and 8 types used only by tests, out of 988 exports in
   242 backend source files. Candidates, not verdicts — a type exported for a public contract
   can be legitimately unconsumed today. Only the one this wave introduced was acted on.
-- **Two lines carrying two statements each**, newlines lost in `48f6e4ef` and `1bb0195a`:
-  `backend/src/port-allocator.ts:73` and
-  `frontend/src/views/task-detail/RepositoriesEditModal.tsx:180`. eslint passes both, which is
-  why an audit found them and a lint run did not.
+- **Two lines carrying two statements each**, newlines lost in `48f6e4ef` and `1bb0195a` —
+  **closed 2026-12-04**: `port-allocator.ts:73` was split in the review-cleanup commit, and the
+  modal line travelled into `RepositoriesEditor.tsx:64-65` and was split there. eslint passed
+  both, which is why an audit found them and a lint run did not.
+
+## Commit `92d05afb` changed `shared/` without the frontend
+
+The rule is that `shared/` changes with the backend and the frontend in the same commit.
+`92d05afb` moved the synthetic-context set into `shared/src/types/step.ts` with six backend
+files; the frontend consumer (`DevopsPanel.tsx`) landed in a later commit. Recorded, not
+rewritten: the branch is shared and a rebase would cost more than the granularity is worth.
+The type-only move was compile-checked in both workspaces at the time.
 
 ## Commit `ae2eddb4` carries code under a `docs:` subject
 

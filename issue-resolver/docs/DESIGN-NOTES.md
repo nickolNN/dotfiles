@@ -247,9 +247,12 @@ the migration and an old one must gain the column before the index.
   with `no such column: dev_server`. A conditional index on a column added by a
   migration has exactly one creator: the migration. The `schema.ts` declaration stays,
   because it only describes the schema for drizzle and never executes.
-- `setDevServerExclusive` is the only writer of the flag: it clears the whole issue,
+- `setDevServerExclusive` is the only **in-place** writer of the flag: it clears the whole issue,
   then sets one row, inside the caller's transaction, so the partial index never sees
-  two entries. It takes the transaction, not the client, for that reason.
+  two entries. It takes the transaction, not the client, for that reason. Insert paths write
+  the column directly — the legacy `PUT /issues/:id` (`issue-crud.ts:185`) and create
+  (`issue-create.ts:118`) — which is why the exclusivity rule has to hold there too; see the
+  legacy-PUT section below.
 - Deleting the entry row never promotes another one. The issue is left with zero
   entries — which is a valid state meaning "no dev server" — until a human picks.
 - The column is the only source of truth. Routes and the apply pipeline re-read
@@ -273,7 +276,7 @@ the migration and an old one must gain the column before the index.
   definition. It is its own change: it must edit the gate, `missingCheckouts` and the mapper
   together.
 - **`updateStepRun` reads the whole row back**, `events` included, three times per apply and once
-  per progress heartbeat, across 20 call sites in 14 files. Narrowing it is a separate change with
+  per progress heartbeat, across 19 call sites in 12 files. Narrowing it is a separate change with
   its own acceptance.
 
 ### `workspace_missing` means a missing checkout, not a missing folder
