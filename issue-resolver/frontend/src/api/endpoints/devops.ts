@@ -1,18 +1,12 @@
 import {
   IssueRunKind,
   RunState,
+  type DevopsNotice,
   type RunStatusPayload,
   type StepRunWithLog,
-  type SyntheticDevopsContext,
 } from '@issue-resolver/shared';
 import { API_BASE, requestJson } from './http';
 import { readStepRun } from './run-state';
-
-export interface DevopsNotice {
-  context: SyntheticDevopsContext;
-  feedback: string;
-  at: string;
-}
 
 export interface DevopsStatus extends RunStatusPayload {
   status: RunState;

@@ -1,4 +1,5 @@
 import type {
+  DevopsNotice,
   IssueRunKind,
   RunStatusPayload,
   StepRun,
@@ -37,12 +38,6 @@ export function statusFromRun(
   if (run.status === StepRunStatus.success) return RunState.success;
   if (run.status === StepRunStatus.failed) return RunState.failed;
   return RunState.running;
-}
-
-export interface DevopsNotice {
-  context: SyntheticDevopsContext;
-  feedback: string;
-  at: string;
 }
 
 const SYNTHETIC_CONTEXT_VALUES: readonly string[] = SYNTHETIC_DEVOPS_CONTEXTS;
