@@ -485,7 +485,7 @@ describe('GET /issues/:id/devops/status', () => {
     expect(response.json() as StatusPayload).toEqual({ status: 'idle' });
   });
 
-  it('из двух маркеров берётся последний', async () => {
+  it('из двух маркеров берётся последний по created_at (при равенстве по rowid), а не по updated_at: updated_at только отдаётся в notice как at, но не упорядочивает', async () => {
     const db = createDb(':memory:');
     const root = tempRoot();
     const issueId = seedIssue(db);
@@ -494,8 +494,9 @@ describe('GET /issues/:id/devops/status', () => {
       attempt: 1,
       status: StepRunStatus.failed,
       context: SyntheticDevopsContext.repos_edited,
-      feedback: 'старая ошибка',
+      feedback: 'старая ошибка, записанная позже всех',
       at: '2026-06-01T10:00:00.000Z',
+      updatedAt: '2026-06-01T12:00:00.000Z',
     });
     seedDevopsRun(db, issueId, {
       attempt: 2,
@@ -503,15 +504,17 @@ describe('GET /issues/:id/devops/status', () => {
       context: SyntheticDevopsContext.dev_server_restart,
       feedback: 'свежая ошибка',
       at: '2026-06-01T11:00:00.000Z',
+      updatedAt: '2026-06-01T11:30:00.000Z',
     });
 
     const response = await app.inject({
       method: 'GET',
       url: `${ENDPOINT}/${issueId}/devops/status`,
     });
-    expect((response.json() as StatusPayload).notice).toMatchObject({
+    expect((response.json() as StatusPayload).notice).toEqual({
       context: SyntheticDevopsContext.dev_server_restart,
       feedback: 'свежая ошибка',
+      at: '2026-06-01T11:30:00.000Z',
     });
   });
 
