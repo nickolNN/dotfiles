@@ -223,10 +223,10 @@ looks like it is missing from the DDL too, but it is created from
 engine starts for the issue. `bootstrap_enabled` no longer means that: it only says
 "generate DevOps instructions and install dependencies". Cardinality is 0 or 1 per
 issue, held by the partial unique index `issue_repositories_dev_server_unique`
-(`ON issue_repositories(issue_id) WHERE dev_server = 1`), which is declared in
-`schema.ts`, created in `ddl.ts` and created again by the migration — the three
-must stay identical, because a fresh database never runs the migration and an old
-one never runs the DDL.
+(`ON issue_repositories(issue_id) WHERE dev_server = 1`). It is declared in
+`schema.ts` and created by the migration only — never in `ddl.ts`, for the reason
+below — while the column itself lives in both, because a fresh database never runs
+the migration and an old one must gain the column before the index.
 
 - The migration seeds the flag **only when it adds the column**: `dev_server = 1`
   goes to `MIN(rowid)` among the `bootstrap_enabled IS NOT 0` rows of each issue, so
