@@ -714,7 +714,8 @@ repository added by editing a live task.
   Three rules behind it: the row comes from `getLatestSyntheticDevopsRun`, a four-column
   query, **not** `listStepRunsByIssue` — that selects every column and `step_runs.events`
   holds the whole agent event array, which a polled endpoint must not drag per row; the
-  notice requires `status = failed` with non-empty feedback, so a newer successful marker
+  notice requires `status = failed` with non-empty feedback (the text is trimmed at the edges,
+  never rewrapped or paraphrased — internal newlines survive), so a newer successful marker
   suppresses an older failure on purpose (the last automatic action finished cleanly, older
   history belongs to the timeline); and ordering is `created_at DESC, rowid DESC` while `at`
   reports `updated_at` — the two columns answer different questions, do not swap them.

@@ -432,7 +432,10 @@ DevOps step row, so it is still readable after the page is reopened. The DevOps 
 that reason as a warning beside the idle state ("Не удалось перезапустить dev-сервер: …"),
 with the time it happened; it is not a run status, and the run log stays unavailable because
 no run took place. The same applies to a failed background apply. A later successful
-automatic action clears the warning — the panel reports the newest one, not a history.
+automatic action clears the warning — the panel reports the newest marker, not a history.
+A successful *manual* DevOps run does not clear it: the warning is about the automatic action,
+and it stands until the next automatic one succeeds. While a real run is in flight the warning
+can appear beside it, because the two describe different things.
 
 `dev_server` is read **per row**: a row that omits the key keeps its own stored flag, so
 a client that sends `dev_server: false` on one row cannot silently clear the entry point
