@@ -1,13 +1,14 @@
 import { randomUUID } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  isSessionStale,
   SESSION_HEARTBEAT_MS,
   SESSION_STALE_MS,
   StepRunStatus,
   TaskStatus,
+  extractRepoNameFromUrl,
+  isSessionStale,
 } from '@issue-resolver/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -15,6 +16,7 @@ import type { Db } from '../src/db/client';
 import { createDb } from '../src/db/client';
 import { issueRepositories, issues, stepRuns } from '../src/db/schema';
 import { createGitContext } from '../src/git/exec';
+import { installDependencies } from '../src/git/install';
 import { prepareRepos } from '../src/git/prepare';
 import { FakeGitService } from '../src/git/service';
 import type { GitPrepareInput, GitPrepareResult } from '../src/git/types';
@@ -185,5 +187,117 @@ describe('долгий перенос держит гейт правки реп�
     const marker = markerOf(db, issueId);
     expect(marker?.status).toBe(StepRunStatus.pending);
     expect(isSessionStale(marker!.updatedAt, Date.now())).toBe(true);
+  });
+});
+
+function hangingInstallService(forwardProgress: boolean): {
+  git: FakeGitService;
+  release: (error: Error) => void;
+} {
+  let rejectInstall: (error: Error) => void = () => undefined;
+  const ctx = createGitContext(
+    () =>
+      new Promise((_resolve, reject) => {
+        rejectInstall = reject;
+      }),
+    300_000,
+    1_800_000,
+  );
+  const git = new FakeGitService();
+  git.installDependencies = forwardProgress
+    ? (paths, onRepoProgress) => installDependencies(ctx, paths, onRepoProgress)
+    : (paths) => installDependencies(ctx, paths);
+  return { git, release: (error: Error) => rejectInstall(error) };
+}
+
+function checkoutWithLockfile(root: string, issueId: string): void {
+  const dir = join(root, issueId, extractRepoNameFromUrl(SLOW_REPO));
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'package-lock.json'), '{}');
+}
+
+describe('долгая установка зависимостей держит гейт правки закрытым', () => {
+  it('маркер repos-edited не протухает, пока install висит дольше SESSION_STALE_MS', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'ir-install-heartbeat-'));
+    roots.push(root);
+    const db = createDb(':memory:');
+    const issueId = randomUUID();
+    seedIssueWithOneRepo(db, issueId);
+    checkoutWithLockfile(root, issueId);
+
+    const { git, release } = hangingInstallService(true);
+    vi.useFakeTimers();
+    const startedAt = Date.now();
+    const applying = applyRepositories(
+      db,
+      { git, sse: new InMemorySseHub(), workspaceRoot: root, local: true },
+      { issueId, before: [repoRow(REPO_A)] },
+    );
+
+    await eventLoopTurn();
+    const open = markerOf(db, issueId);
+    expect(open?.status).toBe(StepRunStatus.pending);
+
+    const stamps: string[] = [];
+    for (let tick = 0; tick < TICKS_PAST_STALE; tick += 1) {
+      await eventLoopTurn();
+      await vi.advanceTimersByTimeAsync(SESSION_HEARTBEAT_MS);
+      const marker = markerOf(db, issueId);
+      expect(marker?.status).toBe(StepRunStatus.pending);
+      expect(isSessionStale(marker!.updatedAt, Date.now())).toBe(false);
+      stamps.push(marker!.updatedAt);
+    }
+
+    expect(Date.now() - startedAt).toBeGreaterThan(SESSION_STALE_MS);
+    expect(new Set(stamps).size).toBeGreaterThan(1);
+
+    release(new Error('npm ci killed'));
+    await eventLoopTurn();
+    await applying.catch(() => undefined);
+
+    expect(markerOf(db, issueId)?.status).toBe(StepRunStatus.failed);
+  });
+
+  it('install без прогресса открывает гейт до конца установки', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'ir-install-stale-'));
+    roots.push(root);
+    const db = createDb(':memory:');
+    const issueId = randomUUID();
+    seedIssueWithOneRepo(db, issueId);
+    checkoutWithLockfile(root, issueId);
+
+    const { git } = hangingInstallService(false);
+    vi.useFakeTimers();
+    const applying = applyRepositories(
+      db,
+      { git, sse: new InMemorySseHub(), workspaceRoot: root, local: true },
+      { issueId, before: [repoRow(REPO_A)] },
+    );
+    applying.catch(() => undefined);
+
+    await eventLoopTurn();
+    expect(markerOf(db, issueId)?.status).toBe(StepRunStatus.pending);
+
+    await vi.advanceTimersByTimeAsync(SESSION_STALE_MS + 20_000);
+    const marker = markerOf(db, issueId);
+    expect(marker?.status).toBe(StepRunStatus.pending);
+    expect(isSessionStale(marker!.updatedAt, Date.now())).toBe(true);
+  });
+
+  it('apply передаёт в install тот же прогресс-колбэк, что трогает маркер', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'ir-install-reporter-'));
+    roots.push(root);
+    const db = createDb(':memory:');
+    const issueId = randomUUID();
+    seedIssueWithOneRepo(db, issueId);
+
+    const git = new FakeGitService();
+    await applyRepositories(
+      db,
+      { git, sse: new InMemorySseHub(), workspaceRoot: root, local: true },
+      { issueId, before: [repoRow(REPO_A)] },
+    );
+
+    expect(git.installsReported).toEqual([expect.any(Function)]);
   });
 });

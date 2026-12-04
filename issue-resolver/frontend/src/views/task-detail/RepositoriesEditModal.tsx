@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import type { IssueRepository, SavedRepo } from '@issue-resolver/shared';
 import ModalShell from '../../components/ModalShell';
-import { RepositoriesEditor } from './RepositoriesEditor';
+import RepositoriesEditor from './RepositoriesEditor';
 
 export interface RepositoriesEditModalProps {
   issueId: string;

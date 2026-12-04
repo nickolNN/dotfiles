@@ -91,3 +91,6 @@ export const CODE_HINTS: Record<RepositoriesEditCode, string> = {
   [RepositoriesEditCode.multiple_dev_servers]:
     'Dev-сервер можно выбрать только для одного репозитория.',
 };
+
+export const MALFORMED_BODY_HINT =
+  'Сервер принял изменения, но тело ответа не разобрано: поле';

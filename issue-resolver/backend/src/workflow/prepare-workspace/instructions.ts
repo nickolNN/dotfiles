@@ -2,13 +2,29 @@ import { WorkspaceProgressStep } from '@issue-resolver/shared';
 import type { WorkspaceProgressReporter } from '@issue-resolver/shared';
 import {
   PipelineStep,
+  RunInstructionsStatus,
   SessionAddress,
   WorkspaceProgressStatus,
   extractRepoNameFromUrl,
 } from '@issue-resolver/shared';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { RUN_INSTRUCTIONS_FILE } from '../devops';
 import { workspaceContainerDirFor } from '../../workspace/paths';
 import type { BootstrapGate, RepoWorkspaces } from './bootstrap';
-import type { PrepareContext } from './types';
+import type { PrepareContext, RunInstructionsPort } from './types';
+
+function instructionsAreCached(
+  runInstructions: RunInstructionsPort,
+  issueRepositoryId: string,
+  workspacePath: string,
+): boolean {
+  return (
+    runInstructions.getStatus(issueRepositoryId) ===
+      RunInstructionsStatus.generated &&
+    existsSync(join(workspacePath, RUN_INSTRUCTIONS_FILE))
+  );
+}
 
 export async function prepareRunInstructions(
   ctx: PrepareContext,
@@ -41,6 +57,22 @@ export async function prepareRunInstructions(
           repo: repoName,
           status: WorkspaceProgressStatus.done,
           message: 'пропущен',
+        });
+        continue;
+      }
+      if (
+        issueRepositoryId !== null &&
+        instructionsAreCached(
+          runInstructions,
+          issueRepositoryId,
+          workspace.path,
+        )
+      ) {
+        generatedRows.push(issueRepositoryId);
+        onProgress?.({
+          step: WorkspaceProgressStep.checking_instructions,
+          repo: repoName,
+          status: WorkspaceProgressStatus.done,
         });
         continue;
       }

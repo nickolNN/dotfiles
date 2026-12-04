@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { RunInstructionsStatus, TaskStatus } from '@issue-resolver/shared';
 import { buildApp } from '../src/app';
+import { MULTIPLE_DEV_SERVERS_MESSAGE } from '../src/validation';
 import { createDb } from '../src/db/client';
 import { issueRepositories, issues } from '../src/db/schema';
 
@@ -307,6 +308,46 @@ describe('legacy PUT /issues/:id — кэш инструкций при пере
   });
 });
 
+describe('POST /issues — точка входа dev-сервера одна', () => {
+  const FIRST = 'https://git.example.com/acme/first.git';
+  const SECOND = 'https://git.example.com/acme/second.git';
+
+  it('две отметки → 400 с текстом владельца, задача не создана', async () => {
+    const app = makeApp();
+
+    const res = await createIssue(app, {
+      title: 'Две точки входа',
+      repositories: [
+        { repository_url: FIRST, base_branch: 'main', dev_server: true },
+        { repository_url: SECOND, base_branch: 'main', dev_server: true },
+      ],
+    });
+
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error).toBe(`repositories: ${MULTIPLE_DEV_SERVERS_MESSAGE}`);
+
+    const list = await app.inject({ method: 'GET', url: ROUTE_PATH });
+    expect(list.json().items ?? list.json()).toEqual([]);
+  });
+
+  it('одна отметка и один false — правило молчит', async () => {
+    const app = makeApp();
+
+    const res = await createIssue(app, {
+      title: 'Одна точка входа',
+      pipeline_steps: [],
+      repositories: [
+        { repository_url: FIRST, base_branch: 'main', dev_server: true },
+        { repository_url: SECOND, base_branch: 'main', dev_server: false },
+      ],
+    });
+
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error).not.toContain(MULTIPLE_DEV_SERVERS_MESSAGE);
+    expect(res.json().error).toContain('хотя бы один шаг');
+  });
+});
+
 describe('legacy PUT /issues/:id — точка входа dev-сервера', () => {
   const NOW = '2026-06-01T00:00:00.000Z';
   const ENTRY_URL = 'https://git.example.com/acme/entry.git';
@@ -502,10 +543,11 @@ describe('legacy PUT /issues/:id — точка входа dev-сервера', 
       },
     });
 
+    const conflictBody = put.json() as { code?: string; error?: string };
     expect(
-      [put.statusCode, (put.json() as { code?: string }).code ?? null],
+      [put.statusCode, conflictBody.code, conflictBody.error],
       `body: ${put.body}`,
-    ).toEqual([409, 'multiple_dev_servers']);
+    ).toEqual([409, 'multiple_dev_servers', MULTIPLE_DEV_SERVERS_MESSAGE]);
     expect(entryFlags(db, issueId)).toEqual([
       `${ENTRY_URL.split('/').pop()}=true`,
       `${SECOND_URL.split('/').pop()}=false`,

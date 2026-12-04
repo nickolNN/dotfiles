@@ -71,6 +71,35 @@ function requireRepositoryTarget(
   }
 }
 
+export const MULTIPLE_DEV_SERVERS_MESSAGE =
+  'точка входа dev-сервера может быть только одна';
+
+export function isDevServerEntry(repository: {
+  dev_server?: boolean;
+}): boolean {
+  return repository.dev_server === true;
+}
+
+export function devServerEntryConflict(
+  repositories: readonly { dev_server?: boolean }[],
+): string | null {
+  return repositories.filter(isDevServerEntry).length > 1
+    ? MULTIPLE_DEV_SERVERS_MESSAGE
+    : null;
+}
+
+export const DEV_SERVER_NEEDS_BOOTSTRAP_MESSAGE =
+  'точка входа dev-сервера требует включённого bootstrap: без инструкции DevOps-агент не создаст DEV_SERVER.sh';
+
+export function devServerBootstrapConflict(repository: {
+  dev_server?: boolean;
+  bootstrap_enabled?: boolean;
+}): string | null {
+  return isDevServerEntry(repository) && repository.bootstrap_enabled === false
+    ? DEV_SERVER_NEEDS_BOOTSTRAP_MESSAGE
+    : null;
+}
+
 function requireBootstrapForDevServer(
   repository: {
     bootstrap_enabled?: boolean;
@@ -78,11 +107,11 @@ function requireBootstrapForDevServer(
   },
   ctx: z.RefinementCtx,
 ): void {
-  if (repository.dev_server === true && repository.bootstrap_enabled === false) {
+  const conflict = devServerBootstrapConflict(repository);
+  if (conflict) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
-      message:
-        'точка входа dev-сервера требует включённого bootstrap: без инструкции DevOps-агент не создаст DEV_SERVER.sh',
+      message: conflict,
       path: ['dev_server'],
     });
   }
@@ -96,13 +125,14 @@ function withRepositoryRules<T extends z.ZodTypeAny>(schema: T) {
 }
 
 function requireSingleDevServer(
-  repositories: { dev_server?: boolean }[],
+  repositories: readonly { dev_server?: boolean }[],
   ctx: z.RefinementCtx,
 ): void {
-  if (repositories.filter((repository) => repository.dev_server === true).length > 1) {
+  const conflict = devServerEntryConflict(repositories);
+  if (conflict) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
-      message: 'точка входа dev-сервера может быть только одна',
+      message: conflict,
       path: ['repositories'],
     });
   }

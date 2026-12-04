@@ -79,6 +79,20 @@ export type CreateIssueRepositoryInput =
   | RepositoryInput
   | SavedRepositoryInput;
 
+export const RepositoriesEditCode = Object.freeze({
+  busy: 'busy',
+  devops_active: 'devops_active',
+  duplicate: 'duplicate',
+  path_collision: 'path_collision',
+  unknown_branch: 'unknown_branch',
+  multiple_dev_servers: 'multiple_dev_servers',
+} as const);
+export type RepositoriesEditCode =
+  (typeof RepositoriesEditCode)[keyof typeof RepositoriesEditCode];
+
+export const REPOSITORIES_EDIT_CODES: readonly RepositoriesEditCode[] =
+  Object.freeze(Object.values(RepositoriesEditCode));
+
 export interface CreateIssueRequest {
   title?: string;
   jira_issue_url?: string;

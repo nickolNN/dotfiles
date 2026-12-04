@@ -17,6 +17,7 @@ import {
   isUnknownBranch,
   savedRepoIdOf,
   saveErrorMessage,
+  saveMalformedHint,
   toInput,
   validateRows,
 } from './format';
@@ -49,7 +50,7 @@ function toInitialRows(
   }));
 }
 
-export function RepositoriesEditor({
+export default function RepositoriesEditor({
   issueId,
   repositories,
   devServerPort,
@@ -101,14 +102,18 @@ export function RepositoriesEditor({
     setError(null);
     setBranchesReload(null);
     try {
-      const issue = await updateIssueRepositories(issueId, {
+      const result = await updateIssueRepositories(issueId, {
         repositories: filledRows(rows).map(toInput),
       });
-      if (issue) {
-        queryClient.setQueryData(queryKeys.issue(issueId), issue);
+      if (result.state === 'valid') {
+        queryClient.setQueryData(queryKeys.issue(issueId), result.issue);
       }
       queryClient.invalidateQueries({ queryKey: queryKeys.issue(issueId) });
       queryClient.invalidateQueries({ queryKey: queryKeys.issues });
+      if (result.state === 'malformed') {
+        setError(saveMalformedHint(result.field));
+        return;
+      }
       setSaving(false);
       onClose();
     } catch (submitError) {

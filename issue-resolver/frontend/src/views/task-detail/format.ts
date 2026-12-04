@@ -29,6 +29,7 @@ import {
   CYCLE_MODEL_ID,
   FILE_CHANGING_TOOLS,
   HARNESS_RESULT_FILE,
+  MALFORMED_BODY_HINT,
   STEP_RUN_STATUSES,
   WORKSPACE_STEP_LABELS,
 } from './constants';
@@ -197,6 +198,10 @@ export function saveErrorMessage(error: unknown): string {
     return `${CODE_HINTS[error.code]} ${base}`;
   }
   return base;
+}
+
+export function saveMalformedHint(field: string): string {
+  return `${MALFORMED_BODY_HINT} «${field}» — данные задачи будут перечитаны.`;
 }
 
 export function isUnknownBranch(error: unknown): boolean {

@@ -1,5 +1,5 @@
 import { existsSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import {
   SyntheticDevopsContext,
@@ -260,7 +260,13 @@ export async function applyRepositories(
       (row) => `${hostDir}/${extractRepoNameFromUrl(row.repository_url)}`,
     );
     try {
-      await deps.git.installDependencies(paths);
+      await deps.git.installDependencies(paths, (repoPath, status) =>
+        progress({
+          step: WorkspaceProgressStep.installing,
+          repo: basename(repoPath),
+          status,
+        }),
+      );
     } catch (error) {
       const message = messageOf(error);
       for (const row of delta.install) {

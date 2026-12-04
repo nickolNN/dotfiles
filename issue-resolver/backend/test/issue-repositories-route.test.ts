@@ -20,6 +20,10 @@ import { InMemoryStepSessionRegistry } from '../src/pi/session-registry';
 import { FakeMrClient } from '../src/pr/mr';
 import { InMemorySseHub } from '../src/sse/hub';
 import { buildApp } from '../src/app';
+import {
+  DEV_SERVER_NEEDS_BOOTSTRAP_MESSAGE,
+  MULTIPLE_DEV_SERVERS_MESSAGE,
+} from '../src/validation';
 import { DEV_SERVER_RESTART_CONTEXT } from '../src/workflow/iteration-dev-server';
 
 vi.mock('../src/git/ls-remote', () => ({
@@ -435,6 +439,67 @@ describe('PUT /issues/:id/repositories — валидация и гейты', ()
     ]);
   });
 
+  it('занятая итерация и свежий devops-прогон: первым сообщается busy', async () => {
+    const db = createDb(':memory:');
+    const issueId = seedIssue(db, [{ id: ID_A, url: REPO_A }]);
+    const fresh = new Date().toISOString();
+    db.insert(iterations)
+      .values({
+        id: randomUUID(),
+        issue_id: issueId,
+        number: 1,
+        context: 'run',
+        steps: ['resolve'],
+        status: TaskStatus.running,
+        created_at: fresh,
+        updated_at: fresh,
+      })
+      .run();
+    db.insert(stepRuns)
+      .values({
+        id: randomUUID(),
+        issue_id: issueId,
+        iteration_id: null,
+        step: PipelineStep.devops,
+        attempt: 1,
+        status: StepRunStatus.pending,
+        context: 'repos-edited',
+        feedback: null,
+        created_at: fresh,
+        updated_at: fresh,
+      })
+      .run();
+
+    const response = await put(db, issueId, [
+      row(ID_A, REPO_A, { base_branch: 'dev' }),
+    ]);
+
+    expect(response.statusCode).toBe(409);
+    expect(response.json().code).toBe('busy');
+    expect(response.json().error).toContain('задача занята прогоном');
+  });
+
+  it('точка входа на строке без bootstrap → 400, строки не тронуты', async () => {
+    const db = createDb(':memory:');
+    const issueId = seedIssue(db, [
+      { id: ID_A, url: REPO_A, bootstrap: false },
+      { id: ID_B, url: REPO_B, bootstrap: true },
+    ]);
+
+    const response = await put(db, issueId, [
+      row(ID_A, REPO_A, { dev_server: true }),
+      row(ID_B, REPO_B),
+    ]);
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json().error).toBe(DEV_SERVER_NEEDS_BOOTSTRAP_MESSAGE);
+    expect(rowsOf(db, issueId).filter((row) => row.dev_server)).toHaveLength(0);
+    expect(rowsOf(db, issueId).map((row) => row.bootstrap_enabled)).toEqual([
+      false,
+      true,
+    ]);
+  });
+
   it('две точки входа → 409 multiple_dev_servers', async () => {
     const db = createDb(':memory:');
     const issueId = seedIssue(db, [
@@ -453,6 +518,7 @@ describe('PUT /issues/:id/repositories — валидация и гейты', ()
 
     expect(response.statusCode).toBe(409);
     expect(response.json().code).toBe('multiple_dev_servers');
+    expect(response.json().error).toBe(MULTIPLE_DEV_SERVERS_MESSAGE);
     expect(rowsOf(db, issueId).filter((r) => r.dev_server)).toHaveLength(1);
   });
 

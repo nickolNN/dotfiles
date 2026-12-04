@@ -18,6 +18,7 @@ import type {
   GitPrepareInput,
   GitPrepareResult,
   GitService,
+  InstallProgressReporter,
   RepoChangeDigest,
 } from './types';
 
@@ -38,8 +39,11 @@ export class GitCliService implements GitService {
     return prepareRepos(this.ctx, this.originalsRoot, input);
   }
 
-  installDependencies(repoPaths: string[]): Promise<void> {
-    return installDependencies(this.ctx, repoPaths);
+  installDependencies(
+    repoPaths: string[],
+    onRepoProgress?: InstallProgressReporter,
+  ): Promise<void> {
+    return installDependencies(this.ctx, repoPaths, onRepoProgress);
   }
 
   commitAndPush(input: GitCommitInput): Promise<GitCommitResult> {

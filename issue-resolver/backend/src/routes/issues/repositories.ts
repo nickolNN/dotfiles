@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import type { FastifyReply } from 'fastify';
 import {
   PipelineStep,
+  RepositoriesEditCode as RepositoryEditError,
+  type RepositoriesEditCode as RepositoryEditErrorCode,
   StepRunStatus,
   TaskStatus,
   extractRepoNameFromUrl,
@@ -11,7 +13,12 @@ import { and, eq, inArray } from 'drizzle-orm';
 import type { IssuesContext } from './context';
 import { issueRepositories, issues, iterations, stepRuns } from '../../db/schema';
 import { nowIso } from '../../db/rows';
-import { updateIssueRepositoriesRequestSchema } from '../../validation';
+import {
+  devServerBootstrapConflict,
+  devServerEntryConflict,
+  isDevServerEntry,
+  updateIssueRepositoriesRequestSchema,
+} from '../../validation';
 import { ROUTE_PATH } from './paths';
 import { badRequest, notFound } from '../params';
 import { parseBody } from '../parse-body';
@@ -24,16 +31,8 @@ import {
   type RepositoryRow,
 } from '../../workflow/repos-apply';
 
-export const RepositoryEditError = Object.freeze({
-  busy: 'busy',
-  devops_active: 'devops_active',
-  duplicate: 'duplicate',
-  path_collision: 'path_collision',
-  unknown_branch: 'unknown_branch',
-  multiple_dev_servers: 'multiple_dev_servers',
-} as const);
-export type RepositoryEditErrorCode =
-  (typeof RepositoryEditError)[keyof typeof RepositoryEditError];
+export { RepositoryEditError };
+export type { RepositoryEditErrorCode };
 
 const BUSY_ITERATION_STATUSES = [
   TaskStatus.running,
@@ -60,6 +59,16 @@ interface EditConflict {
   error: string;
 }
 
+const BUSY_CONFLICT: EditConflict = {
+  code: RepositoryEditError.busy,
+  error: 'задача занята прогоном — дождитесь его окончания',
+};
+
+const DEVOPS_ACTIVE_CONFLICT: EditConflict = {
+  code: RepositoryEditError.devops_active,
+  error: 'DevOps-прогон уже активен — дождитесь его окончания',
+};
+
 function resolveEntryId(
   explicitEntries: TargetRepository[],
   storedEntry: { id: string } | undefined,
@@ -73,7 +82,7 @@ function resolveEntryId(
   return kept ? kept.id : null;
 }
 
-function conflictWithCode(
+export function conflictWithCode(
   reply: FastifyReply,
   code: RepositoryEditErrorCode,
   error: string,
@@ -99,15 +108,8 @@ export function registerIssueRepositories(ctx: IssuesContext): void {
       );
       if (!parsed.ok) return parsed.reply;
 
-      const editConflict = (): EditConflict | null => {
-        const now = Date.now();
-        if (isDevopsRunActive(id)) {
-          return {
-            code: RepositoryEditError.devops_active,
-            error: 'DevOps-прогон уже активен — дождитесь его окончания',
-          };
-        }
-        const activeDevopsRun = db
+      const hasFreshDevopsRun = (now: number): boolean =>
+        db
           .select({ status: stepRuns.status, updatedAt: stepRuns.updated_at })
           .from(stepRuns)
           .where(
@@ -119,14 +121,9 @@ export function registerIssueRepositories(ctx: IssuesContext): void {
           )
           .all()
           .some((run) => !isSessionStale(run.updatedAt, now));
-        if (activeDevopsRun) {
-          return {
-            code: RepositoryEditError.devops_active,
-            error: 'DevOps-прогон уже активен — дождитесь его окончания',
-          };
-        }
 
-        const activeIteration = db
+      const hasBusyIteration = (now: number): boolean =>
+        db
           .select({
             status: iterations.status,
             updatedAt: iterations.updated_at,
@@ -144,11 +141,14 @@ export function registerIssueRepositories(ctx: IssuesContext): void {
               row.status !== TaskStatus.pending ||
               !isSessionStale(row.updatedAt, now),
           );
-        if (activeIteration) {
-          return {
-            code: RepositoryEditError.busy,
-            error: 'задача занята прогоном — дождитесь его окончания',
-          };
+
+      const editConflict = (): EditConflict | null => {
+        const now = Date.now();
+        if (hasBusyIteration(now)) {
+          return BUSY_CONFLICT;
+        }
+        if (isDevopsRunActive(id) || hasFreshDevopsRun(now)) {
+          return DEVOPS_ACTIVE_CONFLICT;
         }
         return null;
       };
@@ -196,16 +196,26 @@ export function registerIssueRepositories(ctx: IssuesContext): void {
             );
           }
           const baseBranch = repository.base_branch ?? row.branch_name;
+          const devServer = repository.dev_server ?? row.dev_server;
+          const bootstrapEnabled =
+            repository.bootstrap_enabled ?? row.bootstrap_enabled;
+          const gateConflict = devServerBootstrapConflict({
+            dev_server: devServer,
+            bootstrap_enabled: bootstrapEnabled,
+          });
+          if (gateConflict) {
+            return badRequest(reply, gateConflict);
+          }
           targets.push({
             id: row.id,
             repositoryUrl: row.repository_url,
             baseBranch,
             createMr: repository.create_mr ?? row.create_mr,
-            bootstrapEnabled: repository.bootstrap_enabled ?? row.bootstrap_enabled,
-            devServer: repository.dev_server ?? row.dev_server,
+            bootstrapEnabled,
+            devServer,
             existing: true,
             branchChanged: baseBranch !== row.branch_name,
-            explicitEntry: repository.dev_server === true,
+            explicitEntry: isDevServerEntry(repository),
           });
           continue;
         }
@@ -231,16 +241,17 @@ export function registerIssueRepositories(ctx: IssuesContext): void {
           devServer: repository.dev_server === true,
           existing: false,
           branchChanged: false,
-          explicitEntry: repository.dev_server === true,
+          explicitEntry: isDevServerEntry(repository),
         });
       }
 
       const explicitEntries = targets.filter((target) => target.explicitEntry);
-      if (explicitEntries.length > 1) {
+      const entryConflict = devServerEntryConflict(payload);
+      if (entryConflict) {
         return conflictWithCode(
           reply,
           RepositoryEditError.multiple_dev_servers,
-          'точка входа dev-сервера может быть только одна',
+          entryConflict,
         );
       }
       const storedEntry = stored.find((row) => row.dev_server);

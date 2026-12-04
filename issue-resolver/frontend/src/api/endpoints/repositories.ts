@@ -1,19 +1,7 @@
+import { REPOSITORIES_EDIT_CODES, RepositoriesEditCode } from '@issue-resolver/shared';
 import type { Issue } from '@issue-resolver/shared';
 import { isArrayWhere, isBoolean, isRecord, isString } from '../guards';
 import { API_BASE, send, statusErrorMessage } from './http';
-
-export const RepositoriesEditCode = Object.freeze({
-  busy: 'busy',
-  devops_active: 'devops_active',
-  duplicate: 'duplicate',
-  path_collision: 'path_collision',
-  unknown_branch: 'unknown_branch',
-  multiple_dev_servers: 'multiple_dev_servers',
-} as const);
-export type RepositoriesEditCode =
-  (typeof RepositoriesEditCode)[keyof typeof RepositoriesEditCode];
-
-const EDIT_CODES: readonly string[] = Object.values(RepositoriesEditCode);
 
 export interface IssueRepositoriesInput {
   id?: string;
@@ -56,17 +44,31 @@ function isRepositoryRow(value: unknown): boolean {
   );
 }
 
+const ISSUE_BODY_CHECKS: ReadonlyArray<
+  readonly [keyof Issue, (value: unknown) => boolean]
+> = [
+  ['id', isString],
+  ['title', isString],
+  ['repositories', (value: unknown) => isArrayWhere(value, isRepositoryRow)],
+];
+
 function isIssueBody(value: unknown): value is Issue {
   return (
     isRecord(value) &&
-    isString(value.id) &&
-    isString(value.title) &&
-    isArrayWhere(value.repositories, isRepositoryRow)
+    ISSUE_BODY_CHECKS.every(([field, check]) => check(value[field]))
   );
 }
 
+function malformedIssueField(value: unknown): string {
+  if (!isRecord(value)) return 'issue';
+  return ISSUE_BODY_CHECKS.find(([field, check]) => !check(value[field]))
+    ?.[0] ?? 'issue';
+}
+
 function isEditCode(value: unknown): value is RepositoriesEditCode {
-  return isString(value) && EDIT_CODES.includes(value);
+  return (
+    isString(value) && REPOSITORIES_EDIT_CODES.some((code) => code === value)
+  );
 }
 
 async function requireOk(response: Response): Promise<void> {
@@ -80,15 +82,25 @@ async function requireOk(response: Response): Promise<void> {
   throw new UpdateIssueRepositoriesError(message, code, response.status);
 }
 
+export type UpdateIssueRepositoriesResult =
+  | { state: 'valid'; issue: Issue }
+  | { state: 'absent' }
+  | { state: 'malformed'; field: string };
+
+function parseIssueBody(data: unknown): UpdateIssueRepositoriesResult {
+  if (data === null) return { state: 'absent' };
+  if (isIssueBody(data)) return { state: 'valid', issue: data };
+  return { state: 'malformed', field: malformedIssueField(data) };
+}
+
 export async function updateIssueRepositories(
   issueId: string,
   request: UpdateIssueRepositoriesRequest,
-): Promise<Issue | null> {
+): Promise<UpdateIssueRepositoriesResult> {
   const response = await send(
     `${API_BASE}/issues/${encodeURIComponent(issueId)}/repositories`,
     { method: 'PUT', json: request },
   );
   await requireOk(response);
-  const data: unknown = await response.json().catch(() => null);
-  return isIssueBody(data) ? data : null;
+  return parseIssueBody(await response.json().catch(() => null));
 }

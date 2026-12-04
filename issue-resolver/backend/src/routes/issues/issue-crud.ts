@@ -3,9 +3,16 @@ import { RunInstructionsStatus, TaskStatus, isSameRepository } from '@issue-reso
 import { eq } from 'drizzle-orm';
 import type { IssuesContext } from './context';
 import { issueRepositories, issues } from '../../db/schema';
-import { updateIssueRequestSchema } from '../../validation';
+import {
+  devServerEntryConflict,
+  isDevServerEntry,
+  updateIssueRequestSchema,
+} from '../../validation';
 import { ROUTE_PATH } from './paths';
-import { RepositoryEditError } from './repositories';
+import {
+  RepositoryEditError,
+  conflictWithCode,
+} from './repositories';
 import { resolveRepositoryInput } from './repository-input';
 import { conflict, draftOnlyConflict, notFound } from '../params';
 import { parseBody } from '../parse-body';
@@ -70,14 +77,13 @@ export function registerIssueCrud(ctx: IssuesContext): void {
       const body = parsed.data;
       const now = nowIso();
 
-      if (
-        body.repositories !== undefined &&
-        body.repositories.filter((repo) => repo.dev_server === true).length > 1
-      ) {
-        return reply.status(409).send({
-          error: 'точка входа dev-сервера может быть только одна',
-          code: RepositoryEditError.multiple_dev_servers,
-        });
+      const entryConflict = devServerEntryConflict(body.repositories ?? []);
+      if (entryConflict) {
+        return conflictWithCode(
+          reply,
+          RepositoryEditError.multiple_dev_servers,
+          entryConflict,
+        );
       }
 
       db.transaction((tx) => {
@@ -155,8 +161,8 @@ export function registerIssueCrud(ctx: IssuesContext): void {
                 isSameRepository(row.repository_url, target.repositoryUrl),
             );
 
-          const explicitEntryIndex = targets.findIndex(
-            (target) => target.repo.dev_server === true,
+          const explicitEntryIndex = targets.findIndex((target) =>
+            isDevServerEntry(target.repo),
           );
           const entryIndex =
             explicitEntryIndex >= 0

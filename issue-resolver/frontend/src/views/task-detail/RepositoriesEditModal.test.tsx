@@ -72,12 +72,15 @@ const SAVED_REPOS = [
 
 function jsonResponse(
   body: unknown,
-  init: { ok?: boolean; status?: number } = {},
+  init: { ok?: boolean; status?: number; broken?: boolean } = {},
 ): Response {
   return {
     ok: init.ok ?? true,
     status: init.status ?? 200,
-    json: async () => body,
+    json: async () => {
+      if (init.broken) throw new SyntaxError('bad json');
+      return body;
+    },
   } as Response;
 }
 
@@ -94,12 +97,19 @@ function makeIssue(repositories: IssueRepository[]): Issue {
   };
 }
 
-function stubFetch(repositories: IssueRepository[]) {
+interface PutAnswer {
+  body?: unknown;
+  broken?: boolean;
+}
+
+function stubFetch(repositories: IssueRepository[], put?: PutAnswer) {
   const issue = makeIssue(repositories);
   const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if (init?.method === 'PUT' && url.endsWith('/repositories')) {
-      return Promise.resolve(jsonResponse(issue));
+      return Promise.resolve(
+        jsonResponse(put?.body ?? issue, { broken: put?.broken ?? false }),
+      );
     }
     if (url.endsWith('/branches')) {
       return Promise.resolve(jsonResponse({ branches: ['main', 'dev', 'trunk'] }));
@@ -151,8 +161,11 @@ function renderModal(
   return onClose;
 }
 
-async function openModal(repositories: IssueRepository[]) {
-  const fetchMock = stubFetch(repositories);
+async function openModal(
+  repositories: IssueRepository[],
+  put?: PutAnswer,
+) {
+  const fetchMock = stubFetch(repositories, put);
   const onClose = renderModal(repositories);
   await screen.findByTestId('repositories-save');
   return { fetchMock, onClose };
@@ -295,6 +308,27 @@ describe('RepositoriesEditModal — сохранение состава репо
     expect(screen.getByTestId('dev-server-none')).toHaveTextContent(
       'будет остановлен, порт освободится',
     );
+  });
+
+  it('тело PUT без repositories даёт подсказку с именем поля, модалка открыта', async () => {
+    const { onClose } = await openModal(initialRows(), {
+      body: { id: 'issue-1', title: 'Fix login bug' },
+    });
+
+    fireEvent.click(screen.getByTestId('repositories-save'));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('repositories');
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByTestId('repositories-edit-modal')).toBeTruthy();
+  });
+
+  it('неразбираемое тело PUT ведёт себя как раньше: закрытие без подсказки', async () => {
+    const { onClose } = await openModal(initialRows(), { broken: true });
+
+    fireEvent.click(screen.getByTestId('repositories-save'));
+
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('409 с кодом busy показывает ошибку, не закрывает модалку и сохраняет правки', async () => {
