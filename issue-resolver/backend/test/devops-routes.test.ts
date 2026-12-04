@@ -569,6 +569,35 @@ describe('GET /issues/:id/devops/status', () => {
     expect(payload.feedback).toBe('app: нет package.json');
     expect(payload.notice?.feedback).toContain('timed out');
   });
+
+  it('при равном created_at маркеров решает rowid: успех, вставленный вторым, подавляет ошибку', async () => {
+    const db = createDb(':memory:');
+    const root = tempRoot();
+    const issueId = seedIssue(db);
+    const app = makeApp(db, { workspaceRoot: root });
+    const same = '2026-06-01T11:00:00.000Z';
+
+    seedDevopsRun(db, issueId, {
+      attempt: 1,
+      status: StepRunStatus.failed,
+      context: SyntheticDevopsContext.repos_edited,
+      feedback: 'клон оборвался на полсекунде',
+      at: same,
+    });
+    seedDevopsRun(db, issueId, {
+      attempt: 2,
+      status: StepRunStatus.success,
+      context: SyntheticDevopsContext.repos_edited,
+      at: same,
+    });
+
+    const response = await app.inject({
+      method: 'GET',
+      url: `${ENDPOINT}/${issueId}/devops/status`,
+    });
+
+    expect(response.json() as StatusPayload).toEqual({ status: 'idle' });
+  });
 });
 
 describe('GET /issues/:id/devops/run', () => {
@@ -640,6 +669,45 @@ describe('GET /issues/:id/devops/run', () => {
     );
     expect(stepEvents.length).toBeGreaterThan(0);
     expect(sse.events.some((event) => event.type === 'log')).toBe(true);
+  });
+
+  it('при равном created_at прогонов решает rowid: отдаётся второй вставленный', async () => {
+    const db = createDb(':memory:');
+    const root = tempRoot();
+    const issueId = seedIssue(db);
+    const app = makeApp(db, { workspaceRoot: root });
+    const same = '2026-06-01T12:00:00.000Z';
+
+    seedDevopsRun(db, issueId, {
+      attempt: 1,
+      status: StepRunStatus.success,
+      context: 'manual',
+      at: same,
+    });
+    const second = seedDevopsRun(db, issueId, {
+      attempt: 2,
+      status: StepRunStatus.failed,
+      context: 'post-prepare',
+      feedback: 'app: нет package.json',
+      at: same,
+    });
+
+    const run = await app.inject({
+      method: 'GET',
+      url: `${ENDPOINT}/${issueId}/devops/run`,
+    });
+
+    expect(run.statusCode).toBe(200);
+    expect((run.json() as { id: string }).id).toBe(second);
+
+    const status = await app.inject({
+      method: 'GET',
+      url: `${ENDPOINT}/${issueId}/devops/status`,
+    });
+    const payload = status.json() as StatusPayload;
+
+    expect(payload.runId).toBe(second);
+    expect(payload.status).toBe('failed');
   });
 });
 
