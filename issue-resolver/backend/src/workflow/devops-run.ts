@@ -12,6 +12,7 @@ import { issues } from '../db/schema';
 import type { StepSessionRegistry } from '../pi/session-registry';
 import type { SseHub } from '../sse/hub';
 import { allocateDevPort, isDevPortFree, releaseIssueDevPorts } from '../port-allocator';
+import { listClaimedDevPorts } from '../repositories/dev-ports.repo';
 import {
   DEFAULT_WORKSPACE_ROOT,
   containerNameFor,
@@ -245,7 +246,10 @@ export async function runDevopsAgent(
         .run();
     }
     if (devPort === undefined) {
-      devPort = await allocateDevPort(input.issueId);
+      devPort = await allocateDevPort(
+        input.issueId,
+        listClaimedDevPorts(deps.db, input.issueId),
+      );
       portAllocatedNow = true;
       deps.db
         .update(issues)

@@ -372,6 +372,63 @@ describe('выдача внутри окна процесса', () => {
   );
 });
 
+describe('порты, заявленные другими задачами', () => {
+  it('выдача пропускает заявленный порт, даже когда он свободен для bind', async () => {
+    const free = await freePorts(PORT_RANGE_START, PORT_RANGE_END);
+
+    expect(free.length).toBeGreaterThanOrEqual(2);
+    const claimed = free[0];
+
+    expect(await isDevPortFree(claimed)).toBe(true);
+    expect(await allocateDevPort('claims-skip', [claimed])).toBe(free[1]);
+    expect(await allocateDevPort('claims-absent')).toBe(claimed);
+  });
+
+  it('заявка вне окна выдачу не сдвигает', async () => {
+    const foreign = await firstFreePort(disjointWindow());
+    const free = await freePorts(PORT_RANGE_START, PORT_RANGE_END);
+
+    expect(free.length).toBeGreaterThan(0);
+    expect(await allocateDevPort('claims-outside', [foreign])).toBe(free[0]);
+  });
+
+  it('reserve отказывает заявленному порту и не помечает его своим', async () => {
+    const stored = await firstFreePort(disjointWindow());
+
+    expect(await reserveDevPort('claims-first', stored, [stored])).toBe(false);
+    expect(await reserveDevPort('claims-first', stored)).toBe(true);
+  });
+
+  it('исчерпание чужой заявкой считает её активной задачей, а не сквоттером', async () => {
+    const base = await freeRunBase(1);
+
+    const result = await runChild(
+      {
+        ISSUE_RESOLVER_PORT_RANGE_START: String(base),
+        ISSUE_RESOLVER_PORT_RANGE_END: String(base),
+      },
+      childProbe(`async () => {
+        const m = await import(${JSON.stringify(ALLOCATOR_MODULE)});
+        try {
+          await m.allocateDevPort('claimed-by-another-task', [${base}]);
+        } catch (error) {
+          return { refusal: error.message };
+        }
+        return { refusal: null };
+      }`),
+    );
+
+    expect(result.code).toBe(0);
+
+    const refusal = childJson(result.stdout).refusal;
+
+    expect(refusal).toContain(`окно ${base}–${base}`);
+    expect(refusal).toContain(
+      'окно исчерпано: 1 у активных задач, 0 занято извне',
+    );
+  });
+});
+
 describe('override через env', () => {
   it('обе границы задают окно целиком', () => {
     expect(

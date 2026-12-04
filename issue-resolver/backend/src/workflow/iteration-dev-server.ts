@@ -18,6 +18,7 @@ import {
   updateStepRun,
 } from '../repositories/step-runs.repo';
 import { listIssueRepositories } from '../repositories/issue-repositories.repo';
+import { listClaimedDevPorts } from '../repositories/dev-ports.repo';
 import {
   DEFAULT_WORKSPACE_ROOT,
   workspaceHostDirFor,
@@ -139,10 +140,12 @@ export async function restartDevServerForIteration(
 
   let port: number;
   try {
+    const claimedPorts = listClaimedDevPorts(db, issueId);
     port =
-      storedPort !== null && (await reserveDevPort(issueId, storedPort))
+      storedPort !== null &&
+      (await reserveDevPort(issueId, storedPort, claimedPorts))
         ? storedPort
-        : await allocateDevPort(issueId);
+        : await allocateDevPort(issueId, claimedPorts);
   } catch (error) {
     await failDevServerRestart(
       db,

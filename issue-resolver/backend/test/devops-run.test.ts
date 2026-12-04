@@ -1318,6 +1318,69 @@ describe('занятый порт задачи', () => {
   });
 });
 
+function seedIssueWithPort(db: Db, port: number): string {
+  const issueId = randomUUID();
+  db.insert(issues)
+    .values({
+      id: issueId,
+      title: 'Claimed port',
+      jira_issue_url: null,
+      pipeline_steps: ['resolve'],
+      container_name: null,
+      status: 'pending',
+      created_at: NOW,
+      updated_at: NOW,
+      dev_server_port: port,
+      dev_server_pid: null,
+    })
+    .run();
+  return issueId;
+}
+
+describe('порты, заявленные другими задачами в БД', () => {
+  it('прогон обходит порт, записанный у другой задачи и ещё не связанный', async () => {
+    const db = createDb(':memory:');
+    const root = tempRoot();
+    const sse = new RecordingSseHub();
+    const free = await freePortsInWindow();
+
+    expect(free.length).toBeGreaterThanOrEqual(2);
+    const claimed = free[0];
+
+    expect(await isDevPortFree(claimed)).toBe(true);
+    seedIssueWithPort(db, claimed);
+
+    const { issueId, repoDir, repoRowId } = seedIssue(db, root);
+    makeClonedRepo(repoDir);
+    const { factory, calls } = trackingFactory(() => ({
+      success: true,
+      instructions: '# Run\nnpm start',
+      stats: null,
+    }));
+
+    await runDevopsAgent(buildDeps(db, root, factory, sse), {
+      issueId,
+      repositories: [{ id: repoRowId, repository_url: REPO_URL }],
+    });
+
+    const allocated = calls[0]?.devServerPort;
+
+    expect(allocated).toBeDefined();
+    expect(allocated).not.toBe(claimed);
+    expect(allocated).toBeGreaterThan(claimed);
+    expect(
+      db
+        .select({ port: issues.dev_server_port })
+        .from(issues)
+        .where(eq(issues.id, issueId))
+        .get()?.port,
+    ).toBe(allocated);
+    expect(await isDevPortFree(claimed)).toBe(true);
+
+    releaseIssueDevPorts(issueId);
+  });
+});
+
 describe('изоляция портов внутри файла', () => {
   it('файл не оставляет занятых портов, и освобождённая выдача возвращается в пул', async () => {
     const stillFree: number[] = [];

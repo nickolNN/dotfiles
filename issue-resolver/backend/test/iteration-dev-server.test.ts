@@ -610,6 +610,81 @@ describe('restartDevServerForIteration — старт только точки в
   });
 });
 
+function seedIssueWithPort(db: Db, port: number): string {
+  const issueId = randomUUID();
+  db.insert(issues)
+    .values({
+      id: issueId,
+      title: 'Claimed port',
+      jira_issue_url: null,
+      pipeline_steps: ['resolve'],
+      container_name: null,
+      status: 'pending',
+      created_at: NOW,
+      updated_at: NOW,
+      dev_server_port: port,
+      dev_server_pid: null,
+    })
+    .run();
+  return issueId;
+}
+
+describe('порты, заявленные другими задачами в БД', () => {
+  it('перезапуск обходит порт, записанный у другой задачи и ещё не связанный', async () => {
+    const db = createDb(':memory:');
+    const root = tempRoot();
+    const { issueId, repoDir } = seedIssue(db, root);
+    makeClonedRepo(repoDir);
+    seedRepositoryRow(db, issueId, { dev_server: true });
+    const free = await freePortsInWindow();
+
+    expect(free.length).toBeGreaterThanOrEqual(2);
+    const claimed = free[0];
+
+    expect(await isDevPortFree(claimed)).toBe(true);
+    seedIssueWithPort(db, claimed);
+
+    const marker = join(repoDir, 'port.txt');
+    writeDevServerScript(repoDir, `echo "$PORT" > "${marker}"`);
+
+    await restart(db, root, issueId);
+
+    const port = await readMarker(marker);
+
+    expect(port).not.toBe('');
+    expect(port).not.toBe(String(claimed));
+    expect(Number(port)).toBeGreaterThan(claimed);
+    expect(issueRow(db, issueId)?.dev_server_port).toBe(Number(port));
+  });
+
+  it('перезапуск уводит задачу с порта, записанного ещё и у другой задачи', async () => {
+    const db = createDb(':memory:');
+    const root = tempRoot();
+    const free = await freePortsInWindow();
+
+    expect(free.length).toBeGreaterThanOrEqual(2);
+    const claimed = free[0];
+    const { issueId, repoDir } = seedIssue(db, root, {
+      dev_server_port: claimed,
+      dev_server_pid: null,
+    });
+    makeClonedRepo(repoDir);
+    seedRepositoryRow(db, issueId, { dev_server: true });
+    seedIssueWithPort(db, claimed);
+
+    const marker = join(repoDir, 'port.txt');
+    writeDevServerScript(repoDir, `echo "$PORT" > "${marker}"`);
+
+    await restart(db, root, issueId);
+
+    const port = await readMarker(marker);
+
+    expect(port).not.toBe(String(claimed));
+    expect(Number(port)).toBeGreaterThan(claimed);
+    expect(issueRow(db, issueId)?.dev_server_port).toBe(Number(port));
+  });
+});
+
 describe('изоляция портов внутри файла', () => {
   it('файл не оставляет занятых портов, и освобождённая выдача возвращается в пул', async () => {
     const stillFree: number[] = [];

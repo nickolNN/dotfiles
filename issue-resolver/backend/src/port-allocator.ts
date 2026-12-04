@@ -134,10 +134,12 @@ export async function isDevPortFree(port: number): Promise<boolean> {
 
 export async function allocateDevPort(
   issueId: string,
+  claimedPorts: Iterable<number> = [],
 ): Promise<number> {
+  const claimed = new Set(claimedPorts);
   let externalBusy = 0;
   for (let port = PORT_RANGE_START; port <= PORT_RANGE_END; port++) {
-    if (portOwner.has(port)) continue;
+    if (portOwner.has(port) || claimed.has(port)) continue;
     if (await isDevPortFree(port)) {
       claimPort(issueId, port);
       return port;
@@ -151,9 +153,11 @@ export async function allocateDevPort(
 export async function reserveDevPort(
   issueId: string,
   port: number,
+  claimedPorts: Iterable<number> = [],
 ): Promise<boolean> {
   const owner = portOwner.get(port);
   if (owner !== undefined && owner !== issueId) return false;
+  if (new Set(claimedPorts).has(port)) return false;
   if (!(await isDevPortFree(port))) return false;
   claimPort(issueId, port);
   return true;
