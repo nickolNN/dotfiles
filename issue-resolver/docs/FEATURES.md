@@ -417,12 +417,22 @@ change `repository_url`, a URL that yields no directory name, and `dev_server: t
 without `bootstrap_enabled` — the entry point is started from the `DEV_SERVER.sh` that
 only a DevOps run writes.
 
+Saving an unchanged list is not a no-op when a checkout is missing: the rows stored for the
+task whose directory has no `.git` are transferred again, which is how a clone killed by a
+timeout is recovered without touching the rest of the list. Nothing is deleted, dependencies
+are not reinstalled and no agent is started — instructions and the dev server come from the
+next iteration or a real edit.
+
 After an `unknown_branch` the edit dialog re-reads the branch lists of the rows it knows and
 says how many came back ("Перечитано N из M"); a row whose repository is unreachable is
 counted as not read rather than silently kept. If a dev server cannot be restarted — the
 port window is exhausted, or `DEV_SERVER.sh` is missing or not executable — the task list and
 the header stop showing a port that is not there, and the reason is recorded as a closed
-DevOps step row, so it is still readable after the page is reopened.
+DevOps step row, so it is still readable after the page is reopened. The DevOps panel shows
+that reason as a warning beside the idle state ("Не удалось перезапустить dev-сервер: …"),
+with the time it happened; it is not a run status, and the run log stays unavailable because
+no run took place. The same applies to a failed background apply. A later successful
+automatic action clears the warning — the panel reports the newest one, not a history.
 
 `dev_server` is read **per row**: a row that omits the key keeps its own stored flag, so
 a client that sends `dev_server: false` on one row cannot silently clear the entry point

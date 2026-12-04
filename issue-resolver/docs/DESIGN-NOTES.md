@@ -705,6 +705,21 @@ repository added by editing a live task.
   rather than the route so the next caller cannot forget it. A failed restart row also has to
   be created already terminal: a `pending` row would keep the busy gate closed until
   `SESSION_STALE_MS` even though nothing is running.
+- Excluding the markers left a second hole, now closed: for a task whose only devops rows are
+  markers, the panel said `idle`, `/devops/run` answered 404, and the reason recorded in
+  `step_runs` was shown nowhere. `GET /issues/:id/devops/status` therefore carries an optional
+  `notice` — `{context, feedback, at}` — rendered as a warning next to the idle state, while
+  `status`/`run` keep meaning "the last real run" and the 404 stays. The key is omitted
+  entirely when there is nothing to report, so an unchanged response is byte-identical.
+  Three rules behind it: the row comes from `getLatestSyntheticDevopsRun`, a four-column
+  query, **not** `listStepRunsByIssue` — that selects every column and `step_runs.events`
+  holds the whole agent event array, which a polled endpoint must not drag per row; the
+  notice requires `status = failed` with non-empty feedback, so a newer successful marker
+  suppresses an older failure on purpose (the last automatic action finished cleanly, older
+  history belongs to the timeline); and ordering is `created_at DESC, rowid DESC` while `at`
+  reports `updated_at` — the two columns answer different questions, do not swap them.
+  The panel does not request the run log when there is no `runId`, so an idle task with a
+  notice makes no 404 request at all.
 - Saving an unchanged list repairs a checkout that is missing. The delta of an idempotent
   Save is empty, and before this it returned 200 having done nothing — so a row whose clone
   had died (a transfer killed by the old five-minute limit) had no recovery from the
