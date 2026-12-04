@@ -657,6 +657,15 @@ the migration and an old one must gain the column before the index.
   `devops-run`, then 105/105 — while every pair of those files run alone was green. Treat
   a single dev-server failure in a full run as unproven: re-run the file in isolation
   before believing it, and never conclude "memory pressure" from one log.
+- Deferred on purpose, still only in the working tree after this wave — named here so a
+  reader of `HEAD` does not debug fixed things: the terminal-iteration guard in
+  `run-issue-iteration.ts` (`isIterationTerminal` early return, which stops an abort
+  during preparation from resurrecting a `cancelled` iteration), the resume plumbing in
+  `iteration-run-input.ts` plus `iteration-resume.ts` and `iteration-queue-advance.test.ts`,
+  and the abort-queue case in `TaskDetail.draftQueue.test.tsx`. They belong to the resume
+  wave and land together with it; the repository-editing wave committed only the ordering
+  fix (`markIterationRunning` before the dev-server restart) that removes the stale
+  `pending` these guards used to paper over.
 - `stopDevServerProcess` refuses any `pid` that is not a positive integer *before* it
   looks at the cwd. `issues.dev_server_pid` is written from a spawn result, but it is read
   back after a restart and can arrive as `0` from a dirty row, and the stop path signals
