@@ -8,6 +8,7 @@ import {
   renderHook,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { PipelineStep } from '@issue-resolver/shared';
@@ -156,29 +157,52 @@ async function openModal(repositories: IssueRepository[]) {
   return { fetchMock, onClose };
 }
 
-function stubConflict(repositories: IssueRepository[], code: string, error: string) {
+function stubConflict(
+  repositories: IssueRepository[],
+  code: string,
+  error: string,
+  branchRespond?: (call: number) => string[] | null,
+) {
   const issue = makeIssue(repositories);
-  vi.stubGlobal(
-    'fetch',
-    vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
-      if (init?.method === 'PUT') {
+  let branchResponses = 0;
+  const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (init?.method === 'PUT') {
+      return Promise.resolve(
+        jsonResponse({ error, code }, { ok: false, status: 409 }),
+      );
+    }
+    if (url.endsWith('/branches')) {
+      branchResponses += 1;
+      const branches =
+        branchResponses > repositories.length && branchRespond
+          ? branchRespond(branchResponses)
+          : ['main', 'dev', 'trunk'];
+      if (branches === null) {
         return Promise.resolve(
-          jsonResponse({ error, code }, { ok: false, status: 409 }),
+          jsonResponse({ error: 'git недоступен' }, { ok: false, status: 502 }),
         );
       }
-      if (url.endsWith('/branches')) {
-        return Promise.resolve(jsonResponse({ branches: ['main', 'dev', 'trunk'] }));
-      }
-      if (url.endsWith('/tags')) {
-        return Promise.resolve(jsonResponse([]));
-      }
-      if (url.endsWith('/repositories')) {
-        return Promise.resolve(jsonResponse(SAVED_REPOS));
-      }
-      return Promise.resolve(jsonResponse(issue));
-    }),
-  );
+      return Promise.resolve(jsonResponse({ branches }));
+    }
+    if (url.endsWith('/tags')) {
+      return Promise.resolve(jsonResponse([]));
+    }
+    if (url.endsWith('/repositories')) {
+      return Promise.resolve(jsonResponse(SAVED_REPOS));
+    }
+    return Promise.resolve(jsonResponse(issue));
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  return fetchMock;
+}
+
+type FetchMock = ReturnType<typeof vi.fn>;
+
+function branchCalls(fetchMock: FetchMock): number {
+  return fetchMock.mock.calls.filter(([input]) =>
+    String(input).endsWith('/branches'),
+  ).length;
 }
 
 afterEach(() => {
@@ -611,5 +635,259 @@ describe('toInput — пустая ветка не уезжает в тело з
   it('id существующей строки сохраняется, новая строка уходит без id', () => {
     expect(toInput(makeRow({ id: 'repo-a' })).id).toBe('repo-a');
     expect('id' in toInput(makeRow())).toBe(false);
+  });
+});
+
+describe('RepositoriesEditModal — перечитка веток после 409 unknown_branch', () => {
+  it('unknown_branch перечитывает ветки, меняет список и показывает подсказку', async () => {
+    const rows = initialRows();
+    const fetchMock = stubConflict(
+      rows,
+      'unknown_branch',
+      'ветка feature/old не найдена в https://git.example.com/org/app.git',
+      (call) =>
+        call > rows.length ? ['main', 'feature/x-y'] : ['main', 'dev', 'trunk'],
+    );
+    renderModal(rows);
+    await screen.findByTestId('repositories-save');
+    await waitFor(() => expect(branchCalls(fetchMock)).toBe(rows.length));
+
+    fireEvent.click(screen.getByTestId('repositories-save'));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Такой ветки в репозитории нет — выбери другую.',
+    );
+    expect(await screen.findByTestId('branches-reloaded')).toHaveTextContent(
+      'Перечитано 2 из 2',
+    );
+    expect(screen.getByTestId('branches-reloaded')).toHaveTextContent(
+      'отклонённая ветка осталась в списке',
+    );
+    expect(branchCalls(fetchMock)).toBe(rows.length * 2);
+
+    const branchSelect = screen.getByTestId(
+      'repository-branch-0',
+    ) as HTMLSelectElement;
+
+    await waitFor(() =>
+      expect(
+        within(branchSelect).getByRole('option', { name: 'feature/x-y' }),
+      ).toBeInTheDocument(),
+    );
+    expect(
+      within(branchSelect).queryByRole('option', { name: 'trunk' }),
+    ).toBeNull();
+    expect(screen.getByTestId('repositories-edit-modal')).toBeInTheDocument();
+  });
+
+  it('другая 409 не перечитывает ветки и не даёт подсказки', async () => {
+    const rows = initialRows();
+    const fetchMock = stubConflict(rows, 'busy', 'задача занята прогоном');
+    renderModal(rows);
+    await screen.findByTestId('repositories-save');
+    await waitFor(() => expect(branchCalls(fetchMock)).toBe(rows.length));
+
+    fireEvent.click(screen.getByTestId('repositories-save'));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('занята');
+    expect(screen.queryByTestId('branches-reloaded')).toBeNull();
+    expect(branchCalls(fetchMock)).toBe(rows.length);
+  });
+
+  it('409 без кода не перечитывает ветки', async () => {
+    const rows = initialRows();
+    const fetchMock = stubConflict(rows, '', 'ветка не найдена');
+    renderModal(rows);
+    await screen.findByTestId('repositories-save');
+    await waitFor(() => expect(branchCalls(fetchMock)).toBe(rows.length));
+
+    fireEvent.click(screen.getByTestId('repositories-save'));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'ветка не найдена',
+    );
+    expect(screen.queryByTestId('branches-reloaded')).toBeNull();
+    expect(branchCalls(fetchMock)).toBe(rows.length);
+  });
+
+  it('повторная попытка сейва перечитывает ветки заново', async () => {
+    const rows = initialRows();
+    const fetchMock = stubConflict(
+      rows,
+      'unknown_branch',
+      'ветка feature/old не найдена',
+      (call) =>
+        call > rows.length ? ['main', 'feature/x-y'] : ['main', 'dev', 'trunk'],
+    );
+    renderModal(rows);
+    await screen.findByTestId('repositories-save');
+    await waitFor(() => expect(branchCalls(fetchMock)).toBe(rows.length));
+
+    fireEvent.click(screen.getByTestId('repositories-save'));
+    await screen.findByTestId('branches-reloaded');
+    await waitFor(() => expect(branchCalls(fetchMock)).toBe(rows.length * 2));
+
+    fireEvent.click(screen.getByTestId('repositories-save'));
+    await waitFor(() => expect(branchCalls(fetchMock)).toBe(rows.length * 3));
+
+    expect(screen.getByTestId('branches-reloaded')).toHaveTextContent(
+      'Перечитано 2 из 2',
+    );
+    expect(screen.getByTestId('repositories-save')).toBeEnabled();
+  });
+
+  it('при недоступном git подсказка не обещает перечитку', async () => {
+    const rows = initialRows();
+    stubConflict(
+      rows,
+      'unknown_branch',
+      'ветка feature/old не найдена',
+      (call) => (call > rows.length ? null : ['main', 'dev', 'trunk']),
+    );
+    renderModal(rows);
+    await screen.findByTestId('repositories-save');
+
+    fireEvent.click(screen.getByTestId('repositories-save'));
+
+    expect(await screen.findByTestId('branches-reloaded')).toHaveTextContent(
+      'Перечитать ветки не удалось: git недоступен.',
+    );
+    expect(screen.getByTestId('branches-reloaded')).not.toHaveTextContent(
+      'Перечитано',
+    );
+  });
+
+  it('частичная перечитка называет репозиторий, который не ответил', async () => {
+    const rows = initialRows();
+    stubConflict(
+      rows,
+      'unknown_branch',
+      'ветка feature/old не найдена',
+      (call) => {
+        if (call <= rows.length) return ['main', 'dev', 'trunk'];
+        return call % 2 === 1 ? ['main', 'feature/x-y'] : null;
+      },
+    );
+    renderModal(rows);
+    await screen.findByTestId('repositories-save');
+
+    fireEvent.click(screen.getByTestId('repositories-save'));
+
+    expect(await screen.findByTestId('branches-reloaded')).toHaveTextContent(
+      'Перечитано 1 из 2',
+    );
+    expect(screen.getByTestId('branches-reloaded')).toHaveTextContent(
+      'не удалось: org/lib.',
+    );
+  });
+
+  it('сейв держит «Отмену» и Escape до ответа сервера', async () => {
+    const rows = initialRows();
+    const issue = makeIssue(rows);
+    let settlePut: ((value: Response) => void) | null = null;
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (init?.method === 'PUT') {
+        return new Promise<Response>((resolve) => {
+          settlePut = resolve;
+        });
+      }
+      if (url.endsWith('/branches')) {
+        return Promise.resolve(jsonResponse({ branches: ['main', 'dev'] }));
+      }
+      if (url.endsWith('/tags')) {
+        return Promise.resolve(jsonResponse([]));
+      }
+      if (url.endsWith('/repositories')) {
+        return Promise.resolve(jsonResponse(SAVED_REPOS));
+      }
+      return Promise.resolve(jsonResponse(issue));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const onClose = renderModal(rows);
+    await screen.findByTestId('repositories-save');
+
+    fireEvent.click(screen.getByTestId('repositories-save'));
+
+    await waitFor(() =>
+      expect(screen.getByTestId('repositories-save')).toBeDisabled(),
+    );
+    expect(screen.getByTestId('repositories-cancel')).toBeDisabled();
+    expect(screen.getByTestId('repositories-cancel')).toHaveAttribute(
+      'title',
+      'Сохранение выполняется — дождитесь окончания',
+    );
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+
+    expect(screen.getByTestId('repositories-edit-modal')).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+
+    await act(async () => {
+      settlePut?.(jsonResponse(issue));
+    });
+
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(screen.getByTestId('repositories-save')).toBeEnabled();
+  });
+
+  it('ответ веток пишет только своей строке при одинаковом repo_id', async () => {
+    const rows = [makeRepo(), makeRepo({ id: 'repo-a2', branch_name: 'dev' })];
+    const issue = makeIssue(rows);
+    let call = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith('/branches')) {
+          call += 1;
+          return Promise.resolve(
+            jsonResponse({
+              branches: call === 1 ? ['main', 'alpha'] : ['dev', 'beta'],
+            }),
+          );
+        }
+        if (url.endsWith('/tags')) {
+          return Promise.resolve(jsonResponse([]));
+        }
+        if (url.endsWith('/repositories')) {
+          return Promise.resolve(jsonResponse(SAVED_REPOS));
+        }
+        return Promise.resolve(jsonResponse(issue));
+      }),
+    );
+
+    renderModal(rows);
+    await screen.findByTestId('repositories-save');
+
+    const first = screen.getByTestId('repository-branch-0') as HTMLSelectElement;
+    const second = screen.getByTestId('repository-branch-1') as HTMLSelectElement;
+
+    await waitFor(() =>
+      expect(within(first).queryByRole('option', { name: 'alpha' })).toBeTruthy(),
+    );
+    await waitFor(() =>
+      expect(within(second).queryByRole('option', { name: 'beta' })).toBeTruthy(),
+    );
+    expect(within(first).queryByRole('option', { name: 'beta' })).toBeNull();
+    expect(within(second).queryByRole('option', { name: 'alpha' })).toBeNull();
+  });
+
+  it('отмена доступна, когда сейв завершился ошибкой', async () => {
+    const rows = initialRows();
+    stubConflict(rows, 'unknown_branch', 'ветка feature/old не найдена', () => [
+      'main',
+    ]);
+    const onClose = renderModal(rows);
+    await screen.findByTestId('repositories-save');
+
+    fireEvent.click(screen.getByTestId('repositories-save'));
+    await screen.findByTestId('branches-reloaded');
+
+    expect(screen.getByTestId('repositories-cancel')).toBeEnabled();
+
+    fireEvent.click(screen.getByTestId('repositories-cancel'));
+
+    expect(onClose).toHaveBeenCalled();
   });
 });

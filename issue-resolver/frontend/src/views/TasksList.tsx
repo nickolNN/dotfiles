@@ -11,7 +11,7 @@ import { AsyncStateStatus, collectionState } from '../lib/async-state';
 import { queryKeys } from '../lib/query-keys';
 import { useRepositories } from '../stores/queries';
 import { useNow } from '../lib/time';
-import { showsRepoReadiness } from './tasks-list/format';
+import { showsRepoReadiness, withDevServersStopped } from './tasks-list/format';
 import TaskCard from './tasks-list/TaskCard';
 import type {
   CardActions,
@@ -93,13 +93,19 @@ function TasksListView({ onOpenTask, onOpenResult }: TasksListProps) {
       await stopDevServers(issueId);
       setLocalIssues((current) =>
         current.map((issue) =>
-          issue.id === issueId ? { ...issue, dev_server_port: null } : issue,
+          issue.id === issueId ? withDevServersStopped(issue) : issue,
         ),
       );
+      queryClient.setQueryData<Issue[]>(queryKeys.issues, (current) =>
+        current?.map((issue) =>
+          issue.id === issueId ? withDevServersStopped(issue) : issue,
+        ) ?? current,
+      );
+      queryClient.invalidateQueries({ queryKey: queryKeys.issue(issueId) });
     } catch (error: unknown) {
       setStopError(messageOf(error));
     }
-  }, []);
+  }, [queryClient]);
 
   const actions = useMemo<CardActions>(
     () => ({

@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useMemo, useRef, useState, type FormEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { IssueRepository, SavedRepo } from '@issue-resolver/shared';
 import {
@@ -11,6 +11,7 @@ import FormError from '../../components/FormError';
 import ModalShell from '../../components/ModalShell';
 import RepoRow, { type RepoRowData } from '../../components/RepoRow';
 import { useIssueRepositories } from '../../components/issue-form/useIssueRepositories';
+import type { BranchReloadReport } from '../../components/issue-form/useIssueRepositories';
 import type { InitialRepository } from '../../components/issue-form/types';
 import { btnPrimary, btnSecondary } from '../../components/buttonStyles';
 import { inputClass } from '../../components/formStyles';
@@ -36,6 +37,9 @@ interface EditorProps {
   savedRepos: SavedRepo[];
   savedReposLoading: boolean;
   onClose: () => void;
+  requestClose: () => void;
+  saving: boolean;
+  setSaving: (value: boolean) => void;
 }
 
 const CODE_HINTS: Record<RepositoriesEditCode, string> = {
@@ -125,6 +129,32 @@ function saveErrorMessage(error: unknown): string {
   return base;
 }
 
+function isUnknownBranch(error: unknown): boolean {
+  return (
+    error instanceof UpdateIssueRepositoriesError &&
+    error.code === RepositoriesEditCode.unknown_branch
+  );
+}
+
+export function branchReloadHint(report: BranchReloadReport): string {
+  if (report.attempted === 0) {
+    return 'Перечитывать нечего: ни одна строка не выбрана из реестра.';
+  }
+  if (report.loaded === 0) {
+    return 'Перечитать ветки не удалось: git недоступен.';
+  }
+  if (report.loaded < report.attempted) {
+    return (
+      `Перечитано ${report.loaded} из ${report.attempted}; ` +
+      `не удалось: ${report.failedNames.join(', ')}.`
+    );
+  }
+  return (
+    `Перечитано ${report.loaded} из ${report.attempted}; ` +
+    'отклонённая ветка осталась в списке — выбери другую.'
+  );
+}
+
 function devServerNoneHint(port: number | null, pid: number | null): string {
   if (port === null) {
     return 'Dev-сервер не выбран ни для одного репозитория — сервер задачи не запускается.';
@@ -143,9 +173,11 @@ function RepositoriesEditor({
   savedRepos,
   savedReposLoading,
   onClose,
+  requestClose,
+  saving,
+  setSaving,
 }: EditorProps) {
-  const queryClient = useQueryClient();
-  const initial = useMemo(
+  const queryClient = useQueryClient();  const initial = useMemo(
     () => toInitialRows(repositories, savedRepos),
     [repositories, savedRepos],
   );
@@ -153,6 +185,7 @@ function RepositoriesEditor({
     tags,
     savedReposErrorText,
     repositories: rows,
+    reloadBranches,
     updateBaseBranch,
     selectRepository,
     selectTag,
@@ -164,7 +197,7 @@ function RepositoriesEditor({
     removeRepository,
   } = useIssueRepositories(initial);
   const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
+  const [branchesReload, setBranchesReload] = useState<string | null>(null);
   const hasDevServer = rows.some((row) => row.dev_server === true);
 
   function mrToggleFor(row: RepoRowData) {
@@ -181,6 +214,7 @@ function RepositoriesEditor({
     }
     setSaving(true);
     setError(null);
+    setBranchesReload(null);
     try {
       const issue = await updateIssueRepositories(issueId, {
         repositories: filledRows(rows).map(toInput),
@@ -190,9 +224,14 @@ function RepositoriesEditor({
       }
       queryClient.invalidateQueries({ queryKey: queryKeys.issue(issueId) });
       queryClient.invalidateQueries({ queryKey: queryKeys.issues });
+      setSaving(false);
       onClose();
     } catch (submitError) {
       setError(saveErrorMessage(submitError));
+      if (isUnknownBranch(submitError)) {
+        setBranchesReload('Перечитываем список веток…');
+        setBranchesReload(branchReloadHint(await reloadBranches()));
+      }
     } finally {
       setSaving(false);
     }
@@ -287,11 +326,24 @@ function RepositoriesEditor({
 
       <FormError message={error} />
 
+      {branchesReload !== null && (
+        <p
+          data-testid="branches-reloaded"
+          className="text-xs font-medium text-[#FFB000]"
+        >
+          {branchesReload}
+        </p>
+      )}
+
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-end">
         <button
           type="button"
           data-testid="repositories-cancel"
-          onClick={onClose}
+          onClick={requestClose}
+          disabled={saving}
+          title={
+            saving ? 'Сохранение выполняется — дождитесь окончания' : undefined
+          }
           className={btnSecondary}
         >
           Отмена
@@ -309,10 +361,23 @@ function RepositoriesEditor({
   );
 }
 
-export default function RepositoriesEditModal(props: EditorProps) {
+export function RepositoriesEditModal(props: RepositoriesEditModalProps) {
+  const [saving, setSavingState] = useState(false);
+  const savingRef = useRef(false);
+
+  const setSaving = (value: boolean) => {
+    savingRef.current = value;
+    setSavingState(value);
+  };
+
+  const requestClose = () => {
+    if (savingRef.current) return;
+    props.onClose();
+  };
+
   return (
     <ModalShell
-      onClose={props.onClose}
+      onClose={requestClose}
       overlayTestId="repositories-modal-backdrop"
       cardTestId="repositories-edit-modal"
       title={
@@ -335,8 +400,15 @@ export default function RepositoriesEditModal(props: EditorProps) {
           Загружаем сохранённые репозитории…
         </p>
       ) : (
-        <RepositoriesEditor {...props} />
+        <RepositoriesEditor
+          {...props}
+          requestClose={requestClose}
+          saving={saving}
+          setSaving={setSaving}
+        />
       )}
     </ModalShell>
   );
 }
+
+export default RepositoriesEditModal;

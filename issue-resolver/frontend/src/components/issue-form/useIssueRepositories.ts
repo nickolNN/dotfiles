@@ -23,11 +23,11 @@ function loadBranches(
   setRepositories: (
     update: (current: RepoRowData[]) => RepoRowData[],
   ) => void,
-  isCancelled: () => boolean = () => false,
-) {
-  void getRepositoryBranches(repoId)
+  isCancelled: () => boolean,
+): Promise<boolean> {
+  return getRepositoryBranches(repoId)
     .then((branches) => {
-      if (isCancelled()) return;
+      if (isCancelled()) return false;
       setRepositories((current) =>
         current.map((repository, index) =>
           matches(repository, index)
@@ -35,9 +35,10 @@ function loadBranches(
             : repository,
         ),
       );
+      return true;
     })
     .catch(() => {
-      if (isCancelled()) return;
+      if (isCancelled()) return false;
       setRepositories((current) =>
         current.map((repository, index) =>
           matches(repository, index)
@@ -45,8 +46,15 @@ function loadBranches(
             : repository,
         ),
       );
+      return false;
     });
 }
+
+export type BranchReloadReport = {
+  attempted: number;
+  loaded: number;
+  failedNames: string[];
+};
 
 interface IssueRepositories {
   repositories: RepoRowData[];
@@ -55,6 +63,7 @@ interface IssueRepositories {
   savedReposErrorText: string | null;
   tags: Tag[];
   mrRepositories: RepoRowData[];
+  reloadBranches: () => Promise<BranchReloadReport>;
   updateBaseBranch: (index: number, value: string) => void;
   selectRepository: (index: number, repoId: string) => void;
   selectTag: (tagId: string) => void;
@@ -110,23 +119,32 @@ export function useIssueRepositories(
     : null;
 
   const initialRepositoriesRef = useRef(initial);
+  const rowsRef = useRef(repositories);
+  const aliveRef = useRef(true);
+
+  useEffect(() => {
+    rowsRef.current = repositories;
+  }, [repositories]);
+
+  useEffect(
+    () => () => {
+      aliveRef.current = false;
+    },
+    [],
+  );
   useEffect(() => {
     const initialRows = initialRepositoriesRef.current ?? [];
-    let cancelled = false;
 
-    for (const row of initialRows) {
-      if (!row.repo_id) continue;
+    initialRows.forEach((row, index) => {
+      if (!row.repo_id) return;
       loadBranches(
         row.repo_id,
-        (repository) => repository.repo_id === row.repo_id,
+        (repository, position) =>
+          position === index && repository.repo_id === row.repo_id,
         setRepositories,
-        () => cancelled,
+        () => !aliveRef.current,
       );
-    }
-
-    return () => {
-      cancelled = true;
-    };
+    });
   }, []);
 
   function withDefault(rows: RepoRowData[]): RepoRowData[] {
@@ -162,6 +180,7 @@ export function useIssueRepositories(
       repoId,
       (repository, i) => i === index && repository.repo_id === repoId,
       setRepositories,
+      () => !aliveRef.current,
     );
   }
 
@@ -189,15 +208,18 @@ export function useIssueRepositories(
     }
     if (additions.length === 0) return;
 
+    const baseIndex = repositories.length;
     setRepositories((current) => withDefault([...current, ...additions]));
 
-    for (const row of additions) {
+    additions.forEach((row, position) => {
+      const index = baseIndex + position;
       loadBranches(
         row.repo_id,
-        (repository) => repository.repo_id === row.repo_id,
+        (repository, i) => i === index && repository.repo_id === row.repo_id,
         setRepositories,
+        () => !aliveRef.current,
       );
-    }
+    });
   }
 
   function addRepository() {
@@ -264,6 +286,51 @@ export function useIssueRepositories(
     setRepositories((current) => current.filter((_, i) => i !== index));
   }
 
+  function repoLabel(row: RepoRowData): string {
+    const saved = savedRepos.find((repo) => repo.id === row.repo_id);
+    return (
+      saved?.fullName ?? saved?.url ?? row.repository_url ?? row.repo_id
+    );
+  }
+
+  async function reloadBranches(): Promise<BranchReloadReport> {
+    const targets = rowsRef.current.flatMap((row, index) =>
+      row.repo_id.length > 0 ? [{ index, row }] : [],
+    );
+
+    if (targets.length === 0) {
+      return { attempted: 0, loaded: 0, failedNames: [] };
+    }
+
+    setRepositories((current) =>
+      current.map((row) =>
+        row.repo_id.length > 0 ? { ...row, branchesLoading: true } : row,
+      ),
+    );
+
+    const results = await Promise.all(
+      targets.map(({ index, row }) =>
+        loadBranches(
+          row.repo_id,
+          (repository, position) =>
+            position === index && repository.repo_id === row.repo_id,
+          setRepositories,
+          () => !aliveRef.current,
+        ),
+      ),
+    );
+
+    const failedNames = targets
+      .filter((_, position) => !results[position])
+      .map(({ row }) => repoLabel(row));
+
+    return {
+      attempted: targets.length,
+      loaded: results.filter(Boolean).length,
+      failedNames,
+    };
+  }
+
   const mrRepositories = repositories.filter(
     (repository) =>
       repository.repo_id &&
@@ -278,6 +345,7 @@ export function useIssueRepositories(
     savedReposErrorText,
     tags,
     mrRepositories,
+    reloadBranches,
     updateBaseBranch,
     selectRepository,
     selectTag,

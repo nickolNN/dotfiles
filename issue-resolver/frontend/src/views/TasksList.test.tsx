@@ -9,7 +9,9 @@ import {
   within,
 } from '@testing-library/react';
 import type { Issue, Iteration, SavedRepo, SessionStats, StepRunWithLog } from '@issue-resolver/shared';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import TasksList from './TasksList';
+import { queryKeys } from '../lib/query-keys';
 import { TaskStatus, StepRunStatus, RepoConnectionStatus, RunInstructionsStatus } from '@issue-resolver/shared';
 
 function makeIssue(id: string, title: string): Issue {
@@ -1229,5 +1231,119 @@ describe('TasksList', () => {
     expect(relative.parentElement).toContainElement(
       screen.getByTestId('delete-issue'),
     );
+  });
+});
+
+describe('TasksList — остановка dev-серверов', () => {
+  function devServerIssue(): Issue {
+    return {
+      ...makeIssue('dev-1', 'Task with dev server'),
+      status: TaskStatus.completed,
+      dev_server_port: 5173,
+      dev_server_pid: 4321,
+    };
+  }
+
+  it('стоп гасит бейдж порта и саму кнопку', async () => {
+    const routes = stubRoutedFetch({ issues: [devServerIssue()] });
+
+    render(<TasksList />);
+    await screen.findByTestId('dev-server-port');
+
+    fireEvent.click(screen.getByTestId('stop-dev-servers'));
+
+    await waitFor(() =>
+      expect(screen.queryByTestId('dev-server-port')).toBeNull(),
+    );
+    expect(screen.queryByTestId('stop-dev-servers')).toBeNull();
+    expect(
+      routes.calls.some((url) => url.endsWith('/stop-dev-servers')),
+    ).toBe(true);
+  });
+
+  it('остановка обнуляет пару порт+pid и в кэше списка', async () => {
+    const queryClient = new QueryClient();
+    stubRoutedFetch({ issues: [devServerIssue()] });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <TasksList />
+      </QueryClientProvider>,
+    );
+    await screen.findByTestId('dev-server-port');
+
+    fireEvent.click(screen.getByTestId('stop-dev-servers'));
+    await waitFor(() =>
+      expect(screen.queryByTestId('dev-server-port')).toBeNull(),
+    );
+
+    const cached = queryClient.getQueryData<Issue[]>(queryKeys.issues);
+
+    expect(cached?.[0]?.dev_server_port).toBeNull();
+    expect(cached?.[0]?.dev_server_pid).toBeNull();
+  });
+
+  it('остановка из списка помечает детальную запись кэша устаревшей', async () => {
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(queryKeys.issue('dev-1'), {
+      issue: devServerIssue(),
+      iterations: [],
+    });
+    stubRoutedFetch({ issues: [devServerIssue()] });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <TasksList />
+      </QueryClientProvider>,
+    );
+    await screen.findByTestId('dev-server-port');
+
+    expect(
+      queryClient.getQueryState(queryKeys.issue('dev-1'))?.isInvalidated,
+    ).toBe(false);
+
+    fireEvent.click(screen.getByTestId('stop-dev-servers'));
+
+    await waitFor(() =>
+      expect(
+        queryClient.getQueryState(queryKeys.issue('dev-1'))?.isInvalidated,
+      ).toBe(true),
+    );
+  });
+
+  it('ошибка останова не гасит бейдж и не трогает кэш', async () => {
+    const issue = devServerIssue();
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/stop-dev-servers')) {
+        return Promise.resolve({
+          ok: false,
+          status: 500,
+          json: async () => ({ error: 'не остановилось' }),
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        json: async () => [issue],
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const queryClient = new QueryClient();
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <TasksList />
+      </QueryClientProvider>,
+    );
+    await screen.findByTestId('dev-server-port');
+
+    fireEvent.click(screen.getByTestId('stop-dev-servers'));
+
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(screen.getByTestId('dev-server-port')).toBeInTheDocument();
+    expect(
+      queryClient.getQueryData<Issue[]>(queryKeys.issues)?.[0]?.dev_server_pid,
+    ).toBe(4321);
   });
 });
