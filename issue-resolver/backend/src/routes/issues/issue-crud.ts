@@ -5,6 +5,7 @@ import type { IssuesContext } from './context';
 import { issueRepositories, issues } from '../../db/schema';
 import { updateIssueRequestSchema } from '../../validation';
 import { ROUTE_PATH } from './paths';
+import { RepositoryEditError } from './repositories';
 import { resolveRepositoryInput } from './repository-input';
 import { conflict, draftOnlyConflict, notFound } from '../params';
 import { parseBody } from '../parse-body';
@@ -69,6 +70,16 @@ export function registerIssueCrud(ctx: IssuesContext): void {
       const body = parsed.data;
       const now = nowIso();
 
+      if (
+        body.repositories !== undefined &&
+        body.repositories.filter((repo) => repo.dev_server === true).length > 1
+      ) {
+        return reply.status(409).send({
+          error: 'точка входа dev-сервера может быть только одна',
+          code: RepositoryEditError.multiple_dev_servers,
+        });
+      }
+
       db.transaction((tx) => {
         const setData: Record<string, unknown> = { updated_at: now };
         if (body.title !== undefined) setData.title = body.title;
@@ -107,6 +118,7 @@ export function registerIssueCrud(ctx: IssuesContext): void {
               run_instructions: issueRepositories.run_instructions,
               run_instructions_status:
                 issueRepositories.run_instructions_status,
+              dev_server: issueRepositories.dev_server,
             })
             .from(issueRepositories)
             .where(eq(issueRepositories.issue_id, id))
@@ -116,14 +128,7 @@ export function registerIssueCrud(ctx: IssuesContext): void {
             .where(eq(issueRepositories.issue_id, id))
             .run();
 
-          const explicitEntrySent = body.repositories.some(
-            (repo) => repo.dev_server !== undefined,
-          );
-          const entryIndex = explicitEntrySent
-            ? -1
-            : body.repositories.findIndex((repo) => repo.bootstrap_enabled ?? true);
-
-          const repoRows = body.repositories.map((repo, index) => {
+          const targets = body.repositories.map((repo) => {
             const resolved = resolveRepositoryInput(db, repo);
             if (!resolved) {
               throw new Error(`Repository not found: ${repo.repo_id}`);
@@ -136,6 +141,33 @@ export function registerIssueCrud(ctx: IssuesContext): void {
               );
             }
 
+            return { repo, repositoryUrl, baseBranch };
+          });
+
+          const isStoredEntry = (target: {
+            repositoryUrl: string;
+            baseBranch: string;
+          }) =>
+            cached.some(
+              (row) =>
+                row.dev_server &&
+                row.branch_name === target.baseBranch &&
+                isSameRepository(row.repository_url, target.repositoryUrl),
+            );
+
+          const explicitEntryIndex = targets.findIndex(
+            (target) => target.repo.dev_server === true,
+          );
+          const entryIndex =
+            explicitEntryIndex >= 0
+              ? explicitEntryIndex
+              : targets.findIndex(
+                  (target) =>
+                    target.repo.dev_server === undefined &&
+                    isStoredEntry(target),
+                );
+
+          const repoRows = targets.map(({ repo, repositoryUrl, baseBranch }, index) => {
             const previous =
               cached.find(
                 (row) =>
@@ -150,9 +182,7 @@ export function registerIssueCrud(ctx: IssuesContext): void {
               branch_name: baseBranch,
               create_mr: repo.create_mr ?? false,
               bootstrap_enabled: repo.bootstrap_enabled ?? true,
-              dev_server: explicitEntrySent
-                ? repo.dev_server === true
-                : index === entryIndex,
+              dev_server: index === entryIndex,
               run_instructions: previous.run_instructions,
               run_instructions_status: previous.run_instructions_status,
               created_at: now,

@@ -1,9 +1,10 @@
+import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { RunInstructionsStatus } from '@issue-resolver/shared';
+import { RunInstructionsStatus, TaskStatus } from '@issue-resolver/shared';
 import { buildApp } from '../src/app';
 import { createDb } from '../src/db/client';
-import { issueRepositories } from '../src/db/schema';
+import { issueRepositories, issues } from '../src/db/schema';
 
 const ROUTE_PATH = '/issue-resolver/api/v1/issues';
 
@@ -303,5 +304,240 @@ describe('legacy PUT /issues/:id — кэш инструкций при пере
       .where(eq(issueRepositories.issue_id, other.json().id as string))
       .get();
     expect(otherRow?.run_instructions).toBeNull();
+  });
+});
+
+describe('legacy PUT /issues/:id — точка входа dev-сервера', () => {
+  const NOW = '2026-06-01T00:00:00.000Z';
+  const ENTRY_URL = 'https://git.example.com/acme/entry.git';
+  const FRESH_URL = 'https://git.example.com/acme/fresh.git';
+  const SECOND_URL = 'https://git.example.com/acme/second.git';
+
+  function seedDraft(
+    db: ReturnType<typeof createDb>,
+    rows: Array<{ url: string; devServer: boolean; bootstrap?: boolean }>,
+  ): string {
+    const issueId = randomUUID();
+    db.insert(issues)
+      .values({
+        id: issueId,
+        title: 'Черновик',
+        jira_issue_url: null,
+        pipeline_steps: ['resolve'],
+        container_name: null,
+        status: TaskStatus.draft,
+        created_at: NOW,
+        updated_at: NOW,
+      })
+      .run();
+    for (const row of rows) {
+      db.insert(issueRepositories)
+        .values({
+          id: randomUUID(),
+          issue_id: issueId,
+          repository_url: row.url,
+          branch_name: 'main',
+          create_mr: false,
+          bootstrap_enabled: row.bootstrap ?? true,
+          dev_server: row.devServer,
+          created_at: NOW,
+          updated_at: NOW,
+        })
+        .run();
+    }
+    return issueId;
+  }
+
+  function entryFlags(db: ReturnType<typeof createDb>, issueId: string) {
+    return db
+      .select({
+        repository_url: issueRepositories.repository_url,
+        dev_server: issueRepositories.dev_server,
+      })
+      .from(issueRepositories)
+      .where(eq(issueRepositories.issue_id, issueId))
+      .all()
+      .map((row) => `${row.repository_url.split('/').pop()}=${row.dev_server}`)
+      .sort();
+  }
+
+  it('без dev_server в payload сохранённая точка входа остаётся, bootstrap-строка не продвигается', async () => {
+    const db = createDb(':memory:');
+    const app = buildApp(db);
+    openApps.push(app);
+    const issueId = seedDraft(db, [
+      { url: ENTRY_URL, devServer: true },
+      { url: SECOND_URL, devServer: false },
+    ]);
+
+    const put = await app.inject({
+      method: 'PUT',
+      url: `${ROUTE_PATH}/${issueId}`,
+      payload: {
+        repositories: [
+          { repository_url: FRESH_URL, base_branch: 'main', create_mr: false },
+          { repository_url: ENTRY_URL, base_branch: 'main', create_mr: false },
+        ],
+      },
+    });
+
+    expect(put.statusCode).toBe(200);
+    expect(entryFlags(db, issueId)).toEqual([
+      `${ENTRY_URL.split('/').pop()}=true`,
+      `${FRESH_URL.split('/').pop()}=false`,
+    ]);
+  });
+
+  it('удаление строки точки входа оставляет ноль точек входа', async () => {
+    const db = createDb(':memory:');
+    const app = buildApp(db);
+    openApps.push(app);
+    const issueId = seedDraft(db, [
+      { url: ENTRY_URL, devServer: true },
+      { url: SECOND_URL, devServer: false },
+    ]);
+
+    const put = await app.inject({
+      method: 'PUT',
+      url: `${ROUTE_PATH}/${issueId}`,
+      payload: {
+        repositories: [
+          { repository_url: SECOND_URL, base_branch: 'main', create_mr: false },
+        ],
+      },
+    });
+
+    expect(put.statusCode).toBe(200);
+    expect(entryFlags(db, issueId)).toEqual([
+      `${SECOND_URL.split('/').pop()}=false`,
+    ]);
+  });
+
+  it('явный dev_server: false снятую точку входа не возвращает', async () => {
+    const db = createDb(':memory:');
+    const app = buildApp(db);
+    openApps.push(app);
+    const issueId = seedDraft(db, [{ url: ENTRY_URL, devServer: true }]);
+
+    const put = await app.inject({
+      method: 'PUT',
+      url: `${ROUTE_PATH}/${issueId}`,
+      payload: {
+        repositories: [
+          {
+            repository_url: ENTRY_URL,
+            base_branch: 'main',
+            create_mr: false,
+            dev_server: false,
+          },
+        ],
+      },
+    });
+
+    expect(put.statusCode).toBe(200);
+    expect(entryFlags(db, issueId)).toEqual([
+      `${ENTRY_URL.split('/').pop()}=false`,
+    ]);
+  });
+
+  it('перенос точки входа явным флагом снимает со старой строки', async () => {
+    const db = createDb(':memory:');
+    const app = buildApp(db);
+    openApps.push(app);
+    const issueId = seedDraft(db, [
+      { url: ENTRY_URL, devServer: true },
+      { url: SECOND_URL, devServer: false },
+    ]);
+
+    const put = await app.inject({
+      method: 'PUT',
+      url: `${ROUTE_PATH}/${issueId}`,
+      payload: {
+        repositories: [
+          {
+            repository_url: SECOND_URL,
+            base_branch: 'main',
+            create_mr: false,
+            dev_server: true,
+          },
+          { repository_url: ENTRY_URL, base_branch: 'main', create_mr: false },
+        ],
+      },
+    });
+
+    expect(put.statusCode).toBe(200);
+    expect(entryFlags(db, issueId)).toEqual([
+      `${ENTRY_URL.split('/').pop()}=false`,
+      `${SECOND_URL.split('/').pop()}=true`,
+    ]);
+  });
+
+  it('две dev_server: true в payload → 409 multiple_dev_servers, строки не тронуты', async () => {
+    const db = createDb(':memory:');
+    const app = buildApp(db);
+    openApps.push(app);
+    const issueId = seedDraft(db, [
+      { url: ENTRY_URL, devServer: true },
+      { url: SECOND_URL, devServer: false },
+    ]);
+
+    const put = await app.inject({
+      method: 'PUT',
+      url: `${ROUTE_PATH}/${issueId}`,
+      payload: {
+        repositories: [
+          {
+            repository_url: ENTRY_URL,
+            base_branch: 'main',
+            create_mr: false,
+            dev_server: true,
+          },
+          {
+            repository_url: SECOND_URL,
+            base_branch: 'main',
+            create_mr: false,
+            dev_server: true,
+          },
+        ],
+      },
+    });
+
+    expect(
+      [put.statusCode, (put.json() as { code?: string }).code ?? null],
+      `body: ${put.body}`,
+    ).toEqual([409, 'multiple_dev_servers']);
+    expect(entryFlags(db, issueId)).toEqual([
+      `${ENTRY_URL.split('/').pop()}=true`,
+      `${SECOND_URL.split('/').pop()}=false`,
+    ]);
+  });
+
+  it('дефолт bootstrap с dev_server требует включённого bootstrap', async () => {
+    const db = createDb(':memory:');
+    const app = buildApp(db);
+    openApps.push(app);
+    const issueId = seedDraft(db, [{ url: ENTRY_URL, devServer: false }]);
+
+    const put = await app.inject({
+      method: 'PUT',
+      url: `${ROUTE_PATH}/${issueId}`,
+      payload: {
+        repositories: [
+          {
+            repository_url: ENTRY_URL,
+            base_branch: 'main',
+            create_mr: false,
+            bootstrap_enabled: false,
+            dev_server: true,
+          },
+        ],
+      },
+    });
+
+    expect(put.statusCode).toBe(400);
+    expect(put.json().error).toContain('bootstrap');
+    expect(entryFlags(db, issueId)).toEqual([
+      `${ENTRY_URL.split('/').pop()}=false`,
+    ]);
   });
 });

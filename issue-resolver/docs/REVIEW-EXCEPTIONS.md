@@ -156,3 +156,28 @@ handling, redirection policy, and the tool-name lists. The split is along those 
 taxonomy, git flags, wrappers — and it is that wave's work, not a drive-by from another one.
 Until then the ceiling breach is recorded rather than hidden; `npx eslint .` stays clean,
 so this is a size and cohesion debt, not a lint failure.
+
+## Measured standards debt on `feature/friday-fixes`, counted rather than sampled
+
+A read-only audit of the committed tree (`git archive HEAD`, 2026-12-04) counted what the
+standards review had sampled. The numbers are here so the next wave inherits a measurement
+instead of an impression; the full lists are reproducible by the same method.
+
+- **16 comments in `src`** (17 lines; 13 are JSDoc), against this repo's rule of none:
+  `backend/src/pi/rpc-events.ts:71`, `pi/rpc-spawn.ts:55`, `workflow/iteration/runner.ts:110`,
+  `workflow/prompts/feedback.ts:10`, `prompts/loader.ts:11`, `prompts/stage-prompt.ts:48`,
+  `prompts/step-prompt.ts:145`, `frontend/src/api/sse/guards.ts:70-71`,
+  `frontend/src/components/StepReportView.test.tsx:140`, `shared/src/control.ts:88`,
+  `step-result.ts:313,320`, `types/run.ts:4`, `types/step.ts:65,73,112`. Most belong to the
+  pi-extension and prompt waves, so the deletion is theirs; a wave that does not own a file
+  does not edit it.
+- **5 Cyrillic comments in tests** — deleted in this wave, since the rule is zero comments in
+  any language and Russian belongs in titles and user-facing strings, not in comments.
+- **Exported identifiers with no importer outside their own file**: 43 values and 90 types
+  with no consumer at all, 38 values and 8 types used only by tests, out of 988 exports in
+  242 backend source files. Candidates, not verdicts — a type exported for a public contract
+  can be legitimately unconsumed today. Only the one this wave introduced was acted on.
+- **Two lines carrying two statements each**, newlines lost in `48f6e4ef` and `1bb0195a`:
+  `backend/src/port-allocator.ts:73` and
+  `frontend/src/views/task-detail/RepositoriesEditModal.tsx:180`. eslint passes both, which is
+  why an audit found them and a lint run did not.
