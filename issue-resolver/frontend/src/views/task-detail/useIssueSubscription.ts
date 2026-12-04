@@ -13,6 +13,7 @@ import { isWorkspaceProgressStatus } from "./constants";
 import { isStepRunStatus } from "./format";
 import type { LiveEvents } from "./useLiveEvents";
 import { AsyncStateStatus } from '../../lib/async-state';
+import { queryKeys } from "../../lib/query-keys";
 import type {
   LoadState,
   WorkspaceProgressBoard,
@@ -204,6 +205,9 @@ export function useIssueSubscription({
           status === WorkspaceProgressStatus.error
         ) {
           scheduleProgressFade();
+          void queryClient.invalidateQueries({
+            queryKey: queryKeys.issue(issueId),
+          });
         }
       },
       onIssueDeleting: (payload) => {

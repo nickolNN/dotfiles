@@ -13,7 +13,8 @@ import {
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { PipelineStep } from '@issue-resolver/shared';
 import type { Issue, IssueRepository, SavedRepo } from '@issue-resolver/shared';
-import RepositoriesEditModal, { toInput } from './RepositoriesEditModal';
+import RepositoriesEditModal from './RepositoriesEditModal';
+import { toInput } from './format';
 import RepositoryStatusPanel from './RepositoryStatusPanel';
 import RepositoriesField from '../../components/issue-form/RepositoriesField';
 import { buildIssuePayload } from '../../components/issue-form/payload';

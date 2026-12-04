@@ -241,7 +241,7 @@ export default function TaskHeaderCard(props: TaskHeaderCardProps) {
                   {state.data.issue.workspace_missing === true && (
                     <span
                       data-testid="workspace-missing"
-                      title="Рабочая папка задачи была удалена"
+                      title="Чекаут репозитория отсутствует: папка удалена, клон не выполнялся или был прерван"
                       className="shrink-0 border border-[#FFB000] px-2 py-0.5 text-xs font-medium text-[#FFB000]"
                     >
                       Файлы задачи отсутствуют

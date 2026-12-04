@@ -10,12 +10,22 @@ import {
 import type {
   IssueFile,
   ModelDescriptor,
+  SavedRepo,
   SessionModelInfo,
   StepRunWithLog,
 } from '@issue-resolver/shared';
 import { isRecord } from '../../api/guards';
 import type { SessionEvent } from '../../api/session-events';
+import type { RepoRowData } from '../../components/RepoRow';
+import type { BranchReloadReport } from '../../components/issue-form/useIssueRepositories';
 import {
+  RepositoriesEditCode,
+  UpdateIssueRepositoriesError,
+  type IssueRepositoriesInput,
+} from '../../api/client';
+import { messageOf } from '../../lib/errors';
+import {
+  CODE_HINTS,
   CYCLE_MODEL_ID,
   FILE_CHANGING_TOOLS,
   HARNESS_RESULT_FILE,
@@ -129,4 +139,98 @@ export function controlModelList(models: SessionModelInfo[]): ModelDescriptor[] 
     })),
     { id: CYCLE_MODEL_ID, name: '↻ следующая' },
   ];
+}
+
+export function savedRepoIdOf(url: string, savedRepos: SavedRepo[]): string {
+  const target = url.trim();
+  const match = savedRepos.find(
+    (repo) => repo.url === target || repo.cloneUrl === target,
+  );
+  return match?.id ?? '';
+}
+
+export function filledRows(rows: RepoRowData[]): RepoRowData[] {
+  return rows.filter(
+    (row) => row.repo_id.length > 0 || (row.repository_url ?? '').length > 0,
+  );
+}
+
+export function rowLabel(row: RepoRowData, savedRepos: SavedRepo[]): string {
+  const saved = savedRepos.find((repo) => repo.id === row.repo_id);
+  return saved?.fullName ?? saved?.url ?? row.repository_url ?? row.repo_id;
+}
+
+export function validateRows(
+  rows: RepoRowData[],
+  savedRepos: SavedRepo[],
+): string | null {
+  const seen = new Set<string>();
+  for (const row of filledRows(rows)) {
+    const key = row.repo_id.length > 0 ? row.repo_id : row.repository_url;
+    if (key !== undefined && seen.has(key)) {
+      return `${rowLabel(row, savedRepos)} добавлен дважды — оставь одну строку.`;
+    }
+    seen.add(key ?? '');
+  }
+  return null;
+}
+
+export function toInput(row: RepoRowData): IssueRepositoriesInput {
+  const input: IssueRepositoriesInput = {
+    bootstrap_enabled: row.bootstrap_enabled,
+    dev_server: row.dev_server === true,
+    create_mr: row.create_mr === true,
+  };
+  if (row.id) input.id = row.id;
+  if (row.base_branch.length > 0) input.base_branch = row.base_branch;
+  if (row.repo_id.length > 0) {
+    input.repo_id = row.repo_id;
+  } else if (row.repository_url) {
+    input.repository_url = row.repository_url;
+  }
+  return input;
+}
+
+export function saveErrorMessage(error: unknown): string {
+  const base = messageOf(error, 'Не удалось сохранить репозитории');
+  if (error instanceof UpdateIssueRepositoriesError && error.code !== null) {
+    return `${CODE_HINTS[error.code]} ${base}`;
+  }
+  return base;
+}
+
+export function isUnknownBranch(error: unknown): boolean {
+  return (
+    error instanceof UpdateIssueRepositoriesError &&
+    error.code === RepositoriesEditCode.unknown_branch
+  );
+}
+
+export function branchReloadHint(report: BranchReloadReport): string {
+  if (report.attempted === 0) {
+    return 'Перечитывать нечего: ни одна строка не выбрана из реестра.';
+  }
+  if (report.loaded === 0) {
+    return 'Перечитать ветки не удалось: git недоступен.';
+  }
+  if (report.loaded < report.attempted) {
+    return (
+      `Перечитано ${report.loaded} из ${report.attempted}; ` +
+      `не удалось: ${report.failedNames.join(', ')}.`
+    );
+  }
+  return (
+    `Перечитано ${report.loaded} из ${report.attempted}; ` +
+    'отклонённая ветка осталась в списке — выбери другую.'
+  );
+}
+
+export function devServerNoneHint(port: number | null, pid: number | null): string {
+  if (port === null) {
+    return 'Dev-сервер не выбран ни для одного репозитория — сервер задачи не запускается.';
+  }
+  if (pid === null) {
+    return `Dev-сервер не выбран: порт ${port} зарезервирован, но dev-сервер не отвечает.`;
+  }
+  return `Dev-сервер не выбран: сервер на порту ${port} будет остановлен, порт освободится.`;
 }

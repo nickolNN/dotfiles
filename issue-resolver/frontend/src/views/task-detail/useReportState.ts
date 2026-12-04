@@ -22,7 +22,11 @@ import {
 } from "../../api/session-events";
 import { REPORT_POLL_FAILURES, REPORT_STALE_MS } from "./constants";
 import { formatStepDuration, stepDurationMs } from "./format";
-import { hydrateLaggingRun, useStatusPoll } from "./useStatusPoll";
+import {
+  hydrateLaggingRun,
+  runHydrationKey,
+  useStatusPoll,
+} from "./useStatusPoll";
 import { useNow } from "../../lib/time";
 
 interface UseReportStateInput {
@@ -99,6 +103,7 @@ export function useReportState({
   const reportStartRef = useRef(0);
   const reportRunningRef = useRef(false);
   const reportPollFailuresRef = useRef(0);
+  const reportRunKeyRef = useRef<string | null>(null);
   const [reportModel, setReportModel] = useState<string>("");
   const [reportThinkingLevel, setReportThinkingLevel] = useState<string>("");
 
@@ -184,6 +189,8 @@ export function useReportState({
           () => getReportRun(issueId as string),
           ctx,
           setReportRunLog,
+          reportRunKeyRef,
+          runHydrationKey(next),
         );
       }
     },

@@ -6,16 +6,29 @@ export interface PollContext {
   isActive: () => boolean;
 }
 
+export function runHydrationKey(run: {
+  runId?: string;
+  updatedAt?: string;
+  finishedAt?: string;
+}): string {
+  return `${run.runId ?? ""}|${run.updatedAt ?? run.finishedAt ?? ""}`;
+}
+
 export function hydrateLaggingRun<T>(
   load: () => Promise<T | null>,
   ctx: PollContext,
   apply: (value: T | null) => void,
+  hydrated: MutableRefObject<string | null>,
+  key: string,
 ): void {
+  if (hydrated.current === key) return;
+  hydrated.current = key;
   load()
     .then((value) => {
       if (ctx.isActive()) apply(value);
     })
     .catch(() => {
+      if (hydrated.current === key) hydrated.current = null;
       if (ctx.isActive()) apply(null);
     });
 }
