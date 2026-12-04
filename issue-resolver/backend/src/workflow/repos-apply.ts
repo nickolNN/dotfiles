@@ -35,8 +35,9 @@ import {
 import { RUN_INSTRUCTIONS_FILE } from './devops';
 import { runDevopsAgent } from './devops-run';
 import {
+  countStepRunsForIssueStep,
   createStepRun,
-  listStepRunsByIssue,
+  listOpenStepRunsByIssueContext,
   updateStepRun,
 } from '../repositories/step-runs.repo';
 import { listIssueRepositories } from '../repositories/issue-repositories.repo';
@@ -174,13 +175,16 @@ export async function applyRepositories(
     input.issueId,
     IssueRunKind.devops,
   ).toString();
-  const previousRuns = await listStepRunsByIssue(db, input.issueId);
+  const devopsRuns = await countStepRunsForIssueStep(
+    db,
+    input.issueId,
+    PipelineStep.devops,
+  );
   const marker = await createStepRun(db, {
     issueId: input.issueId,
     iterationId: null,
     step: PipelineStep.devops,
-    attempt:
-      previousRuns.filter((run) => run.step === PipelineStep.devops).length + 1,
+    attempt: devopsRuns + 1,
     context: REPOS_EDITED_TRIGGER,
   });
   const progress = createProgressReporter(deps.sse, input.issueId, () => {
@@ -396,15 +400,13 @@ async function closeSiblingRuns(
   markerId: string,
   message: string,
 ): Promise<void> {
-  const runs = await listStepRunsByIssue(db, issueId);
+  const runs = await listOpenStepRunsByIssueContext(
+    db,
+    issueId,
+    REPOS_EDITED_TRIGGER,
+  );
   for (const run of runs) {
-    if (run.id === markerId || run.context !== REPOS_EDITED_TRIGGER) continue;
-    if (
-      run.status !== StepRunStatus.pending &&
-      run.status !== StepRunStatus.running
-    ) {
-      continue;
-    }
+    if (run.id === markerId) continue;
     await updateStepRun(db, run.id, {
       status: StepRunStatus.failed,
       feedback: message,

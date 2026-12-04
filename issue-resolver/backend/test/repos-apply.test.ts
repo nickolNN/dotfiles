@@ -2,11 +2,16 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { PipelineStep, StepRunStatus, TaskStatus } from '@issue-resolver/shared';
-import { eq } from 'drizzle-orm';
+import { PipelineStep, StepRunStatus, SyntheticDevopsContext, TaskStatus } from '@issue-resolver/shared';
+import Database from 'better-sqlite3';
+import { eq, sql } from 'drizzle-orm';
+import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Db } from '../src/db/client';
 import { createDb } from '../src/db/client';
+import { DDL } from '../src/db/ddl';
+import { runMigrations } from '../src/db/migrations';
+import * as schema from '../src/db/schema';
 import { issueRepositories, issues, iterations, stepRuns } from '../src/db/schema';
 import { FakeGitService } from '../src/git/service';
 import { InMemorySseHub } from '../src/sse/hub';
@@ -157,6 +162,81 @@ function devopsRuns(db: Db, issueId: string) {
     .from(stepRuns)
     .where(eq(stepRuns.issue_id, issueId))
     .all();
+}
+
+function tracedDb(file: string, trace: string[]): Db {
+  const sqlite = new Database(file, {
+    verbose: (message?: unknown) => {
+      trace.push(String(message));
+    },
+  });
+  sqlite.pragma('foreign_keys = ON');
+  sqlite.exec(DDL);
+  runMigrations(sqlite);
+  return drizzle(sqlite, { schema });
+}
+
+function stepRunListSelects(statements: string[]): string[] {
+  return statements.filter((statement) => {
+    if (!/^select/i.test(statement) || !/from "step_runs"/i.test(statement)) {
+      return false;
+    }
+    const where = statement.slice(/where/i.test(statement) ? statement.search(/where/i) : statement.length);
+    return /issue_id/i.test(where);
+  });
+}
+
+function seedStepRun(
+  db: Db,
+  input: {
+    issueId: string;
+    iterationId: string | null;
+    step: PipelineStep;
+    attempt: number;
+    context: string;
+    status: StepRunStatus;
+    events?: number;
+  },
+): string {
+  const id = randomUUID();
+  db.insert(stepRuns)
+    .values({
+      id,
+      issue_id: input.issueId,
+      iteration_id: input.iterationId,
+      step: input.step,
+      attempt: input.attempt,
+      status: input.status,
+      context: input.context,
+      feedback: null,
+      events: input.events
+        ? Array.from({ length: input.events }, (_unused, index) => ({
+            type: 'text' as const,
+            text: `x${index}`.padEnd(256, 'x'),
+          }))
+        : [],
+      created_at: NOW,
+      updated_at: NOW,
+    })
+    .run();
+  return id;
+}
+
+function seedIterationRow(db: Db, issueId: string): string {
+  const id = randomUUID();
+  db.insert(iterations)
+    .values({
+      id,
+      issue_id: issueId,
+      number: 1,
+      context: 'seed',
+      steps: ['resolve'],
+      status: TaskStatus.completed,
+      created_at: NOW,
+      updated_at: NOW,
+    })
+    .run();
+  return id;
 }
 
 function issueRow(db: Db, issueId: string) {
@@ -653,5 +733,123 @@ describe('applyRepositories', () => {
       { status: 'success', context: 'repos-edited', step: 'devops' },
       { status: 'success', context: 'repos-edited', step: 'devops' },
     ]);
+  });
+});
+
+describe('номер попытки и ширина чтения step_runs', () => {
+  it('попытка = все строки devops задачи, независимо от context и iteration_id', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'ir-apply-'));
+    roots.push(root);
+    const db = createDb(':memory:');
+    const rows = [row(REPO_A)];
+    const issueId = seed(db, root);
+    writeRows(db, issueId, rows);
+    const iterationId = seedIterationRow(db, issueId);
+    seedStepRun(db, {
+      issueId,
+      iterationId,
+      step: PipelineStep.devops,
+      attempt: 1,
+      context: 'manual',
+      status: StepRunStatus.success,
+    });
+    seedStepRun(db, {
+      issueId,
+      iterationId: null,
+      step: PipelineStep.devops,
+      attempt: 2,
+      context: SyntheticDevopsContext.dev_server_restart,
+      status: StepRunStatus.failed,
+    });
+    seedStepRun(db, {
+      issueId,
+      iterationId: null,
+      step: PipelineStep.resolve,
+      attempt: 1,
+      context: 'manual',
+      status: StepRunStatus.success,
+    });
+    seedStepRun(db, {
+      issueId,
+      iterationId: null,
+      step: PipelineStep.devops,
+      attempt: 3,
+      context: SyntheticDevopsContext.repos_edited,
+      status: StepRunStatus.success,
+    });
+
+    await applyRepositories(db, makeDeps(root, []), { issueId, before: rows });
+
+    const newest = db
+      .select({
+        attempt: stepRuns.attempt,
+        context: stepRuns.context,
+        status: stepRuns.status,
+        iterationId: stepRuns.iteration_id,
+      })
+      .from(stepRuns)
+      .where(eq(stepRuns.issue_id, issueId))
+      .orderBy(sql`rowid`)
+      .all()
+      .at(-1);
+    expect(newest).toEqual({
+      attempt: 4,
+      context: SyntheticDevopsContext.repos_edited,
+      status: StepRunStatus.success,
+      iterationId: null,
+    });
+  });
+
+  it('списочные чтения step_runs в apply больше не тянут events', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ir-apply-trace-'));
+    const root = mkdtempSync(join(tmpdir(), 'ir-apply-'));
+    roots.push(root);
+    const trace: string[] = [];
+    const db = tracedDb(join(dir, 'trace.db'), trace);
+    const rows = [row(REPO_A)];
+    const issueId = seed(db, root);
+    writeRows(db, issueId, rows);
+    seedStepRun(db, {
+      issueId,
+      iterationId: null,
+      step: PipelineStep.devops,
+      attempt: 1,
+      context: SyntheticDevopsContext.repos_edited,
+      status: StepRunStatus.pending,
+      events: 400,
+    });
+    const git = new FakeGitService();
+    git.failNextWith(new Error('clone refused'));
+
+    const mark = trace.length;
+    await applyRepositories(db, makeDeps(root, [], git), {
+      issueId,
+      before: rows,
+    });
+    const listSelects = stepRunListSelects(trace.slice(mark));
+
+    expect(listSelects.length).toBeGreaterThan(0);
+    expect(listSelects.some((statement) => /count\(/i.test(statement))).toBe(
+      true,
+    );
+    expect(listSelects.filter((statement) => /"events"/.test(statement))).toEqual(
+      [],
+    );
+
+    const closed = db
+      .select({
+        attempt: stepRuns.attempt,
+        status: stepRuns.status,
+        feedback: stepRuns.feedback,
+      })
+      .from(stepRuns)
+      .where(eq(stepRuns.issue_id, issueId))
+      .orderBy(sql`rowid`)
+      .all();
+    expect(closed.map((run) => run.status)).toEqual(['failed', 'failed']);
+    expect(closed[1]).toMatchObject({ attempt: 2, status: 'failed' });
+    expect(closed[0].feedback).toContain('clone refused');
+
+    rmSync(dir, { recursive: true, force: true });
   });
 });

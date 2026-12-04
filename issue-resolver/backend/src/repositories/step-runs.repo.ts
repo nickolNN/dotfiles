@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { parseSessionStats, PipelineStep, type SessionEvent, type SessionStats, type StepOutput, type StepRun, StepRunStatus, type StepRunWithLog } from '@issue-resolver/shared';
-import { and, asc, desc, eq, getTableColumns, inArray, notInArray, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, getTableColumns, inArray, notInArray, sql } from 'drizzle-orm';
 import { SYNTHETIC_DEVOPS_CONTEXTS } from '@issue-resolver/shared';
 import { capSessionEvents } from '../pi/session-events-cap';
 import type { Db } from '../db/client';
@@ -312,4 +312,52 @@ export async function getStepRunWithLog(
     .get();
 
   return row ? toStepRunWithLog(row) : null;
+}
+
+export async function countStepRunsForIssueStep(
+  db: Db,
+  issueId: string,
+  step: PipelineStep,
+): Promise<number> {
+  const row = db
+    .select({ n: count() })
+    .from(stepRuns)
+    .where(and(eq(stepRuns.issue_id, issueId), eq(stepRuns.step, step)))
+    .get();
+
+  return row?.n ?? 0;
+}
+
+export interface OpenStepRunRow {
+  id: string;
+  context: string;
+  status: StepRunStatus;
+}
+
+const OPEN_STEP_RUN_STATUSES: StepRunStatus[] = [
+  StepRunStatus.pending,
+  StepRunStatus.running,
+];
+
+export async function listOpenStepRunsByIssueContext(
+  db: Db,
+  issueId: string,
+  context: string,
+): Promise<OpenStepRunRow[]> {
+  return db
+    .select({
+      id: stepRuns.id,
+      context: stepRuns.context,
+      status: stepRuns.status,
+    })
+    .from(stepRuns)
+    .where(
+      and(
+        eq(stepRuns.issue_id, issueId),
+        eq(stepRuns.context, context),
+        inArray(stepRuns.status, OPEN_STEP_RUN_STATUSES),
+      ),
+    )
+    .orderBy(asc(stepRuns.created_at), asc(sql`rowid`))
+    .all();
 }
