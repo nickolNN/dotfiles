@@ -359,6 +359,14 @@ repository added by editing a live task.
   repositories` does not need it: it updates surviving rows by id.
 - The columns are added by migration and backfilled from the registry only for rows that are
   still `NULL`/`unknown`, so a re-run never overwrites what an operator changed since.
+- The preparation's skip is keyed on **both** the row's status and `RUN_INSTRUCTIONS.md`
+  in that task's checkout (`prepare-workspace/instructions.ts`). Status alone would lie:
+  the migration backfill and `getStatus`'s registry fallback can each report `generated`
+  for a row whose own clone was never analysed, and `DEV_SERVER.sh` cannot be inherited —
+  it lives on the disk of one clone. `POST /issues/:id/devops` deletes both files first,
+  so a manual restart passes the gate by construction, and the edit path never consults
+  it: `runDevopsAgent` works on the delta it is handed, which is how a row whose branch
+  moved is re-analysed while its status still reads `generated`.
 
 ## 5. SSE
 
@@ -921,16 +929,22 @@ repository added by editing a live task.
   `github.com/bitwarden/clients` reached 9 % / 82 MiB in 75 s (~1 MB/s), i.e. 14–25 minutes end
   to end — 30 minutes fits, the old 5 minutes failed twice. If the link degrades further the
   next step is `--filter=blob:none`, not another timeout.
-- The heartbeat lives in `prepareRepos`, not in `applyRepositories`: the apply already touches
+- The heartbeat lives in `prepareRepos` and in `installDependencies`, not in
+  `applyRepositories`: the apply already touches
   its marker on every progress event, so re-emitting `running` reuses that path instead of
   adding a second timer to the file that owns the row, and every other caller of `git.prepare`
   stays honest. 20 s (`SESSION_HEARTBEAT_MS`) against a 120 s window (`SESSION_STALE_MS`) is
   six beats per expiry, so a single lost beat cannot open the busy gate mid-clone — and the
   regression it prevents is silent: the gate opens, a second edit is allowed into the same
   workspace, and the repository is cloned twice.
+  The install takes the same optional reporter for the same reason: one `npm ci` may run to
+  `GIT_TIMEOUT_MS` (300 s), longer than the window, so a marker left untouched from the end of
+  the transfer to the end of the install reads as orphaned while a clone is still being paid
+  for. `installDependencies` has no progress of its own to emit, so the reporter is the whole
+  mechanism — dropping the argument at the call site is the bug this note exists for.
   `backend/test/git-transfer-heartbeat.test.ts` pins both halves (with the heartbeat
   `isSessionStale` stays false while `updated_at` moves every beat; without it the same wait
-  goes stale).
+  goes stale) and the install pair beside them.
 - A `409 unknown_branch` says the remote has no such branch. The server's own list comes from
   `repository_branches`, which only `POST /repositories/branches` fills, so an operator has to
   generate branches (and, for a new URL, run DevOps) before the row can be submitted —

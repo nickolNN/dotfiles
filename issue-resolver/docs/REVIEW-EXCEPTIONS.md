@@ -143,7 +143,8 @@ the code behind it changes, rather than amending it.
 - `backend/src/workflow/repos-apply.ts` — **above the 400-line ceiling, accepted
   2026-12-04, not a finding to rediscover.** The file is new in this wave: born at 409 in
   `76d877f5`, 412 from `92d05afb`, +10 for the empty-delta repair, +2 in `211dedd8`, −22 when
-  the sibling sweep went — 402 at `c4cdf251`, two over the ceiling. The file is one background operation with a single owner of
+  the sibling sweep went — 402 at `c4cdf251`, +6 when `installDependencies` gained the progress
+  reporter — 408, eight over the ceiling. The file is one background operation with a single owner of
   the marker, the heartbeat and every failure branch; splitting `repositoriesDelta` (a pure
   DB diff) from the execution body is a real improvement but moves code three agents were
   reading at the time, so it is deferred rather than done badly. The cyclomatic complexity of

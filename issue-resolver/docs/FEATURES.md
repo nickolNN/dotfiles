@@ -199,7 +199,8 @@ on `issue.<issueId>.devops` and is persisted in `step_runs`/`step_outputs`, so i
 survives a restart.
 
 **Devops agent.** For every repository whose `run_instructions` is not
-`generated`, the engine runs `prompts/devops.md` with `{{REPO_DIR}}`,
+`generated` for its own row, or whose checkout has no `RUN_INSTRUCTIONS.md`, the
+engine runs `prompts/devops.md` with `{{REPO_DIR}}`,
 `{{REPO_NAME}}`, `{{DEV_SERVER_PORT}}`, `{{TAG_INSTRUCTIONS}}`,
 `{{CACHED_INSTRUCTIONS}}` and `{{CREDENTIALS}}`. The agent inspects the project,
 installs and builds it, writes `RUN_INSTRUCTIONS.md` and `DEV_SERVER.sh` into the
