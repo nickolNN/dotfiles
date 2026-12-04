@@ -647,23 +647,44 @@ the migration and an old one must gain the column before the index.
   kept answering 409 `devops_active`. A throw inside `startDevopsSession` propagates to
   `applyRepositories`, whose `failApply` closes both its marker and the half-written
   session row. `activeDevopsRuns` still has no exported reset (ports have
-  `resetPortAllocator`), so registry isolation between tests is a known gap, and a
-  devops-run case that passes alone but fails in the full suite is a candidate for
-  registry pollution rather than timing.
-- The same suite is flaky for a second, unrelated reason: these cases bind **real**
-  ports, so a listener left by an earlier file in the same run makes a later
-  allocation succeed with a different port and the entry-reuse assertion fails. Three
-  runs of one committed tree gave three different answers — `iteration-dev-server`, then
-  `devops-run`, then 105/105 — while every pair of those files run alone was green. Treat
-  a single dev-server failure in a full run as unproven: re-run the file in isolation
-  before believing it, and never conclude "memory pressure" from one log.
+  `resetPortAllocator`), so a case that needs a *foreign* active run fabricates one and its
+  `afterEach` forgets it — that gap is real and is a separate fix in `devops-session.ts`,
+  but it was **not** the cause of the evening's failures: `devops-run.test.ts` ran first in
+  every log, so no predecessor existed to pollute the registry.
+- These cases bind **real** ports from a compile-time window (`PORT_RANGE_START = 5100`,
+  `PORT_RANGE_END = 5299`), which is why one can go red for reasons that have nothing to do
+  with the code under test. Three runs of one committed tree gave three different answers.
+  The cause was measured, not guessed: two **orphaned listeners** (`ppid = 1`, `cmdline` a
+  snippet from an older revision of this very file) were still bound to 5101 and 5103 before
+  the run started, so `allocateDevPort` moved on, `DEV_SERVER.sh` never bound the port the
+  row recorded, and `started.txt` stayed empty (`expected '' to be '5102'`).
+- Both port-heavy files now register every child and every listener they create, wait for
+  the `exit` event — a signal without the wait does not release the port in time for the
+  next case — kill dev-server children recorded through `.dev-server.pid` before removing
+  temp roots, and assert in `afterEach` that no port which was free when the module started
+  is still occupied. The gate is not decorative: with the drains switched off and one child
+  left running it fails with `expected [ 5103 ] to deeply equal []`. Its price is that an
+  external squatter can also redden it, so check `ss -ltnp` and `/proc/<pid>/cmdline` before
+  believing a source regression, and re-run the file alone.
+  Two rules for anyone extending these cases: an ordering assumption needs at least **two**
+  `await allocateDevPort` calls, because a fresh allocator answers the first one from a
+  macrotask — `nextPort` resolves its probe promise only on the next tick; and where a case
+  only needs "some busy port", bind on 0 and read the port back, as `foreign.listen(0, …)`
+  already does. Binding the range to the process (`PORT_RANGE_START + (pid % 8) * 25`) so
+  concurrent suites stop colliding is deferred with the `activeDevopsRuns` reset.
+- A `409 unknown_branch` says the remote has no such branch; it does not refresh the branch
+  list. The list comes from `repository_branches`, which only `POST /repositories/branches`
+  fills, so the operator has to generate branches (and, for a new URL, run DevOps) before
+  the row can be submitted at all — `git ls-remote` never runs on its own.
+- Rehearsing the route through the HTTP API needs the subject created with
+  `run_immediately: false`: `POST /issues` starts the pipeline unless told otherwise, and a
+  draft that reached a running iteration is `busy` by the gate above. `repository_url` is
+  validated as a URL, so a local bare repository is reachable as `file:///…`.
 - Deferred on purpose, still only in the working tree after this wave — named here so a
   reader of `HEAD` does not debug fixed things: the terminal-iteration guard in
   `run-issue-iteration.ts` (`isIterationTerminal` early return, which stops an abort
-  during preparation from resurrecting a `cancelled` iteration), the resume plumbing in
-  `iteration-run-input.ts` plus `iteration-resume.ts` and `iteration-queue-advance.test.ts`,
-  and the abort-queue case in `TaskDetail.draftQueue.test.tsx`. They belong to the resume
-  wave and land together with it; the repository-editing wave committed only the ordering
+  during preparation from resurrecting a `cancelled` iteration) belongs to the resume wave
+  and lands with it; the repository-editing wave committed only the ordering
   fix (`markIterationRunning` before the dev-server restart) that removes the stale
   `pending` these guards used to paper over.
 - `stopDevServerProcess` refuses any `pid` that is not a positive integer *before* it

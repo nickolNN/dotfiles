@@ -15,7 +15,11 @@ in canonical order regardless of how the form ordered the checkboxes.
 Each step writes `.issue-step-result.json` at the working-folder root
 (`status`, `summary`, `scenarios`, `findings`; shape in
 `prompts/output-contract.md`). The engine reads it after the step and maps
-`pass → success`, `fail → failed`, `blocked → needs_input`. The file counts only
+`pass → success`, `fail → failed`. `blocked → needs_input` is **refine's alone**:
+only the planning step may stop for a user decision; every other step's
+`blocked` is normalized to `failed` (`resolveStepReport` in
+`backend/src/workflow/iteration/step-completion.ts`) so it routes back to
+development, never to a silent user park. The file counts only
 when it was written **during** the step — the engine snapshots the candidates'
 mtime before the run, so an untouched file is the previous step's verdict. A copy
 left inside a repository clone is read as a fallback and logged as a warning.
@@ -27,11 +31,28 @@ field), otherwise `failed`; the run never crashes on a missing report.
 (`blockingFindings` in `shared/src/step-result.ts`). A `fail` made of
 `minor`/`low`/`info` advances like a pass, and a `pass` is never overridden by
 severity. The safe side is explicit: a `fail` with no findings, an unreadable
-severity or a `findingsMalformed` report is blocking. `MAX_PIPELINE_ATTEMPTS`
-(`shared/src/workflow.ts`) is the last line, not the only exit — its
-`needs_input(max_attempts)` fires only when blockers remain after the budget.
+severity or a `findingsMalformed` report is blocking. A blocking finding also
+carries a `kind` (`FindingKind` in `shared/src/status.ts`) that decides where it
+routes: `defect` (default) → `resolve`; `plan` (the approach itself is wrong) →
+an autonomous re-plan; `decision` (an irreversible choice) → terminal `failed`.
+`MAX_PIPELINE_ATTEMPTS` (`shared/src/workflow.ts`) bounds both the resolve retry
+and the re-plan; when blockers remain after the budget the iteration ends
+terminal `failed` with a diagnosis — it never parks for a human.
 `{{ATTEMPT_LIMIT}}` and `{{VERIFICATION_MODE}}` carry the number and the round
 into the prompts, so no limit is written as a literal in markdown.
+
+**Autonomy after refine.** The human's only touchpoint is the interactive refine
+(grilling); after it the pipeline runs to a terminal state on its own. A
+`plan`-level blocker routes back to refine in **autonomous mode** (the `replan`
+transition): the round and question tools are disabled (`round: roundStep(step)
+&& !autonomous` in `step-execution.ts`, and `PI_REFINE_AUTONOMOUS=1` gates
+`pi/extensions/question.ts`), the prompt carries an `AUTONOMOUS RE-PLAN` block,
+and the agent revises `plan.md` itself from the blocking findings, recording its
+choices in the report's `decisions` array. A reversible `decision` is
+self-resolved with a conservative default and logged the same way; only an
+irreversible one fails terminally. The report step surfaces every autonomous
+decision in the Answer for async review. The refine self-retry and
+pipeline-attempt budgets are unchanged.
 
 **Who proves what.** `review` reads source and proves a defect from `file:line`;
 `test` runs the app and proves it from a reproduction. Whoever can prove a defect
@@ -98,7 +119,14 @@ were always present and went unused in every one of 263 pipeline sessions while
 `bash` ran 12,148 times. Anything else a step does not see, and `pr` shows what
 that saves: the full advertised set costs ~10.5 KB of system prompt in every
 session. Resolve's TDD obligation is not left to that allowlist — it is injected
-text (`prompts/resolve-tdd.md`).
+text (`prompts/resolve-tdd.md`). Staged resolve hands the same allowlist and the
+same `skillRouting` trigger block to every agent it spawns — workers, stage
+coordinators and the final lead (`staged-resolve/agents.ts`, `stage-prompt.ts`);
+before that they spawned with discovery unbounded and no triggers, and across
+75 recorded worker sessions the only skill ever called was `agent-browser`.
+Staged agents also read the same `lens.md` and `resolve-tdd.md` fragments as a
+single-mode resolve, and devops gets its own routing block in
+`loadDevOpsPrompt`.
 
 **Skills are called, not opened.** Pi ships skills as name + description + a
 file path and tells the model to `read` the file "when the task matches". Nobody
@@ -142,16 +170,23 @@ prompts carry `Previous iteration outcome` (the resolve step's `status` +
 `summary` from the previous iteration plus the result document, capped at ~4000
 characters). One issue has at most one `running`, one `pending` and one `draft`
 iteration; creating or repeating while one is queued answers `409`, and
-`POST /iterations/:id/queue` moves `draft → pending`.
+`POST /iterations/:id/queue` moves `draft → pending` and starts it at once when the
+issue has no `running`/`preparing` iteration — otherwise it waits for that iteration
+to finish. Aborting an iteration releases the slot to the queued one, and a backend
+restart resumes a queued iteration instead of leaving it waiting. A `pending`
+iteration can be aborted from the card, which is also how a queued draft is called
+off.
 
 ## Workspace preparation
 
-Runs once, when the issue starts: clone each repository through a bare cache
+Runs when the issue starts, and again for the changed rows when its repositories are
+edited (`PUT /issues/:id/repositories`): clone each repository through a bare cache
 (`originals`), then a deterministic install chosen by the manifest
 (`package-lock.json → npm ci`, `pnpm-lock.yaml → pnpm install`, `yarn.lock →
 yarn install`, `bun.lock(b) → bun install`, `package.json → npm install`,
 `go.mod → go mod download`). A repeat run neither re-clones nor reinstalls — all
-iterations work against one checkout.
+iterations work against one checkout; the repository edit relies on that, so it only
+fetches what was added.
 
 While it runs, the issue is `preparing` and the iteration `pending`; a clone or
 install failure makes both terminal `failed`. Progress is published as SSE
@@ -176,14 +211,22 @@ files are infrastructure: `prepareIssueWorkspace` adds them to
 `.git/info/exclude` so the `pr` step cannot ship them.
 
 **Port contract.** `allocateDevPort` gives the issue one entry port from
-`5100–5299`, stored on `issues.dev_server_port`. The same number goes to every
-repository analyzer, and the system starts exactly one `DEV_SERVER.sh` — the one
-of the first repository with bootstrap enabled — passing it in `$PORT`, so the
-entry script must honour `"${PORT:-<written port>}"`. A new iteration reuses the
-port (`reserveDevPort`) and moves only when the old one is busy. A run that
-produced no `RUN_INSTRUCTIONS.md` returns the port and clears the column. At boot
+`5100–5299`, stored on `issues.dev_server_port`, while `issues.dev_server_pid`
+records the process it started. The same number goes to every repository
+analyzer, and the system starts exactly one `DEV_SERVER.sh` — the one of the row
+flagged `issue_repositories.dev_server`, which validation requires to be
+bootstrap-enabled — passing it in `$PORT`, so the entry script must honour
+`"${PORT:-<written port>}"`. A new iteration reuses the port (`reserveDevPort`)
+and moves only when the old one is busy. A run that produced no
+`RUN_INSTRUCTIONS.md` returns the port and clears both columns. At boot
 `reconcileInterruptedRuns` clears the stored pid and port of any issue whose dev-server
-process no longer exists, so a restart cannot leave the task pointing at a dead port.
+process no longer exists, so a restart cannot leave the task pointing at a dead
+port; between restarts the API projects the same rule, reporting both fields as
+null whenever the stored pid is not alive — which is also what takes the port
+badge off the task list, since that card reads the port alone. The
+`DEV_SERVER.sh` side of it writes `.dev-server.pid` into the clone and leaves the
+file behind with a dead number after a stop: the reader checks liveness, so it is
+litter and not a lie.
 Repositories other than the entry point are upstreams on their own ports,
 outside that range, recorded in `WORKSPACE_INSTRUCTIONS.md`.
 
@@ -328,12 +371,31 @@ Before writing, the route refuses to race work that is actually alive: `409` wit
 `code: "busy"` while an iteration is `running | preparing`, or `pending` and last touched
 less than two minutes ago; `409` with `code: "devops_active"` while a DevOps run owns the
 workspace — in-process, or a `step_runs` row whose `updated_at` is still fresh, whatever
-its status, because the session heartbeat is what makes freshness mean "alive" there. Freshness — `isSessionStale` with `SESSION_STALE_MS` — is the release valve, not
+its status, because the session heartbeat is what makes freshness mean "alive"
+there. Freshness — `isSessionStale` with `SESSION_STALE_MS` — is the release valve,
+not
 the status of the issue: a prepare that died can park an iteration in `pending`, a killed
 backend parks the apply row there, and either would otherwise lock the list forever, while
 an issue can equally be `failed` with a run of it still writing. Because the branch check
 reaches the network and can take seconds, the same two gates are re-checked immediately
 before the write transaction.
+
+The gates are evaluated in that order, so a body that is wrong in two ways
+reports the busy one: any accepted change to `bootstrap_enabled` or `dev_server`
+schedules a DevOps run, and while its marker is fresh every further `PUT` answers
+`devops_active` instead of the
+`duplicate`/`path_collision`/`multiple_dev_servers` the same body would get later
+— for the operator, the list cannot be saved twice inside the two-minute window,
+whatever the
+second body contains. The `200` body is also older than its own effect: taking the
+entry point off answers with the port and pid it is in the process of stopping,
+because the stop
+runs after the response, and only the following `GET` reports the pair as null.
+Rehearsing
+either through the API needs the subject created with `run_immediately: false` —
+`POST /issues` starts the pipeline unless the key says otherwise, and a draft that
+got as far as
+a running iteration is busy by the rule above.
 
 Row-level mistakes are `409` with a code, so the UI can point at the offending row:
 `duplicate` for a repeated `repository_url + base_branch`; `path_collision` for two
@@ -392,9 +454,19 @@ through `prompt`; commands a client must handle itself (`/cwd`, `/resume`,
 an SSE `question`; the answer goes back through
 `POST /iterations/:id/ui-response`. While a question is open the issue sits in
 `question`; Escape closes the modal without answering and leaves the question as
-a clickable banner, and a question of a finished run never opens the modal. A
-question is eligible for active statuses and for `needs_input` — a blocked run
-still has to surface it.
+a clickable banner. A question is eligible for active statuses and for
+`needs_input`. Only the interactive refine may park `needs_input` (a `blocked`
+result); when it does, the runner emits a `question` event carrying the blocker
+`summary` (`parkNeedsInput` in `iteration/runner.ts`) so the park is never silent.
+No other step parks — budget exhaustion or an irreversible decision ends
+terminal `failed`, and a plan-level blocker re-plans autonomously. The `question`
+tool is gated to interactive refine: `pi/extensions/question.ts` registers it
+only when `PI_SKILL_ALLOW` is unset (interactive) or contains `refine`, and never
+when `PI_REFINE_AUTONOMOUS=1` (an autonomous re-plan). Answering a parked
+`needs_input` question — `ui-response` finds no live session — resumes the
+iteration through `resumeNeedsInputIteration`
+(`backend/src/workflow/iteration-resume.ts`): it re-runs from the parked refine
+with the answer as feedback, reloading `plan.md` and the refine execution plan.
 
 **Rounds.** The refine step asks a whole grilling round through the `round`
 extension tool (`backend/src/pi/round-extension.ts`, loaded for refine via
