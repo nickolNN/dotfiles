@@ -379,9 +379,9 @@ failed rather than at the task in general.
 Before writing, the route refuses to race work that is actually alive: `409` with
 `code: "busy"` while an iteration is `running | preparing`, or `pending` and last touched
 less than two minutes ago; `409` with `code: "devops_active"` while a DevOps run owns the
-workspace — in-process, or a `step_runs` row whose `updated_at` is still fresh, whatever
-its status, because the session heartbeat is what makes freshness mean "alive"
-there. Freshness — `isSessionStale` with `SESSION_STALE_MS` — is the release valve,
+workspace — in-process, or a `pending`/`running` `step_runs` row whose `updated_at` is still
+fresh, because the session heartbeat is what makes freshness mean "alive" there. A finished
+row does not block, however recently it was written. Freshness — `isSessionStale` with `SESSION_STALE_MS` — is the release valve,
 not
 the status of the issue: a prepare that died can park an iteration in `pending`, a killed
 backend parks the apply row there, and either would otherwise lock the list forever, while

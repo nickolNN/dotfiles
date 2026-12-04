@@ -44,7 +44,12 @@ exists…`). Without that rule an idle issue accepted a second `pending` and the
 - An iteration only becomes terminal through `completed`/`failed`; anything else
   leaves `startNextPendingIteration` never firing.
 - **`pending` is a claim on the next free slot, not a start.** Whoever frees the
-  slot starts it, so every path that frees one calls `startNextPendingIteration`:
+  slot starts it, so every path that frees one calls `startNextPendingIteration`.
+  *State of this tree:* only the tail of `runIssueIteration` does. The queue route, the
+  sessionless abort branch and the boot resume described below belong to the resume wave,
+  which is not committed here — `backend/test/iteration-queue-advance.test.ts` is untracked
+  and fails 6 of 10 on this tree for exactly that reason. The paragraph is the contract that
+  wave has to meet, not a description of what ships today:
   the tail of `runIssueIteration`, `POST /iterations/:id/queue` (a draft queued
   while the issue is idle) and the sessionless branch of
   `POST /iterations/:id/abort` (an orphaned `running` row). `resumePendingIterations`
@@ -664,8 +669,11 @@ repository added by editing a live task.
 
 - The edit gate is "active **and** not orphaned", and the predicate differs between the
   two tables because only one of them has a heartbeat:
-  - `step_runs`: a devops row blocks while `!isSessionStale(updated_at, now)`, whatever
-    its status. The session refreshes `updated_at` on `SESSION_HEARTBEAT_MS`
+  - `step_runs`: a devops row blocks while it is `pending | running` **and**
+    `!isSessionStale(updated_at, now)` (`ACTIVE_STEP_RUN_STATUSES` in
+    `routes/issues/repositories.ts`). A terminal row never blocks, however fresh — a finished
+    apply must not lock the list for the heartbeat window. The session refreshes
+    `updated_at` on `SESSION_HEARTBEAT_MS`
     (`pi/agent-session.ts`), so freshness *is* the liveness signal there — and a
     `running` row left behind by `kill -9` releases the task after the window instead of
     answering 409 until a restart or a manual abort.
