@@ -169,8 +169,11 @@ instead of an impression; the full lists are reproducible by the same method.
   `prompts/step-prompt.ts:145`, `frontend/src/api/sse/guards.ts:70-71`,
   `frontend/src/components/StepReportView.test.tsx:140`, `shared/src/control.ts:88`,
   `step-result.ts:313,320`, `types/run.ts:4`, `types/step.ts:65,73,112`. Most belong to the
-  pi-extension and prompt waves, so the deletion is theirs; a wave that does not own a file
-  does not edit it.
+  them predate this branch: `git blame` puts 12 of the 16 in `54670716`, which is on `main`,
+  and only four in the pi-extension and prompt commits (`32a6a138`, `0a7fc4d0` twice,
+  `f1c30d88`). So this is mostly inherited debt, not debt this branch created — worth knowing
+  before anyone offers to clean it up as part of an unrelated change. A wave that does not own
+  a file does not edit it.
 - **5 Cyrillic comments in tests** — deleted in this wave, since the rule is zero comments in
   any language and Russian belongs in titles and user-facing strings, not in comments.
 - **Exported identifiers with no importer outside their own file**: 43 values and 90 types
