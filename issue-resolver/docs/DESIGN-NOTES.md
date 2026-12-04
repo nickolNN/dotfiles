@@ -259,6 +259,31 @@ the migration and an old one must gain the column before the index.
   DevOps agent, which is only run for bootstrap rows, so the gate has to be rejected
   at validation (`400`) rather than stored as a checkbox that starts nothing.
 
+### The legacy PUT is a second writer of the entry point, and it no longer invents one
+
+`PUT /issues/:id` deletes and re-inserts every repository row, so it cannot demote a sibling in
+place the way `setDevServerExclusive` does; exclusivity there is structural — exactly one index
+can match. What it must not do is decide the entry point itself. It used to promote the first
+`bootstrap_enabled` row whenever the payload omitted `dev_server`, which moved a human's choice
+without asking, and promoted a *different* row when the entry row was deleted, against the rule
+above that deletion leaves zero entry rows until a human picks one.
+
+Now the entry index is resolved the way the new endpoint resolves it: an explicit
+`dev_server: true` wins; otherwise a row that omits the flag and matches a stored entry row on
+the same `(repository_url, branch_name)` identity keeps it; otherwise there is no entry row.
+Two explicit entry rows are refused in the route with `409 multiple_dev_servers`, the same code
+and body shape as the new endpoint.
+
+- The check lives in the route, not in `updateIssueRequestSchema`: `parseBody` maps every zod
+  issue to `400` with no `code`, so a schema rule cannot produce the required answer and would
+  make the route check unreachable. `requireBootstrapForDevServer` already arrives through
+  `withRepositoryRules`.
+- What the guard prevents on today's write path is **silent demotion**, not a 500: with
+  `dev_server: index === entryIndex`, a second `true` would simply lose its flag and the operator
+  would see a success. The `500` with `UNIQUE constraint failed: issue_repositories.issue_id`
+  belongs to the pre-fix write path that honoured each row's own flag — measured both ways on
+  copies, so the two observations are not in conflict.
+
 ### Run instructions belong to the issue's repository row
 
 `RUN_INSTRUCTIONS.md` is generated per task checkout, not per registry repository, so it is
