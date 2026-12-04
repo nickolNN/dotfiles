@@ -506,6 +506,12 @@ repository added by editing a live task.
   the neighbouring state; do not grow the view.
 - `TaskDetail` mounts directly in tests, so it guarantees a `QueryClient`;
   otherwise any `useQuery` throws `No QueryClient set`.
+- The task list is not kept fresh by SSE: `views/TasksList.tsx` runs one
+  `useQuery(queryKeys.issues)` with no `refetchInterval`, and `TaskCard` chips are pure props
+  (the only per-issue subscription is the delete countdown in `tasks-list/useIssueDelete.ts`).
+  A background effect that starts from the list therefore shows in the list only after the next
+  refetch — which is why stopping a dev server has to patch the caches by hand rather than
+  assume a poll will fix it up.
 - Stopping a dev server from the task list patches every copy of the pair the client holds:
   `withDevServersStopped` (`views/tasks-list/format.ts`) nulls `dev_server_port` and
   `dev_server_pid` together in `localIssues` and in the `queryKeys.issues` cache, and
@@ -753,7 +759,8 @@ repository added by editing a live task.
   Holding the port with a keep-alive listener was rejected: the dev server binds
   `0.0.0.0:PORT`, so the holder would guarantee `EADDRINUSE` for the launch it protects. The
   cheap fix, left as a follow-up, is to consult `issues.dev_server_port`, which already records
-  a claim as soon as it is made.
+  a claim as soon as it is made — passed in by the caller (`devops-run.ts` holds `db` and the
+  issue id), so the allocator keeps reading no database at all.
 - Two deliberate asymmetries: `PORT_RANGE_LABEL` stays the whole managed range, because its
   only consumer is `prompts/devops.md`, which tells the upstream agent to pick a port *outside*
   what the allocator owns — narrowing it to 25 would authorise occupying seven neighbouring
