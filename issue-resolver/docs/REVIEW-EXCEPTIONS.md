@@ -138,8 +138,9 @@ the code behind it changes, rather than amending it.
   instead of one it cannot run. The invariant the spec forbids is a *silent
   reshape of a valid plan*, and this is not that, reviewed 2026-11-06.
 - `backend/src/workflow/repos-apply.ts` — **above the 400-line ceiling, accepted
-  2026-12-04, not a finding to rediscover.** It was 412 lines before this wave and the
-  empty-delta repair added 10. The file is one background operation with a single owner of
+  2026-12-04, not a finding to rediscover.** It was 412 lines before this wave, the
+  empty-delta repair added 10, and deleting the sibling sweep took 22 back out: 402 at
+  `691162c0`, two over the ceiling. The file is one background operation with a single owner of
   the marker, the heartbeat and every failure branch; splitting `repositoriesDelta` (a pure
   DB diff) from the execution body is a real improvement but moves code three agents were
   reading at the time, so it is deferred rather than done badly. The cyclomatic complexity of
