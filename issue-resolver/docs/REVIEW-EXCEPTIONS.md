@@ -146,3 +146,13 @@ the code behind it changes, rather than amending it.
   `applyRepositories` (18 → 20) is advisory only — `eslint.config.mjs` has no `complexity`
   rule. **If this file is touched again for a new concern, do that split then, and remove
   this entry.**
+
+## `backend/src/pi/read-only-extension.ts` — 499 lines, over the 400 ceiling
+
+Accepted 2026-12-04, found by a standards review of `main...HEAD`. The file arrived with the
+pi read-only extension wave, not the repository-edit wave, and it holds several reasons to
+change in one place: the command taxonomy, the git mutating-flag table, wrapper and duration
+handling, redirection policy, and the tool-name lists. The split is along those lines —
+taxonomy, git flags, wrappers — and it is that wave's work, not a drive-by from another one.
+Until then the ceiling breach is recorded rather than hidden; `npx eslint .` stays clean,
+so this is a size and cohesion debt, not a lint failure.
