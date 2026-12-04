@@ -259,6 +259,25 @@ the migration and an old one must gain the column before the index.
   DevOps agent, which is only run for bootstrap rows, so the gate has to be rejected
   at validation (`400`) rather than stored as a checkbox that starts nothing.
 
+### `workspace_missing` means a missing checkout, not a missing folder
+
+`workspace_missing` is true when at least one stored repository has no
+`<hostDir>/<repoName>/.git`; a task with zero stored repositories is always false. It used to be
+`existsSync(hostDir)`, and `git/prepare.ts:17` creates that directory before the first transfer,
+so the flag answered "present" for the whole clone window — measured at ~50 s on an 800 MB
+repository, with the UI banner clearing over an empty folder. `repoName` comes from `git/paths`,
+the helper the transfer itself uses to build its target, so the flag and the writer share one
+definition of a checkout.
+
+- Zero repositories falls out of `Array.some` on an empty list; it is not a special case, and it
+  flipped one existing assertion (`issue-service.test.ts:233`, a task with `repositories: []`).
+- The mapper reads repositories in eight columns and iterations in fifteen, because it runs for
+  every issue of every list call. Dropping a column from the iterations projection is a compile
+  error, so a future wide column surfaces as a type error rather than a silent read.
+- Still open, and a different change: `.git` appears early in `git clone` and a transfer that
+  throws leaves the partial target behind, so a killed clone reads as present. Closing that needs
+  either partial-target cleanup or a completeness signal.
+
 ### The legacy PUT is a second writer of the entry point, and it no longer invents one
 
 `PUT /issues/:id` deletes and re-inserts every repository row, so it cannot demote a sibling in
@@ -278,11 +297,18 @@ and body shape as the new endpoint.
   issue to `400` with no `code`, so a schema rule cannot produce the required answer and would
   make the route check unreachable. `requireBootstrapForDevServer` already arrives through
   `withRepositoryRules`.
-- What the guard prevents on today's write path is **silent demotion**, not a 500: with
-  `dev_server: index === entryIndex`, a second `true` would simply lose its flag and the operator
-  would see a success. The `500` with `UNIQUE constraint failed: issue_repositories.issue_id`
-  belongs to the pre-fix write path that honoured each row's own flag — measured both ways on
-  copies, so the two observations are not in conflict.
+- The guard's job is to **refuse instead of choosing for the operator**; the index is the last
+  line, not the first response. Three trees, each measured on a copy with the same payload of two
+  `dev_server: true` rows:
+
+  | tree | answer |
+  | ---- | ------ |
+  | pre-fix write honouring each row's flag, no guard | `500`, log `UNIQUE constraint failed: issue_repositories.issue_id` |
+  | structural write (`index === entryIndex`), guard removed | `200`, first requested row wins, second silently demoted with a fresh `updated_at` |
+  | full fix | `409` with `code: multiple_dev_servers`, stored rows untouched |
+
+  So the structural write is what prevents the constraint violation, and the guard is what
+  prevents a silent choice — the same refusal the new endpoint makes through `resolveEntryId`.
 
 ### Run instructions belong to the issue's repository row
 
@@ -844,7 +870,12 @@ repository added by editing a live task.
   write itself the mutual exclusion — allocation becomes claim-or-retry, which also closes the
   concurrent-read instant. It changes write semantics on a live table, so it needs its own
   change and its own rehearsal. A softer variant — store the claiming pid and drop claims whose
-  process is gone — needs a new column, so it is not the cheaper option it looks like.
+  process is gone — needs a new column, so it is not the cheaper option it looks like, and it
+  would still need the leak fix: a claim written with `dev_server_pid = NULL` has no liveness to
+  check. Keep the two defects apart: the index closes the **race** (double allocation from one
+  concurrent read), while an abandoned claim is a **leak** — the index does not delete the row,
+  so a leaked claim would hold its slot in the 25-port window forever. The leak is closed on the
+  failure paths, conditioned on `dev_server_pid IS NULL` so a live server never loses its pair.
 - Two deliberate asymmetries: `PORT_RANGE_LABEL` stays the whole managed range, because its
   only consumer is `prompts/devops.md`, which tells the upstream agent to pick a port *outside*
   what the allocator owns — narrowing it to 25 would authorise occupying seven neighbouring
