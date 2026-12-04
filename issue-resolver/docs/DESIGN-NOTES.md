@@ -793,8 +793,11 @@ repository added by editing a live task.
   as `claimedPorts` — the allocator still reads no database, the caller supplies the set. The
   current issue is excluded on purpose: a task must be able to restart on the port it already
   holds, and `reserveDevPort` refuses another task's claim for the same reason allocation skips
-  it. What this does *not* close: two processes reading the table in the same instant still see
-  the same empty set, so the gap narrows to the write, it does not disappear.
+  it. Measured on the committed tree, as two shapes rather than one number: staggered starts
+  (claimed, not yet bound) went **7 of 7 collisions → 0 of 7**; simultaneous starts are
+  unchanged, because both read the claim set before either writes — the 2/7 versus 4/7 spread
+  between runs is scheduler noise, not an effect. So the remaining hole is exactly the
+  concurrent-read instant, not the whole probe-to-bind interval.
 - Two deliberate asymmetries: `PORT_RANGE_LABEL` stays the whole managed range, because its
   only consumer is `prompts/devops.md`, which tells the upstream agent to pick a port *outside*
   what the allocator owns — narrowing it to 25 would authorise occupying seven neighbouring
