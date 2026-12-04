@@ -3,11 +3,10 @@ import {
   PipelineStep,
   RunState,
   SessionAddress,
-  SYNTHETIC_DEVOPS_CONTEXTS,
 } from '@issue-resolver/shared';
 import type { IssuesContext } from './context';
 import {
-  getLatestStepRunForIssue,
+  getLatestDevopsRun,
   getStepRunWithLog,
 } from '../../repositories/step-runs.repo';
 import { isDevopsRunActive, runDevopsAgent } from '../../workflow/run-iteration.service';
@@ -61,12 +60,7 @@ export function registerIssueDevops(ctx: IssuesContext): void {
         return notFound(reply, 'issue not found');
       }
 
-      const run = await getLatestStepRunForIssue(
-        db,
-        id,
-        PipelineStep.devops,
-        SYNTHETIC_DEVOPS_CONTEXTS,
-      );
+      const run = await getLatestDevopsRun(db, id);
       const active = isDevopsRunActive(id);
       await abortStaleRun(db, run, {
         label: IssueRunKind.devops,
@@ -89,12 +83,7 @@ export function registerIssueDevops(ctx: IssuesContext): void {
       if (!service.getIssue(db, config, id)) {
         return notFound(reply, 'issue not found');
       }
-      const run = await getLatestStepRunForIssue(
-        db,
-        id,
-        PipelineStep.devops,
-        SYNTHETIC_DEVOPS_CONTEXTS,
-      );
+      const run = await getLatestDevopsRun(db, id);
       if (!run) {
         return notFound(reply, 'devops run not found');
       }
