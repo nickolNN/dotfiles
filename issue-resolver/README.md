@@ -102,7 +102,9 @@ cd frontend && npx playwright test
 | `ISSUE_RESOLVER_RESOLVE_AGENT_TIMEOUT_MS` | таймаут одного pi-агента шага (дефолт 90 мин, минимум 60 с) |
 | `ISSUE_RESOLVER_AGENT_STALL_TIMEOUT_MS` | сторож тишины (дефолт 15 мин, минимум 30 с): `follow_up`-нудж → `compact` → снять прогон |
 | `ISSUE_RESOLVER_DEVOPS_TIMEOUT_MS` | таймаут pi-агента разовой подготовки (дефолт 90 мин; читает и устаревшее имя) |
-| `GIT_TIMEOUT_MS` | таймаут git-операций, включая первичный прогрев originals-кэша (дефолт 5 мин) |
+| `GIT_TIMEOUT_MS` | таймаут быстрых git-операций: `push` публикации MR, `status`/`diff`, `remote set-url`, установка зависимостей (дефолт 5 мин) |
+| `GIT_CLONE_TIMEOUT_MS` | таймаут переносов — `clone --bare`, `fetch --prune`, `clone --branch`, `pull --ff-only` (дефолт 30 мин): большой репозиторий успевает склонироваться |
+| `ISSUE_RESOLVER_PORT_RANGE_START` / `_END` | окно dev-портов этого процесса (дефолт: 25 портов из 5100–5299, выбор по pid); нужны обе границы, иначе значение отбрасывается с `console.error` |
 | `DEV_SERVER_PORT_TIMEOUT_MS` | ожидание порта dev-сервера (дефолт 30 с) |
 | `MODELS_JSON` | список моделей для `GET /models`; пусто/бито → `user-default` |
 | `IR_MODE`, `IR_UP_WAIT_SECS`, `IR_PID_DIR`, `IR_LOG_DIR` | поведение `bin/up.sh` и `bin/service.sh` |

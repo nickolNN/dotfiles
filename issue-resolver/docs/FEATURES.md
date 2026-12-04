@@ -204,14 +204,23 @@ survives a restart.
 `{{CACHED_INSTRUCTIONS}}` and `{{CREDENTIALS}}`. The agent inspects the project,
 installs and builds it, writes `RUN_INSTRUCTIONS.md` and `DEV_SERVER.sh` into the
 clone, and proves the port answers. Success sets `runInstructions` +
-`'generated'`; failure clears the text and sets `'failed'`. A previous run's
+`'generated'`; failure clears the text and sets `'failed'`. That cache belongs to
+**the task's repository row** (`issue_repositories.run_instructions`), not to the global
+registry: two tasks using the same URL get their own instructions, and a repository added to
+a live task keeps what was generated for it even when the URL is absent from the registry.
+The registry copy is kept as a mirror, and it is what the Repositories page shows. A previous run's
 instructions are passed back as a cache to verify and update, not to trust; the
 start script is never cached, because it lives on the disk of one clone. Both
 files are infrastructure: `prepareIssueWorkspace` adds them to
 `.git/info/exclude` so the `pr` step cannot ship them.
 
 **Port contract.** `allocateDevPort` gives the issue one entry port from
-`5100–5299`, stored on `issues.dev_server_port`, while `issues.dev_server_pid`
+`5100–5299`, held by the process that allocates it: each process works inside a 25-port
+window of that range, chosen from its pid, and `ISSUE_RESOLVER_PORT_RANGE_START` /
+`_END` move the window when the default one collides with something already listening.
+An exhausted window says so with the numbers an operator needs — window, slot, managed
+range, and how much of it belongs to live tasks — and the server logs the chosen window at
+startup. Stored on `issues.dev_server_port`, while `issues.dev_server_pid`
 records the process it started. The same number goes to every repository
 analyzer, and the system starts exactly one `DEV_SERVER.sh` — the one of the row
 flagged `issue_repositories.dev_server`, which validation requires to be
@@ -407,6 +416,13 @@ asks to be the entry point. `400` covers an unknown `repositories[].id`, an atte
 change `repository_url`, a URL that yields no directory name, and `dev_server: true`
 without `bootstrap_enabled` — the entry point is started from the `DEV_SERVER.sh` that
 only a DevOps run writes.
+
+After an `unknown_branch` the edit dialog re-reads the branch lists of the rows it knows and
+says how many came back ("Перечитано N из M"); a row whose repository is unreachable is
+counted as not read rather than silently kept. If a dev server cannot be restarted — the
+port window is exhausted, or `DEV_SERVER.sh` is missing or not executable — the task list and
+the header stop showing a port that is not there, and the reason is recorded as a closed
+DevOps step row, so it is still readable after the page is reopened.
 
 `dev_server` is read **per row**: a row that omits the key keeps its own stored flag, so
 a client that sends `dev_server: false` on one row cannot silently clear the entry point

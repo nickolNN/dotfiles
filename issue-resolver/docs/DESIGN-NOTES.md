@@ -254,6 +254,36 @@ the migration and an old one must gain the column before the index.
   DevOps agent, which is only run for bootstrap rows, so the gate has to be rejected
   at validation (`400`) rather than stored as a checkbox that starts nothing.
 
+### Run instructions belong to the issue's repository row
+
+`RUN_INSTRUCTIONS.md` is generated per task checkout, not per registry repository, so it is
+cached in `issue_repositories.run_instructions` / `run_instructions_status` and
+`RunInstructionsPort` (`prepare-workspace/types.ts`) is keyed by `issueRepositoryId`.
+`getCredentials` stays keyed by URL: credentials belong to the repository account, not to one
+checkout row. Reading prefers the row's own column and falls back to the registry mirror;
+writing always targets the row by id and mirrors to `repositories` by URL afterwards. Before
+this, a generated cache was **dropped** whenever the URL had no registry row
+(`dbRunInstructionsStore` matched only `repositories.url`), which is exactly the case of a
+repository added by editing a live task.
+
+- `id` reaches the workflow because `listIssueRepositories` returns it and
+  `RunIterationInput['repositories']` requires it. Making the field optional would only move
+  `undefined` into the runtime and take the compiler away from the producers.
+- Three consequences are accepted, not defects: `saveFailed` clears the row *and* the mirror,
+  so a failure hides the previous instructions; two rows of one URL share the registry cache
+  until each has generated its own; the mirror writes to **every** registry row matching the
+  URL, which is inherited from `updateRepositoryRunInstructions`.
+- The Repositories page and the issue API keep reading the mirror. Exposing the row column is
+  a separate change; the page has no notion of "this task's checkout".
+- The legacy `PUT /issues/:id` deletes every row and re-inserts new ones
+  (`routes/issues/issue-crud.ts`), so it carries the pair over by `(repository_url,
+  branch_name)` inside the same transaction, matched with `isSameRepository` — the same
+  "same repository" predicate the migration backfill and the mirror use, because one form of
+  a link (browse) and its clone form must not silently lose the cache. `PUT /issues/:id/
+  repositories` does not need it: it updates surviving rows by id.
+- The columns are added by migration and backfilled from the registry only for rows that are
+  still `NULL`/`unknown`, so a re-run never overwrites what an operator changed since.
+
 ## 5. SSE
 
 - The event-type union in the frontend must cover the **whole** shared union;
@@ -476,6 +506,13 @@ the migration and an old one must gain the column before the index.
   the neighbouring state; do not grow the view.
 - `TaskDetail` mounts directly in tests, so it guarantees a `QueryClient`;
   otherwise any `useQuery` throws `No QueryClient set`.
+- Stopping a dev server from the task list patches every copy of the pair the client holds:
+  `withDevServersStopped` (`views/tasks-list/format.ts`) nulls `dev_server_port` and
+  `dev_server_pid` together in `localIssues` and in the `queryKeys.issues` cache, and
+  invalidates `queryKeys.issue(id)` for the detail. A single-source helper is the point: the
+  badge in `TaskCard` is gated on the port alone, and clearing one field of the pair is what
+  left a stopped server visible.
+
 - `src/index.css` is the hand-written stylesheet (Tailwind 4 `@import` plus the
   session/editor rules); `src/animations.css` holds the shared keyframes and
   animation utilities. `frontend/dist/assets/*.css` is generated — never edit it.
@@ -589,6 +626,18 @@ the migration and an old one must gain the column before the index.
   `stoppedUrls` = the previous entry plus the rows that left the list — never every
   row of the old list, because a non-entry repository whose server happens to be up
   is not part of this edit.
+- Restarting the dev server never leaves a task without a recorded reason.
+  `restartDevServerForIteration` stops the live pid, releases the claim and nulls the pair
+  *first*, then asks `allocateDevPort`: allocating before the stop cannot work, because
+  `reserveDevPort` probes with a real bind and would see our own listener still holding the
+  port, so the task would change its dev-server URL on every iteration. Restoring the old pair
+  on failure would be a lie — by then the process is stopped and the claim released, so the
+  recorded port is neither live nor ours. The honest outcome is `null, null` **plus** a closed
+  `step_runs` row carrying the message, because `workspace_progress` is not persisted and the
+  SSE hub keeps no history: without that row, an operator who opens the page after the fact
+  has no way to learn why there is no vitrine. Both failure shapes go through one helper
+  (`failDevServerRestart`): the allocator refusing, and a `DEV_SERVER.sh` that is missing or
+  not executable.
 - Stopping releases the port only when the entry is gone. A moved entry keeps
   `issues.dev_server_port` *and* its in-memory owner, so the next run reuses the same
   URL (see the entry-port rule above); releasing on every stop would leave the column
@@ -634,9 +683,22 @@ the migration and an old one must gain the column before the index.
   the workspace, and closes it with the outcome. Without that marker the window between
   the route's transaction and the DevOps agent's own row is unclaimed: two edits in a
   row would clone twice, and a clone/install failure had nowhere to be recorded. Every
-  progress event touches the marker, so a long install does not look orphaned to the
-  gate above. When the DevOps agent runs it creates its own row as usual — one edit can
-  therefore leave two `repos-edited` rows, the apply and the agent.
+  progress event touches the marker, and `prepareRepos` re-emits `running` for the repository
+  it is transferring every `SESSION_HEARTBEAT_MS`, so neither a long install nor a clone that
+  runs for twenty minutes looks orphaned to the gate above. When the DevOps agent runs it
+  creates its own row as usual — one edit can therefore leave two `repos-edited` rows, the
+  apply and the agent.
+- A synthetic `devops` row must never be mistaken for a DevOps run. `step_runs.context` holds
+  the trigger for real runs and a marker name for synthetic ones (`repos-edited` from the
+  apply, `dev-server-restart` from a failed dev-server restart), and `getLatestStepRunForIssue`
+  filtered only by `issue_id` + `step` — so `GET /issues/:id/devops/status` reported the newest
+  **marker**: a timed-out clone replaced a successful DevOps run in the panel, and
+  `/devops/run` served the marker's empty log. The set of synthetic contexts is now closed in
+  `shared` (`SyntheticDevopsContext`, `SYNTHETIC_DEVOPS_CONTEXTS`), both writers take their
+  value from it, and the repository query excludes them — the exclusion lives in the repository
+  rather than the route so the next caller cannot forget it. A failed restart row also has to
+  be created already terminal: a `pending` row would keep the busy gate closed until
+  `SESSION_STALE_MS` even though nothing is running.
 - `runDevopsAgent` derives the workspace paths, the run-instructions store and the
   stored port *before* opening the session, so `startDevopsSession` is the last statement
   that can fail outside its `try`. That order is the fix for a permanent lockout: the
@@ -670,12 +732,69 @@ the migration and an old one must gain the column before the index.
   `await allocateDevPort` calls, because a fresh allocator answers the first one from a
   macrotask — `nextPort` resolves its probe promise only on the next tick; and where a case
   only needs "some busy port", bind on 0 and read the port back, as `foreign.listen(0, …)`
-  already does. Binding the range to the process (`PORT_RANGE_START + (pid % 8) * 25`) so
-  concurrent suites stop colliding is deferred with the `activeDevopsRuns` reset.
-- A `409 unknown_branch` says the remote has no such branch; it does not refresh the branch
-  list. The list comes from `repository_branches`, which only `POST /repositories/branches`
-  fills, so the operator has to generate branches (and, for a new URL, run DevOps) before
-  the row can be submitted at all — `git ls-remote` never runs on its own.
+  already does.
+- The range is now split per process: `portWindowForPid(pid)` gives
+  `5100 + (pid % 8) * 25`, 25 ports wide, ceiling 5299 — eight windows tile the managed range
+  exactly, and `assertManagedTiling` fails at module load if that arithmetic is ever broken.
+  `allocateDevPort` scans only the active window. `ISSUE_RESOLVER_PORT_RANGE_START`/`_END`
+  override it (both bounds, digits only, `end >= start`); a declared but unparsable pair is
+  rejected **loudly** with `console.error`, because a silent fallback changes the allocation
+  strategy without telling anyone, and the chosen window plus its slot are printed once per
+  process (suppressed under vitest).
+- The window is a reduction in probability, not isolation. Measured: two processes with equal
+  `pid % 8` get the same window (sequential spawns step pids by ~7, so residues walk 0, 7, 6,
+  5 … and collide again at a multiple of 8 — 12 processes, 4 shared windows), and inside one
+  window two processes hand out the **same** port while nothing is listening on it: 7 out of 7
+  same-slot cases returned an identical port, and only after a real bind did the next process
+  move to the neighbour. `portOwner` is one process's memory (`port-allocator.ts`), and
+  `isDevPortFree` is only true in the gap between the probe and the bind, so the interval
+  between `allocateDevPort` and the first bind remains the collision zone — minutes in the
+  DevOps path, where the port is recorded (`devops-run.ts`) long before `DEV_SERVER.sh` runs.
+  Holding the port with a keep-alive listener was rejected: the dev server binds
+  `0.0.0.0:PORT`, so the holder would guarantee `EADDRINUSE` for the launch it protects. The
+  cheap fix, left as a follow-up, is to consult `issues.dev_server_port`, which already records
+  a claim as soon as it is made.
+- Two deliberate asymmetries: `PORT_RANGE_LABEL` stays the whole managed range, because its
+  only consumer is `prompts/devops.md`, which tells the upstream agent to pick a port *outside*
+  what the allocator owns — narrowing it to 25 would authorise occupying seven neighbouring
+  windows; and `reserveDevPort` does not check the window, because a task's saved port must
+  survive a restart, otherwise its dev-server URL changes on every boot.
+- Price: capacity drops from 200 to 25 live dev servers per process, and 25 counts *live*
+  servers, not concurrent runs — a port is held until the task is deleted or stopped. On the
+  deployment measured here one port is in use. The exhaustion error names everything needed to
+  act: window, slot, managed range, and how much of it is ours versus occupied from outside.
+- Git has two timeouts, not one. `GIT_CLONE_TIMEOUT_MS` (30 min) covers the transfers in
+  `prepareRepos` — `clone --bare`, `fetch --prune`, `clone --branch`, `pull --ff-only`;
+  `GIT_TIMEOUT_MS` (300 s) covers everything else: the `push` that publishes an MR, change
+  digests, `remote set-url`, `config`, the dependency install. Raising the shared default was
+  rejected: it would hold a hung `push` or a wedged `npm ci` open for half an hour just to buy
+  one repository the time it needs to clone. `createGitContext` carries both numbers and
+  exposes `ctx.transfer(args, cwd)` beside `ctx.git(args, cwd)`; both go through one internal
+  `run`, so the only difference is the limit and the variable named in the error — and that
+  name is part of the contract: a `clone --bare` answering `увеличить таймаут: GIT_TIMEOUT_MS`
+  sends the operator to a knob that does not affect it. Measured on the link at the time:
+  `github.com/bitwarden/clients` reached 9 % / 82 MiB in 75 s (~1 MB/s), i.e. 14–25 minutes end
+  to end — 30 minutes fits, the old 5 minutes failed twice. If the link degrades further the
+  next step is `--filter=blob:none`, not another timeout.
+- The heartbeat lives in `prepareRepos`, not in `applyRepositories`: the apply already touches
+  its marker on every progress event, so re-emitting `running` reuses that path instead of
+  adding a second timer to the file that owns the row, and every other caller of `git.prepare`
+  stays honest. 20 s (`SESSION_HEARTBEAT_MS`) against a 120 s window (`SESSION_STALE_MS`) is
+  six beats per expiry, so a single lost beat cannot open the busy gate mid-clone — and the
+  regression it prevents is silent: the gate opens, a second edit is allowed into the same
+  workspace, and the repository is cloned twice.
+  `backend/test/git-transfer-heartbeat.test.ts` pins both halves (with the heartbeat
+  `isSessionStale` stays false while `updated_at` moves every beat; without it the same wait
+  goes stale).
+- A `409 unknown_branch` says the remote has no such branch. The server's own list comes from
+  `repository_branches`, which only `POST /repositories/branches` fills, so an operator has to
+  generate branches (and, for a new URL, run DevOps) before the row can be submitted —
+  `git ls-remote` never runs on its own. The modal now re-reads the list itself on exactly this
+  code (`GET /repositories/:id/branches` answers from a live `resolveOne`, not from the table),
+  and says how many of the attempted rows came back: `loadBranches` resolves to a boolean and
+  `reloadBranches` returns `{ attempted, loaded }`, because counting attempts and printing
+  "branches re-read" would promise a refresh that a 404 (registry row deleted) or a 502 (git
+  unreachable) never delivered.
 - Rehearsing the route through the HTTP API needs the subject created with
   `run_immediately: false`: `POST /issues` starts the pipeline unless told otherwise, and a
   draft that reached a running iteration is `busy` by the gate above. `repository_url` is
