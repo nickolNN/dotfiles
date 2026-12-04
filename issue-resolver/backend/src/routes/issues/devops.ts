@@ -1,6 +1,5 @@
 import {
   IssueRunKind,
-  PipelineStep,
   RunState,
   SessionAddress,
 } from '@issue-resolver/shared';
