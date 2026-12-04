@@ -44,6 +44,7 @@ import { messageOf } from '../util/errors';
 export const REPOS_EDITED_TRIGGER = 'repos-edited';
 
 export interface RepositoryRow {
+  id: string;
   repository_url: string;
   base_branch: string;
   bootstrap_enabled: boolean;
@@ -300,6 +301,7 @@ export async function applyRepositories(
         {
           issueId: input.issueId,
           repositories: delta.devops.map((row) => ({
+            id: row.id,
             repository_url: row.repository_url,
             bootstrap_enabled: row.bootstrap_enabled,
           })),

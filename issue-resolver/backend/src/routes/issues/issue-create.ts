@@ -109,6 +109,7 @@ export function registerIssueCreate(ctx: IssuesContext): void {
       }
       const bootstrapEnabled = repository.bootstrap_enabled ?? true;
       repositories.push({
+        id: randomUUID(),
         repository_url: repositoryUrl,
         base_branch: baseBranch,
         create_mr: repository.create_mr ?? false,
@@ -128,7 +129,7 @@ export function registerIssueCreate(ctx: IssuesContext): void {
     const issueStatus: TaskStatus = runImmediately ? TaskStatus.pending : TaskStatus.draft;
 
     const repositoryRows = repositories.map((repository) => ({
-      id: randomUUID(),
+      id: repository.id,
       repository_url: repository.repository_url,
       branch_name: repository.base_branch,
       create_mr: repository.create_mr,

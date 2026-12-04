@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { eq } from 'drizzle-orm';
+import { RunInstructionsStatus } from '@issue-resolver/shared';
 import { buildApp } from '../src/app';
 import { createDb } from '../src/db/client';
+import { issueRepositories } from '../src/db/schema';
 
 const ROUTE_PATH = '/issue-resolver/api/v1/issues';
 
@@ -155,5 +158,150 @@ describe('выбор шагов: задача (POST /issues)', () => {
 
     expect(put.statusCode).toBe(200);
     expect(put.json().pipeline_steps).toEqual(['pr']);
+  });
+});
+
+describe('legacy PUT /issues/:id — кэш инструкций при пересоздании строк', () => {
+  const CLONE_URL = 'https://git.example.com/acme/app.git';
+  const NOW = '2026-06-01T00:00:00.000Z';
+
+  async function draftWithInstructions(): Promise<{
+    db: ReturnType<typeof createDb>;
+    app: ReturnType<typeof buildApp>;
+    issueId: string;
+    rowId: string;
+  }> {
+    const db = createDb(':memory:');
+    const app = buildApp(db);
+    openApps.push(app);
+
+    const created = await app.inject({
+      method: 'POST',
+      url: ROUTE_PATH,
+      payload: {
+        title: 'Черновик',
+        pipeline_steps: ['resolve'],
+        run_immediately: false,
+        repositories: [
+          { repository_url: CLONE_URL, base_branch: 'main', create_mr: false },
+        ],
+      },
+    });
+    expect(created.statusCode).toBe(201);
+    const issueId = created.json().id as string;
+    const stored = db
+      .select()
+      .from(issueRepositories)
+      .where(eq(issueRepositories.issue_id, issueId))
+      .get();
+    if (!stored) throw new Error('строка репозитория не создана');
+
+    db.update(issueRepositories)
+      .set({
+        run_instructions: '# Run\nnpm ci',
+        run_instructions_status: RunInstructionsStatus.generated,
+        updated_at: NOW,
+      })
+      .where(eq(issueRepositories.id, stored.id))
+      .run();
+
+    return { db, app, issueId, rowId: stored.id };
+  }
+
+  const putRepositories = (
+    app: ReturnType<typeof buildApp>,
+    issueId: string,
+    repositories: Array<Record<string, unknown>>,
+  ) =>
+    app.inject({
+      method: 'PUT',
+      url: `${ROUTE_PATH}/${issueId}`,
+      payload: { repositories },
+    });
+
+  it('та же пара (url, branch) сохраняет инструкции и статус', async () => {
+    const { db, app, issueId, rowId } = await draftWithInstructions();
+
+    const put = await putRepositories(app, issueId, [
+      { repository_url: CLONE_URL, base_branch: 'main', create_mr: false },
+    ]);
+
+    expect(put.statusCode).toBe(200);
+    const rows = db
+      .select()
+      .from(issueRepositories)
+      .where(eq(issueRepositories.issue_id, issueId))
+      .all();
+    expect(rows).toHaveLength(1);
+    expect(rows[0].id).not.toBe(rowId);
+    expect(rows[0].run_instructions).toBe('# Run\nnpm ci');
+    expect(rows[0].run_instructions_status).toBe(RunInstructionsStatus.generated);
+  });
+
+  it('другая ветка той же ссылки кэш не получает', async () => {
+    const { db, app, issueId } = await draftWithInstructions();
+
+    const put = await putRepositories(app, issueId, [
+      { repository_url: CLONE_URL, base_branch: 'dev', create_mr: false },
+    ]);
+
+    expect(put.statusCode).toBe(200);
+    const row = db
+      .select()
+      .from(issueRepositories)
+      .where(eq(issueRepositories.issue_id, issueId))
+      .get();
+    expect(row?.run_instructions).toBeNull();
+    expect(row?.run_instructions_status).toBe(RunInstructionsStatus.unknown);
+  });
+
+  it('browse-форма той же ссылки считается той же парой', async () => {
+    const { db, app, issueId } = await draftWithInstructions();
+
+    const put = await putRepositories(app, issueId, [
+      {
+        repository_url: 'https://git.example.com/acme/app',
+        base_branch: 'main',
+        create_mr: false,
+      },
+    ]);
+
+    expect(put.statusCode).toBe(200);
+    const row = db
+      .select()
+      .from(issueRepositories)
+      .where(eq(issueRepositories.issue_id, issueId))
+      .get();
+    expect(row?.repository_url).toBe('https://git.example.com/acme/app');
+    expect(row?.run_instructions).toBe('# Run\nnpm ci');
+  });
+
+  it('другая задача сохранила бы кэш: совпадение ищет по строкам этой задачи', async () => {
+    const { db, app, issueId } = await draftWithInstructions();
+    const other = await app.inject({
+      method: 'POST',
+      url: ROUTE_PATH,
+      payload: {
+        title: 'Другая',
+        pipeline_steps: ['resolve'],
+        run_immediately: false,
+        repositories: [
+          { repository_url: CLONE_URL, base_branch: 'main', create_mr: false },
+        ],
+      },
+    });
+    expect(other.statusCode).toBe(201);
+
+    const put = await putRepositories(app, issueId, [
+      { repository_url: CLONE_URL, base_branch: 'main', create_mr: false },
+    ]);
+
+    expect(put.statusCode).toBe(200);
+    const otherRow = db
+      .select()
+      .from(issueRepositories)
+      .where(eq(issueRepositories.issue_id, other.json().id as string))
+      .get();
+    expect(otherRow?.run_instructions).toBeNull();
   });
 });

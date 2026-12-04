@@ -43,6 +43,7 @@ afterEach(() => {
 
 function row(url: string, extra: Partial<RepositoryRow> = {}): RepositoryRow {
   return {
+    id: url,
     repository_url: url,
     base_branch: 'main',
     bootstrap_enabled: true,

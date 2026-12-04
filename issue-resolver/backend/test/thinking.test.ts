@@ -17,7 +17,11 @@ const ENDPOINT = '/issue-resolver/api/v1/issues';
 const NOW = '2026-06-01T00:00:00.000Z';
 
 const REPOSITORIES = [
-  { repository_url: 'https://github.com/acme/app.git', base_branch: 'main' },
+  {
+    id: 'repo-row-1',
+    repository_url: 'https://github.com/acme/app.git',
+    base_branch: 'main',
+  },
 ];
 
 const openApps: Array<{ close: () => Promise<void> }> = [];

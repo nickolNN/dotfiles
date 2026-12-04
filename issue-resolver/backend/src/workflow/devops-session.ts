@@ -28,6 +28,7 @@ import { createActiveRuns } from '../util/active-runs';
 import type { DevopsModelSettings } from './run-deps';
 
 export interface DevOpsRunRepos {
+  id: string;
   repository_url: string;
   bootstrap_enabled?: boolean;
 }

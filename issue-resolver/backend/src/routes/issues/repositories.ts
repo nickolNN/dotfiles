@@ -296,6 +296,7 @@ export function registerIssueRepositories(ctx: IssuesContext): void {
         .filter((row) => !payloadIds.has(row.id))
         .map((row) => row.id);
       const before: RepositoryRow[] = stored.map((row) => ({
+        id: row.id,
         repository_url: row.repository_url,
         base_branch: row.branch_name,
         bootstrap_enabled: row.bootstrap_enabled,

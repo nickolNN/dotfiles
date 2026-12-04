@@ -72,6 +72,7 @@ export interface RunIterationInput {
   };
   iteration: Iteration;
   repositories: {
+    id: string;
     repository_url: string;
     base_branch: string;
     create_mr?: boolean;

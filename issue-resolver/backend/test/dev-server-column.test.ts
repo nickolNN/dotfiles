@@ -550,6 +550,7 @@ describe('dev_server — setDevServerExclusive', () => {
 
     expect(listIssueRepositories(db, 'issue-1')).toEqual([
       {
+        id: 'r1',
         repository_url: 'https://git.example.com/acme/r1.git',
         base_branch: 'main',
         create_mr: false,
@@ -557,6 +558,7 @@ describe('dev_server — setDevServerExclusive', () => {
         dev_server: false,
       },
       {
+        id: 'r2',
         repository_url: 'https://git.example.com/acme/r2.git',
         base_branch: 'main',
         create_mr: false,

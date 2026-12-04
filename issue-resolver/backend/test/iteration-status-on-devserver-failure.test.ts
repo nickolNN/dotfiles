@@ -183,6 +183,7 @@ function runInput(
     },
     repositories: [
       {
+        id: 'repo-row-1',
         repository_url: APP_URL,
         base_branch: 'main',
         create_mr: true,

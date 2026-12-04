@@ -57,6 +57,7 @@ export async function prepareIssueWorkspace(
     issueId: string;
     iterationId: string;
     repositories: Array<{
+      id: string;
       repository_url: string;
       base_branch: string;
       bootstrap_enabled?: boolean;

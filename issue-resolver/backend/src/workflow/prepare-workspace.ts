@@ -11,7 +11,10 @@ import {
 } from '../workspace/paths';
 import type { GitPrepareResult } from '../git/service';
 import type { RunIterationInput } from './iteration/contracts';
-import { bootstrapGate } from './prepare-workspace/bootstrap';
+import {
+  bootstrapGate,
+  issueRepositoryIds,
+} from './prepare-workspace/bootstrap';
 import { containerSpecFor, spawnContainer } from './prepare-workspace/container';
 import { installAndServe } from './prepare-workspace/install';
 import { prepareRunInstructions } from './prepare-workspace/instructions';
@@ -65,10 +68,11 @@ export async function prepareWorkspace(
     workspaceHostDir,
     containerName: spec.containerName,
     spec,
+    issueRepositoryIdFor: issueRepositoryIds(repositories),
   };
   const isBootstrapEnabled = bootstrapGate(repositories);
 
-  const generatedRepos = await prepareRunInstructions(
+  const generatedRows = await prepareRunInstructions(
     ctx,
     prepared.repoWorkspaces,
     isBootstrapEnabled,
@@ -78,7 +82,7 @@ export async function prepareWorkspace(
   await installAndServe(
     ctx,
     prepared.repoWorkspaces,
-    generatedRepos,
+    generatedRows,
     isBootstrapEnabled,
     onProgress,
   );

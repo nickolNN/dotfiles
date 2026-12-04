@@ -17,7 +17,7 @@ export async function prepareRunInstructions(
   onProgress?: WorkspaceProgressReporter,
 ): Promise<string[]> {
   const { deps, issueId, workspaceHostDir, spec } = ctx;
-  const generatedRepos: string[] = [];
+  const generatedRows: string[] = [];
   const runInstructions = deps.runInstructions;
   onProgress?.({
     step: WorkspaceProgressStep.checking_instructions,
@@ -29,6 +29,12 @@ export async function prepareRunInstructions(
       : workspaceContainerDirFor(issueId);
     for (const workspace of prepared) {
       const repoName = extractRepoNameFromUrl(workspace.repoUrl);
+      const issueRepositoryId = ctx.issueRepositoryIdFor(workspace);
+      if (issueRepositoryId === null) {
+        console.warn(
+          `run instructions not cached: no issue repository row for ${repoName}`,
+        );
+      }
       if (!isBootstrapEnabled(workspace)) {
         onProgress?.({
           step: PipelineStep.devops,
@@ -58,7 +64,10 @@ export async function prepareRunInstructions(
         stepRunId: devopsId,
         registry: deps.control,
         tagInstructions: deps.tagInstructions,
-        cachedInstructions: runInstructions.getInstructions(workspace.repoUrl),
+        cachedInstructions:
+          issueRepositoryId === null
+            ? null
+            : runInstructions.getInstructions(issueRepositoryId),
         credentials: runInstructions.getCredentials?.(workspace.repoUrl) ?? null,
         reposNames: deps.reposNames,
         reposRequireDevServer: deps.reposRequireDevServer,
@@ -77,8 +86,10 @@ export async function prepareRunInstructions(
         deps.devServerPort,
       );
       if (result.success && result.instructions) {
-        runInstructions.saveGenerated(workspace.repoUrl, result.instructions);
-        generatedRepos.push(workspace.repoUrl);
+        if (issueRepositoryId !== null) {
+          runInstructions.saveGenerated(issueRepositoryId, result.instructions);
+          generatedRows.push(issueRepositoryId);
+        }
         console.log(
           `run instructions for ${repoName}:\n${result.instructions}`,
         );
@@ -89,7 +100,9 @@ export async function prepareRunInstructions(
           message: 'Инструкции сохранены',
         });
       } else {
-        runInstructions.saveFailed(workspace.repoUrl);
+        if (issueRepositoryId !== null) {
+          runInstructions.saveFailed(issueRepositoryId);
+        }
         onProgress?.({
           step: PipelineStep.devops,
           repo: repoName,
@@ -103,5 +116,5 @@ export async function prepareRunInstructions(
     step: WorkspaceProgressStep.checking_instructions,
     status: WorkspaceProgressStatus.done,
   });
-  return generatedRepos;
+  return generatedRows;
 }

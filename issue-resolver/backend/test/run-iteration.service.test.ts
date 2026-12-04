@@ -9,7 +9,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../src/app';
 import type { Db } from '../src/db/client';
 import { createDb } from '../src/db/client';
-import { issues, iterations, repositories as repositoriesTable, stepOutputs, stepRuns } from '../src/db/schema';
+import {
+  issueRepositories,
+  issues,
+  iterations,
+  repositories as repositoriesTable,
+  stepOutputs,
+  stepRuns,
+} from '../src/db/schema';
 import {
   createStepOutput,
   createStepRun,
@@ -151,6 +158,7 @@ function makeDeps(): {
 
 const repositories = [
   {
+    id: 'repo-row-1',
     repository_url: 'https://example.com/app.git',
     base_branch: 'main',
     dev_server: true,
@@ -824,6 +832,7 @@ describe('runIssueIteration — снапшот результата итерац
 
       const bitbucketRepos = [
         {
+          id: 'repo-row-bitbucket',
           repository_url: 'https://b.yadro.com/scm/kos/some-repo.git',
           base_branch: 'main',
           create_mr: true,
@@ -1406,19 +1415,43 @@ describe('runIssueIteration — run_instructions через анализатор
     db: Db,
     url: string,
     status: 'unknown' | 'generated' | 'failed',
+    instructions: string | null = null,
   ): void => {
     db.insert(repositoriesTable)
       .values({
         id: randomUUID(),
         url,
         connection_status: 'ok',
-        run_instructions: null,
+        run_instructions: instructions,
         run_instructions_status: status,
         created_at: NOW,
         updated_at: NOW,
       })
       .run();
   };
+
+  const seedIssueRepository = (db: Db, issueId: string): void => {
+    db.insert(issueRepositories)
+      .values({
+        id: repositories[0].id,
+        issue_id: issueId,
+        repository_url: repositories[0].repository_url,
+        branch_name: repositories[0].base_branch,
+        create_mr: false,
+        bootstrap_enabled: true,
+        dev_server: true,
+        created_at: NOW,
+        updated_at: NOW,
+      })
+      .run();
+  };
+
+  const taskRowOf = (db: Db) =>
+    db
+      .select()
+      .from(issueRepositories)
+      .where(eq(issueRepositories.id, repositories[0].id))
+      .get();
 
   const repoRow = (db: Db, url: string) =>
     db
@@ -1455,6 +1488,7 @@ describe('runIssueIteration — run_instructions через анализатор
     const { deps, pi, sse } = makeDeps();
     deps.workspaceRoot = tempRoot();
     seedRepository(db, repositories[0].repository_url, RunInstructionsStatus.unknown);
+    seedIssueRepository(db, issueId);
     const agent = new FakeDevOpsAgent({
       success: true,
       instructions: '# Run\nnpm ci',
@@ -1482,6 +1516,9 @@ describe('runIssueIteration — run_instructions через анализатор
       repoUrl: repositories[0].repository_url,
       repoName: 'app',
     });
+    const task = taskRowOf(db);
+    expect(task?.run_instructions).toBe('# Run\nnpm ci');
+    expect(task?.run_instructions_status).toBe('generated');
     const row = repoRow(db, repositories[0].repository_url);
     expect(row?.run_instructions_status).toBe('generated');
     expect(row?.run_instructions).toBe('# Run\nnpm ci');
@@ -1498,7 +1535,13 @@ describe('runIssueIteration — run_instructions через анализатор
     const { issueId, iteration } = seedIteration(db, ['resolve']);
     const { deps, pi } = makeDeps();
     deps.workspaceRoot = tempRoot();
-    seedRepository(db, repositories[0].repository_url, RunInstructionsStatus.generated);
+    seedRepository(
+      db,
+      repositories[0].repository_url,
+      RunInstructionsStatus.generated,
+      '# Старый кэш',
+    );
+    seedIssueRepository(db, issueId);
     const agent = new FakeDevOpsAgent({ success: true, instructions: 'new' });
     const seenCached: Array<string | null | undefined> = [];
     deps.devopsFactory = (params) => {
@@ -1520,7 +1563,8 @@ describe('runIssueIteration — run_instructions через анализатор
 
     expect(result).toEqual({ iterationStatus: 'completed', needsInput: false });
     expect(agent.calls).toHaveLength(1);
-    expect(seenCached).toHaveLength(1);
+    expect(seenCached).toEqual(['# Старый кэш']);
+    expect(taskRowOf(db)?.run_instructions).toBe('new');
     const row = repoRow(db, repositories[0].repository_url);
     expect(row?.run_instructions_status).toBe('generated');
     expect(row?.run_instructions).toBe('new');
@@ -1532,6 +1576,7 @@ describe('runIssueIteration — run_instructions через анализатор
     const { deps, pi, sse } = makeDeps();
     deps.workspaceRoot = tempRoot();
     seedRepository(db, repositories[0].repository_url, RunInstructionsStatus.unknown);
+    seedIssueRepository(db, issueId);
     const agent = new FakeDevOpsAgent({
       success: false,
       instructions: null,
@@ -1555,6 +1600,8 @@ describe('runIssueIteration — run_instructions через анализатор
     );
 
     expect(result).toEqual({ iterationStatus: 'completed', needsInput: false });
+    expect(taskRowOf(db)?.run_instructions).toBeNull();
+    expect(taskRowOf(db)?.run_instructions_status).toBe('failed');
     const row = repoRow(db, repositories[0].repository_url);
     expect(row?.run_instructions_status).toBe('failed');
     expect(row?.run_instructions).toBeNull();

@@ -69,6 +69,8 @@ CREATE TABLE IF NOT EXISTS issue_repositories (
   create_mr INTEGER NOT NULL DEFAULT 0,
   bootstrap_enabled INTEGER NOT NULL DEFAULT 1,
   dev_server INTEGER NOT NULL DEFAULT 0,
+  run_instructions TEXT,
+  run_instructions_status TEXT NOT NULL DEFAULT 'unknown',
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );

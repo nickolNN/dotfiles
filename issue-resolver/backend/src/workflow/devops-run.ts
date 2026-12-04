@@ -265,7 +265,7 @@ export async function runDevopsAgent(
         stepRunId: sessionId,
         registry: deps.control,
         tagInstructions: context.tagInstructions,
-        cachedInstructions: runStore.getInstructions(repo.repository_url),
+        cachedInstructions: runStore.getInstructions(repo.id),
         credentials: runStore.getCredentials?.(repo.repository_url) ?? null,
         reposNames: context.reposNames,
         reposRequireDevServer: context.reposRequireDevServer,
@@ -289,10 +289,10 @@ export async function runDevopsAgent(
       if (result.stats) handle.session.setStats(result.stats);
 
       if (result.success && result.instructions) {
-        runStore.saveGenerated(repo.repository_url, result.instructions);
+        runStore.saveGenerated(repo.id, result.instructions);
         results.push({ repo: repoName, ok: true });
       } else {
-        runStore.saveFailed(repo.repository_url);
+        runStore.saveFailed(repo.id);
         results.push({
           repo: repoName,
           ok: false,

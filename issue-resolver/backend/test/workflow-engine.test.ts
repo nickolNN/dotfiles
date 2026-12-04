@@ -139,7 +139,7 @@ const makeInput = (
     updated_at: NOW,
   } satisfies Iteration,
   repositories: [
-    { repository_url: 'https://example.com/a.git', base_branch: 'main' },
+    { id: 'repo-row-1', repository_url: 'https://example.com/a.git', base_branch: 'main' },
   ],
   preparedRepoWorkspaces: [
     {
@@ -379,6 +379,7 @@ describe('runIteration — один шаг', () => {
       ...makeInput(['pr']),
       repositories: [
         {
+          id: 'repo-row-1',
           repository_url: 'https://example.com/a.git',
           base_branch: 'release-7',
           create_mr: true,
@@ -1141,11 +1142,13 @@ describe('runIteration — без репозиториев', () => {
 describe('runIteration — pr-шаг (git commit/push + MR)', () => {
   const repos = [
     {
+      id: 'repo-row-1',
       repository_url: 'https://github.com/acme/app.git',
       base_branch: 'main',
       create_mr: true,
     },
     {
+      id: 'repo-row-2',
       repository_url: 'git@gitlab.example.com:team/lib.git',
       base_branch: 'develop',
       create_mr: true,
@@ -1385,6 +1388,7 @@ describe('runIteration — pr-шаг (git commit/push + MR)', () => {
     pi.enqueue(pass('pr'));
     const repositories = [
       {
+        id: 'repo-row-1',
         repository_url: 'https://unknown.example.org/team/app.git',
         base_branch: 'main',
         create_mr: true,
@@ -1654,6 +1658,7 @@ describe('runIteration — pr-шаг (git commit/push + MR)', () => {
 
     const singleRepo = [
       {
+        id: 'repo-row-1',
         repository_url: 'https://github.com/acme/app.git',
         base_branch: 'main',
         create_mr: true,

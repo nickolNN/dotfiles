@@ -6,16 +6,17 @@ import type {
 } from '@issue-resolver/shared';
 import type { ContainerController } from '../../docker/controller';
 import type { GitService } from '../../git/service';
+import type { IssueRepositoryIdLookup } from './bootstrap';
 import type { DevOpsAgent } from '../devops';
 import type { DevopsModelSettings } from '../run-deps';
 import type { StepSessionRegistry } from '../../pi/session-registry';
 
 export interface RunInstructionsPort {
-  getStatus(repoUrl: string): RunInstructionsStatus | undefined;
-  getInstructions(repoUrl: string): string | null;
+  getStatus(issueRepositoryId: string): RunInstructionsStatus | undefined;
+  getInstructions(issueRepositoryId: string): string | null;
   getCredentials?(repoUrl: string): string | null;
-  saveGenerated(repoUrl: string, instructions: string): void;
-  saveFailed(repoUrl: string): void;
+  saveGenerated(issueRepositoryId: string, instructions: string): void;
+  saveFailed(issueRepositoryId: string): void;
 }
 
 export type DevOpsFactory = (params: {
@@ -66,6 +67,7 @@ export interface PrepareContext {
   workspaceHostDir: string;
   containerName: string;
   spec: ContainerSpec;
+  issueRepositoryIdFor: IssueRepositoryIdLookup;
 }
 
 export type { WorkspaceProgress, WorkspaceProgressReporter, WorkspaceProgressStep } from '@issue-resolver/shared';

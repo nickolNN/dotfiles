@@ -1,4 +1,5 @@
 import type Database from 'better-sqlite3';
+import { isSameRepository } from '@issue-resolver/shared';
 import { STEP_RUN_UNIQUE_INDEXES } from './ddl';
 
 interface ColumnMigration {
@@ -127,6 +128,14 @@ const ISSUE_REPOSITORY_COLUMNS: readonly ColumnMigration[] = [
     column: 'bootstrap_enabled',
     add: 'ALTER TABLE issue_repositories ADD COLUMN bootstrap_enabled INTEGER NOT NULL DEFAULT 1',
   },
+  {
+    column: 'run_instructions',
+    add: 'ALTER TABLE issue_repositories ADD COLUMN run_instructions TEXT',
+  },
+  {
+    column: 'run_instructions_status',
+    add: "ALTER TABLE issue_repositories ADD COLUMN run_instructions_status TEXT NOT NULL DEFAULT 'unknown'",
+  },
 ];
 
 const DEV_SERVER_INDEX = `
@@ -222,6 +231,44 @@ const RETRO_RUN_COLUMNS: readonly ColumnMigration[] = [
   },
 ];
 
+function backfillIssueRepositoryInstructions(sqlite: Database.Database): void {
+  const rows = sqlite
+    .prepare(
+      `SELECT id, repository_url FROM issue_repositories
+       WHERE run_instructions IS NULL AND run_instructions_status = 'unknown'`,
+    )
+    .all() as { id: string; repository_url: string }[];
+  if (rows.length === 0) return;
+
+  const sources = sqlite
+    .prepare(
+      `SELECT url, clone_url, run_instructions, run_instructions_status
+       FROM repositories WHERE run_instructions IS NOT NULL`,
+    )
+    .all() as {
+    url: string;
+    clone_url: string | null;
+    run_instructions: string;
+    run_instructions_status: string;
+  }[];
+  if (sources.length === 0) return;
+
+  const write = sqlite.prepare(
+    'UPDATE issue_repositories SET run_instructions = ?, run_instructions_status = ? WHERE id = ?',
+  );
+  for (const row of rows) {
+    const source = sources.find(
+      (candidate) =>
+        isSameRepository(candidate.url, row.repository_url) ||
+        (candidate.clone_url !== null &&
+          isSameRepository(candidate.clone_url, row.repository_url)),
+    );
+    if (source) {
+      write.run(source.run_instructions, source.run_instructions_status, row.id);
+    }
+  }
+}
+
 function ensureDevServerColumn(sqlite: Database.Database): void {
   if (!columnsOf(sqlite, 'issue_repositories').has('dev_server')) {
     sqlite.exec(
@@ -289,6 +336,7 @@ export function runMigrations(sqlite: Database.Database): void {
   applyColumnMigrations(sqlite, 'issues', ISSUE_COLUMNS);
   applyColumnMigrations(sqlite, 'issue_repositories', ISSUE_REPOSITORY_COLUMNS);
   ensureDevServerColumn(sqlite);
+  backfillIssueRepositoryInstructions(sqlite);
   applyColumnMigrations(sqlite, 'retro_runs', RETRO_RUN_COLUMNS);
   applyColumnMigrations(sqlite, 'step_runs', STEP_RUN_COLUMNS);
   ensureStepRunIssueColumn(sqlite);

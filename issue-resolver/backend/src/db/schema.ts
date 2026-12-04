@@ -68,6 +68,11 @@ export const issueRepositories = sqliteTable(
     dev_server: integer('dev_server', { mode: 'boolean' })
       .notNull()
       .default(false),
+    run_instructions: text('run_instructions'),
+    run_instructions_status: text('run_instructions_status')
+      .$type<RunInstructionsStatus>()
+      .notNull()
+      .default(RunInstructionsStatus.unknown),
     created_at: text('created_at').notNull(),
     updated_at: text('updated_at').notNull(),
   },
