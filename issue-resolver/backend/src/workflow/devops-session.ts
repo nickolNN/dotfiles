@@ -23,6 +23,7 @@ import type { AgentSession } from '../pi/agent-session';
 import type { StepSessionRegistry } from '../pi/session-registry';
 import type { SseHub } from '../sse/hub';
 import { stepStatusEvent } from './sse-events';
+import { messageOf } from '../util/errors';
 import { persistStepRunResult } from './step-run-persist';
 import { createActiveRuns } from '../util/active-runs';
 import type { DevopsModelSettings } from './run-deps';
@@ -133,39 +134,47 @@ export async function startDevopsSession(
   });
   await updateStepRun(db, stepRun.id, { status: StepRunStatus.running });
 
-  const session = startAgentSession(
-    {
-      sse: deps.sse,
-      control: deps.control,
-      store: {
-        appendStepRunEvent: (id, event) =>
-          appendStepRunEvent(db, id, event),
-        updateStepRun: (id, patch) => updateStepRun(db, id, patch),
+  try {
+    const session = startAgentSession(
+      {
+        sse: deps.sse,
+        control: deps.control,
+        store: {
+          appendStepRunEvent: (id, event) =>
+            appendStepRunEvent(db, id, event),
+          updateStepRun: (id, patch) => updateStepRun(db, id, patch),
+        },
       },
-    },
-    {
-      issueId: input.issueId,
-      ...(input.iterationId ? { iterationId: input.iterationId } : {}),
+      {
+        issueId: input.issueId,
+        ...(input.iterationId ? { iterationId: input.iterationId } : {}),
+        sessionId: input.sessionId,
+        persistStepRunId: stepRun.id,
+        heartbeatMs: DEVOPS_RUN_HEARTBEAT_MS,
+      },
+    );
+
+    deps.sse.publish(
+      stepStatusEvent(input.issueId, input.sessionId, StepRunStatus.running, {
+        step: PipelineStep.devops,
+        model: deps.devopsModel ?? null,
+      }),
+    );
+
+    activeDevopsRuns.add(input.issueId);
+    return {
+      stepRunId: stepRun.id,
       sessionId: input.sessionId,
-      persistStepRunId: stepRun.id,
-      heartbeatMs: DEVOPS_RUN_HEARTBEAT_MS,
-    },
-  );
-
-  deps.sse.publish(
-    stepStatusEvent(input.issueId, input.sessionId, StepRunStatus.running, {
-      step: PipelineStep.devops,
-      model: deps.devopsModel ?? null,
-    }),
-  );
-
-  activeDevopsRuns.add(input.issueId);
-  return {
-    stepRunId: stepRun.id,
-    sessionId: input.sessionId,
-    startedAt: Date.now(),
-    session,
-  };
+      startedAt: Date.now(),
+      session,
+    };
+  } catch (error) {
+    await updateStepRun(db, stepRun.id, {
+      status: StepRunStatus.failed,
+      feedback: messageOf(error),
+    }).catch(() => undefined);
+    throw error;
+  }
 }
 
 export async function finishDevopsSession(

@@ -1,19 +1,18 @@
 import { randomUUID } from 'node:crypto';
-import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { allocateDevPort, releaseIssueDevPorts } from '../src/port-allocator';
 import {
   chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
-  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createServer, type Server } from 'node:http';
+import { createServer } from 'node:http';
 import type { SessionEvent, SSEEvent } from '@issue-resolver/shared';
 import { SessionAddress } from '@issue-resolver/shared';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
@@ -34,9 +33,20 @@ import type { SseHub } from '../src/sse/hub';
 import { insertTag } from '../src/repositories/tags.repo';
 import {
   isDevPortFree,
-  PORT_RANGE_START,
   resetPortAllocator,
 } from '../src/port-allocator';
+import {
+  drainChildren,
+  drainListeners,
+  freePortsInWindow,
+  killGroup,
+  killRecordedDevServers,
+  portsFreeAtStart,
+  portsStillBusy,
+  trackChild,
+  trackListener,
+} from './fixtures/dev-process-cleanup';
+import { seedForeignPortClaim } from './fixtures/dev-port-claims';
 import {
   collectDevOpsContext,
   isDevopsRunActive,
@@ -84,7 +94,7 @@ const roots: string[] = [];
 afterEach(async () => {
   await drainChildren();
   await drainListeners();
-  killRecordedDevServers();
+  killRecordedDevServers(roots);
   resetPortAllocator();
   expect(await portsStillBusy()).toEqual([]);
   for (const root of roots.splice(0)) {
@@ -157,124 +167,9 @@ function makeClonedRepo(repoDir: string): void {
   mkdirSync(join(repoDir, '.git'), { recursive: true });
 }
 
-function killGroup(pid: number): void {
-  if (pid <= 0) return;
-  try {
-    process.kill(-pid, 'SIGKILL');
-  } catch {
-    try {
-      process.kill(pid, 'SIGKILL');
-    } catch (error) {
-      void error;
-    }
-  }
-}
-
-const trackedChildren = new Map<number, ChildProcess>();
-const trackedListeners: Server[] = [];
-const portsFreeAtStart: number[] = [];
-const PORT_WINDOW_SIZE = 20;
-
-function trackChild<T extends ChildProcess>(child: T): T {
-  const pid = child.pid ?? 0;
-  if (pid > 0) {
-    trackedChildren.set(pid, child);
-    child.once('exit', () => trackedChildren.delete(pid));
-  }
-  return child;
-}
-
-function trackListener<T extends Server>(server: T): T {
-  trackedListeners.push(server);
-  return server;
-}
-
-async function drainChildren(): Promise<void> {
-  await Promise.all(
-    [...trackedChildren.values()].map(
-      (child) =>
-        new Promise<void>((resolve) => {
-          if (child.exitCode !== null || child.signalCode !== null) {
-            resolve();
-            return;
-          }
-          const timer = setTimeout(resolve, 1000);
-          child.once('exit', () => {
-            clearTimeout(timer);
-            resolve();
-          });
-          killGroup(child.pid ?? 0);
-        }),
-    ),
-  );
-  trackedChildren.clear();
-}
-
-async function drainListeners(): Promise<void> {
-  await Promise.all(
-    trackedListeners.splice(0).map(
-      (server) =>
-        new Promise<void>((resolve) => {
-          if (!server.listening) {
-            resolve();
-            return;
-          }
-          server.close(() => resolve());
-        }),
-    ),
-  );
-}
-
-function pidFilesUnder(dir: string): string[] {
-  const found: string[] = [];
-  let entries;
-  try {
-    entries = readdirSync(dir, { withFileTypes: true });
-  } catch {
-    return found;
-  }
-  for (const entry of entries) {
-    const path = join(dir, entry.name);
-    if (entry.isDirectory()) found.push(...pidFilesUnder(path));
-    else if (entry.name === '.dev-server.pid') found.push(path);
-  }
-  return found;
-}
-
-function killRecordedDevServers(): void {
-  for (const root of roots) {
-    for (const file of pidFilesUnder(root)) {
-      const pid = Number(readFileSync(file, 'utf8').trim());
-      if (Number.isInteger(pid) && pid > 0) killGroup(pid);
-    }
-  }
-}
-
-async function portsStillBusy(deadlineMs = 2000): Promise<number[]> {
-  const deadline = Date.now() + deadlineMs;
-  let busy: number[] = [];
-  for (;;) {
-    busy = [];
-    for (const port of portsFreeAtStart) {
-      if (!(await isDevPortFree(port))) busy.push(port);
-    }
-    if (busy.length === 0 || Date.now() >= deadline) return busy;
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-}
-
 beforeAll(async () => {
   portsFreeAtStart.push(...(await freePortsInWindow()));
 });
-
-async function freePortsInWindow(): Promise<number[]> {
-  const free: number[] = [];
-  for (let index = 0; index < PORT_WINDOW_SIZE; index += 1) {
-    const port = PORT_RANGE_START + index;
-    if (await isDevPortFree(port)) free.push(port);
-  }
-  return free;
-}
 
 type AgentBehaviour = (
   repoName: string,
@@ -1318,25 +1213,6 @@ describe('занятый порт задачи', () => {
   });
 });
 
-function seedIssueWithPort(db: Db, port: number): string {
-  const issueId = randomUUID();
-  db.insert(issues)
-    .values({
-      id: issueId,
-      title: 'Claimed port',
-      jira_issue_url: null,
-      pipeline_steps: ['resolve'],
-      container_name: null,
-      status: 'pending',
-      created_at: NOW,
-      updated_at: NOW,
-      dev_server_port: port,
-      dev_server_pid: null,
-    })
-    .run();
-  return issueId;
-}
-
 describe('порты, заявленные другими задачами в БД', () => {
   it('прогон обходит порт, записанный у другой задачи и ещё не связанный', async () => {
     const db = createDb(':memory:');
@@ -1348,7 +1224,7 @@ describe('порты, заявленные другими задачами в Б
     const claimed = free[0];
 
     expect(await isDevPortFree(claimed)).toBe(true);
-    seedIssueWithPort(db, claimed);
+    seedForeignPortClaim(db, claimed, 'Claimed port');
 
     const { issueId, repoDir, repoRowId } = seedIssue(db, root);
     makeClonedRepo(repoDir);
@@ -1428,6 +1304,46 @@ describe('порты, заявленные другими задачами в Б
         .where(eq(issues.id, issueId))
         .run();
       throw new Error('точка входа запустилась, агент упал после этого');
+    });
+
+    await runDevopsAgent(buildDeps(db, root, factory, sse), {
+      issueId,
+      repositories: [{ id: repoRowId, repository_url: REPO_URL }],
+    });
+
+    const row = db
+      .select({
+        port: issues.dev_server_port,
+        pid: issues.dev_server_pid,
+      })
+      .from(issues)
+      .where(eq(issues.id, issueId))
+      .get();
+
+    expect(row?.pid).toBe(livePid);
+    expect(row?.port).toBe(calls[0]?.devServerPort);
+
+    releaseIssueDevPorts(issueId);
+  });
+
+  it('нулевой итог после записи pid оставляет пару: живой dev-сервер не теряет владельца', async () => {
+    const db = createDb(':memory:');
+    const root = tempRoot();
+    const sse = new RecordingSseHub();
+    const { issueId, repoDir, repoRowId } = seedIssue(db, root);
+    makeClonedRepo(repoDir);
+    const livePid = process.pid;
+    const { factory, calls } = trackingFactory(() => {
+      db.update(issues)
+        .set({ dev_server_pid: livePid })
+        .where(eq(issues.id, issueId))
+        .run();
+      return {
+        success: false,
+        instructions: null,
+        error: 'точка входа запустилась, сборка не удалась',
+        stats: null,
+      };
     });
 
     await runDevopsAgent(buildDeps(db, root, factory, sse), {

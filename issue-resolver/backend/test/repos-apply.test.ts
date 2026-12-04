@@ -675,7 +675,7 @@ describe('applyRepositories', () => {
     ]);
   });
 
-  it('бросок на старте DevOps-сессии закрывает и маркер, и строку агента', async () => {
+  it('бросок на старте DevOps-сессии закрывает свой маркер', async () => {
     const root = mkdtempSync(join(tmpdir(), 'ir-apply-'));
     roots.push(root);
     const db = createDb(':memory:');
@@ -683,20 +683,6 @@ describe('applyRepositories', () => {
     const after = [row(REPO_A), row(REPO_B, { dev_server: true })];
     const issueId = seed(db, root, before, after);
     writeRows(db, issueId, after);
-    db.insert(stepRuns)
-      .values({
-        id: randomUUID(),
-        issue_id: issueId,
-        iteration_id: null,
-        step: PipelineStep.devops,
-        attempt: 1,
-        status: StepRunStatus.running,
-        context: 'repos-edited',
-        feedback: null,
-        created_at: NOW,
-        updated_at: NOW,
-      })
-      .run();
     vi.mocked(runDevopsAgent).mockRejectedValueOnce(
       new Error('registry offline'),
     );
@@ -709,11 +695,60 @@ describe('applyRepositories', () => {
       .from(stepRuns)
       .where(eq(stepRuns.issue_id, issueId))
       .all();
-    expect(runs).toHaveLength(2);
-    expect(runs.map((run) => run.status)).toEqual(['failed', 'failed']);
+    expect(runs).toHaveLength(1);
+    expect(runs[0].status).toBe(StepRunStatus.failed);
     expect(runs[0].feedback).toContain('registry offline');
-    expect(runs[1].feedback).toContain('registry offline');
     expect(issueRow(db, issueId)?.status).toBe(TaskStatus.completed);
+  });
+
+  it('провал apply не трогает старый открытый маркер: статус и null feedback остаются', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'ir-apply-'));
+    roots.push(root);
+    const db = createDb(':memory:');
+    const rows = [row(REPO_A)];
+    const issueId = seed(db, root);
+    writeRows(db, issueId, rows);
+    const olderId = randomUUID();
+    db.insert(stepRuns)
+      .values({
+        id: olderId,
+        issue_id: issueId,
+        iteration_id: null,
+        step: PipelineStep.devops,
+        attempt: 1,
+        status: StepRunStatus.running,
+        context: SyntheticDevopsContext.repos_edited,
+        feedback: null,
+        created_at: NOW,
+        updated_at: NOW,
+      })
+      .run();
+    const git = new FakeGitService();
+    git.failNextWith(new Error('clone refused by remote'));
+
+    await applyRepositories(db, makeDeps(root, [], git), {
+      issueId,
+      before: rows,
+    });
+
+    const runs = db
+      .select({
+        id: stepRuns.id,
+        status: stepRuns.status,
+        feedback: stepRuns.feedback,
+      })
+      .from(stepRuns)
+      .where(eq(stepRuns.issue_id, issueId))
+      .orderBy(sql`rowid`)
+      .all();
+    const older = runs.find((run) => run.id === olderId);
+    const mine = runs.find((run) => run.id !== olderId);
+
+    expect(runs).toHaveLength(2);
+    expect(older?.status).toBe(StepRunStatus.running);
+    expect(older?.feedback).toBeNull();
+    expect(mine?.status).toBe(StepRunStatus.failed);
+    expect(mine?.feedback).toContain('clone refused');
   });
 
   it('devops-прогон редактирования пишется с context repos-edited', async () => {
@@ -846,9 +881,9 @@ describe('номер попытки и ширина чтения step_runs', () 
       .where(eq(stepRuns.issue_id, issueId))
       .orderBy(sql`rowid`)
       .all();
-    expect(closed.map((run) => run.status)).toEqual(['failed', 'failed']);
+    expect(closed.map((run) => run.status)).toEqual(['pending', 'failed']);
     expect(closed[1]).toMatchObject({ attempt: 2, status: 'failed' });
-    expect(closed[0].feedback).toContain('clone refused');
+    expect(closed[0].feedback).toBeNull();
 
     rmSync(dir, { recursive: true, force: true });
   });

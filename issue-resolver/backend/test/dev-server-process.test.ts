@@ -15,11 +15,7 @@ const children: ChildProcess[] = [];
 
 afterEach(() => {
   for (const child of children.splice(0)) {
-    try {
-      child.kill('SIGKILL');
-    } catch {
-      // уже завершён
-    }
+    child.kill('SIGKILL');
   }
 });
 

@@ -37,10 +37,8 @@ import {
   type IterationRunDeps,
 } from '../src/workflow/run-iteration.service';
 import { FakeDevOpsAgent } from './fixtures/fake-devops';
-import {
-  firstFreePortInWindow,
-  seedForeignPortClaim,
-} from './fixtures/dev-port-claims';
+import { seedForeignPortClaim } from './fixtures/dev-port-claims';
+import { freePortsInWindow } from './fixtures/dev-process-cleanup';
 import { releaseIssueDevPorts } from '../src/port-allocator';
 import { StepReportStatus, TaskStatus, RunInstructionsStatus } from '@issue-resolver/shared';
 
@@ -1201,10 +1199,10 @@ describe('runIssueIteration — разовая подготовка рабоче
       },
     });
 
-    const claimedRaw = await firstFreePortInWindow();
+    const free = await freePortsInWindow();
 
-    expect(claimedRaw).not.toBeNull();
-    const claimed = claimedRaw as number;
+    expect(free.length).toBeGreaterThan(0);
+    const claimed = free[0];
     seedForeignPortClaim(db, claimed);
     const errorSpy = vi
       .spyOn(console, 'error')

@@ -10,6 +10,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { createDb, type Db } from '../src/db/client';
 import { issues, stepRuns } from '../src/db/schema';
 import { SESSION_STALE_MS } from '../src/pi/session-liveness';
+import { getLatestStepRunForIssue } from '../src/repositories/step-runs.repo';
 import { abortStaleRun, statusFromRun } from '../src/routes/issues/latest-run';
 
 const NOW = Date.parse('2026-06-01T12:00:00.000Z');
@@ -170,5 +171,79 @@ describe('abortStaleRun', () => {
     await expect(
       abortStaleRun(db, undefined, { label: 'report', active: false, now: STALE_NOW }),
     ).resolves.toBeUndefined();
+  });
+});
+
+describe('getLatestStepRunForIssue при равном created_at', () => {
+  function seedRun(
+    db: Db,
+    issueId: string,
+    id: string,
+    attempt: number,
+    status: StepRunStatus,
+    at: string,
+  ): void {
+    db.insert(stepRuns)
+      .values({
+        id,
+        issue_id: issueId,
+        iteration_id: null,
+        step: PipelineStep.report,
+        attempt,
+        status,
+        context: '',
+        feedback: null,
+        created_at: at,
+        updated_at: at,
+      })
+      .run();
+  }
+
+  it('решает rowid: отдаётся второй вставленный, а не первый по статусу', async () => {
+    const db = createDb(':memory:');
+    const issueId = seedIssueRow(db);
+    const same = new Date(NOW).toISOString();
+
+    seedRun(db, issueId, 'run-later-status', 1, StepRunStatus.failed, same);
+    seedRun(db, issueId, 'run-later-rowid', 2, StepRunStatus.success, same);
+
+    const latest = await getLatestStepRunForIssue(
+      db,
+      issueId,
+      PipelineStep.report,
+    );
+
+    expect(latest?.id).toBe('run-later-rowid');
+    expect(latest?.attempt).toBe(2);
+  });
+
+  it('при равном created_at другой шаг не подменяется строкой этого шага', async () => {
+    const db = createDb(':memory:');
+    const issueId = seedIssueRow(db);
+    const same = new Date(NOW).toISOString();
+
+    seedRun(db, issueId, 'run-report', 1, StepRunStatus.success, same);
+    db.insert(stepRuns)
+      .values({
+        id: 'run-devops',
+        issue_id: issueId,
+        iteration_id: null,
+        step: PipelineStep.devops,
+        attempt: 1,
+        status: StepRunStatus.failed,
+        context: '',
+        feedback: null,
+        created_at: same,
+        updated_at: same,
+      })
+      .run();
+
+    const latest = await getLatestStepRunForIssue(
+      db,
+      issueId,
+      PipelineStep.report,
+    );
+
+    expect(latest?.id).toBe('run-report');
   });
 });

@@ -94,18 +94,19 @@ function toStepRunWithLog(row: StepRunWithLogRow): StepRunWithLog {
   };
 }
 
-export async function createStepRun(
+function insertStepRun(
   db: Db,
   input: CreateStepRunInput,
-): Promise<StepRun> {
+  caller: string,
+  status: StepRunStatus,
+  feedback: string | null,
+): StepRun {
   const now = nowIso();
   const issueId =
     input.issueId ??
     (input.iterationId ? issueIdOfIteration(db, input.iterationId) : null);
   if (!issueId) {
-    throw new Error(
-      'createStepRun: issueId обязателен для прогона вне итерации',
-    );
+    throw new Error(`${caller}: issueId обязателен для прогона вне итерации`);
   }
   const row: StepRun = {
     id: randomUUID(),
@@ -113,15 +114,36 @@ export async function createStepRun(
     iteration_id: input.iterationId,
     step: input.step,
     attempt: input.attempt,
-    status: StepRunStatus.pending,
+    status,
     context: input.context,
-    feedback: null,
+    feedback,
     created_at: now,
     updated_at: now,
   };
 
   db.insert(stepRuns).values(row).run();
   return row;
+}
+
+export async function createStepRun(
+  db: Db,
+  input: CreateStepRunInput,
+): Promise<StepRun> {
+  return insertStepRun(db, input, 'createStepRun', StepRunStatus.pending, null);
+}
+
+export async function createFailedStepRun(
+  db: Db,
+  input: CreateStepRunInput,
+  feedback: string,
+): Promise<StepRun> {
+  return insertStepRun(
+    db,
+    input,
+    'createFailedStepRun',
+    StepRunStatus.failed,
+    feedback,
+  );
 }
 
 export async function updateStepRun(
@@ -326,38 +348,4 @@ export async function countStepRunsForIssueStep(
     .get();
 
   return row?.n ?? 0;
-}
-
-export interface OpenStepRunRow {
-  id: string;
-  context: string;
-  status: StepRunStatus;
-}
-
-const OPEN_STEP_RUN_STATUSES: StepRunStatus[] = [
-  StepRunStatus.pending,
-  StepRunStatus.running,
-];
-
-export async function listOpenStepRunsByIssueContext(
-  db: Db,
-  issueId: string,
-  context: string,
-): Promise<OpenStepRunRow[]> {
-  return db
-    .select({
-      id: stepRuns.id,
-      context: stepRuns.context,
-      status: stepRuns.status,
-    })
-    .from(stepRuns)
-    .where(
-      and(
-        eq(stepRuns.issue_id, issueId),
-        eq(stepRuns.context, context),
-        inArray(stepRuns.status, OPEN_STEP_RUN_STATUSES),
-      ),
-    )
-    .orderBy(asc(stepRuns.created_at), asc(sql`rowid`))
-    .all();
 }

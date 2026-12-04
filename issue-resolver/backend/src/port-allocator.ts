@@ -70,7 +70,8 @@ function rawRangePort(raw: string | undefined): string {
 }
 
 export function devPortWindowDescription(): string {
-  const managed = `управляемый диапазон ${MANAGED_RANGE_START}–${MANAGED_RANGE_END}`;  const override = portWindowFromEnv(process.env);
+  const managed = `управляемый диапазон ${MANAGED_RANGE_START}–${MANAGED_RANGE_END}`;
+  const override = portWindowFromEnv(process.env);
   if (override !== null) {
     return `окно ${override.start}–${override.end}, источник ${ENV_RANGE_START}/${ENV_RANGE_END}, ${managed}`;
   }
@@ -94,7 +95,7 @@ const labelSpan = overrideWindow ?? {
 
 export const PORT_RANGE_LABEL = `${labelSpan.start}–${labelSpan.end}`;
 
-export function devPortExhaustedMessage(externalBusy: number): string {
+function devPortExhaustedMessage(externalBusy: number): string {
   const size = PORT_RANGE_END - PORT_RANGE_START + 1;
   const owned = size - externalBusy;
   return (

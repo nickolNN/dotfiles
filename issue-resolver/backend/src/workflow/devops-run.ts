@@ -323,7 +323,7 @@ export async function runDevopsAgent(
       deps.db
         .update(issues)
         .set({ dev_server_port: null, dev_server_pid: null })
-        .where(eq(issues.id, input.issueId))
+        .where(and(eq(issues.id, input.issueId), isNull(issues.dev_server_pid)))
         .run();
       releaseIssueDevPorts(input.issueId);
     }

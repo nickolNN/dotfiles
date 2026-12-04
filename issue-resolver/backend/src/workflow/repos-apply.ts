@@ -37,7 +37,6 @@ import { runDevopsAgent } from './devops-run';
 import {
   countStepRunsForIssueStep,
   createStepRun,
-  listOpenStepRunsByIssueContext,
   updateStepRun,
 } from '../repositories/step-runs.repo';
 import { listIssueRepositories } from '../repositories/issue-repositories.repo';
@@ -195,7 +194,6 @@ export async function applyRepositories(
       status: StepRunStatus.failed,
       feedback: message,
     });
-    await closeSiblingRuns(db, input.issueId, marker.id, message);
     deps.sse.publish(
       stepStatusEvent(input.issueId, sessionId, StepRunStatus.failed, {
         step: PipelineStep.devops,
@@ -392,26 +390,6 @@ async function stopIssueDevServers(
     await stopDevServerProcess(pid, hostDir);
   }
   return pids.size > 0;
-}
-
-async function closeSiblingRuns(
-  db: Db,
-  issueId: string,
-  markerId: string,
-  message: string,
-): Promise<void> {
-  const runs = await listOpenStepRunsByIssueContext(
-    db,
-    issueId,
-    REPOS_EDITED_TRIGGER,
-  );
-  for (const run of runs) {
-    if (run.id === markerId) continue;
-    await updateStepRun(db, run.id, {
-      status: StepRunStatus.failed,
-      feedback: message,
-    });
-  }
 }
 
 function dedupeRows(rows: RepositoryRow[]): RepositoryRow[] {

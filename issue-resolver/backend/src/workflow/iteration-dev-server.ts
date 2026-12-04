@@ -13,9 +13,8 @@ import type { Db } from '../db/client';
 import { nowIso } from '../db/rows';
 import { issues } from '../db/schema';
 import {
-  createStepRun,
+  createFailedStepRun,
   listStepRunsByIssue,
-  updateStepRun,
 } from '../repositories/step-runs.repo';
 import { listIssueRepositories } from '../repositories/issue-repositories.repo';
 import { listClaimedDevPorts } from '../repositories/dev-ports.repo';
@@ -41,18 +40,18 @@ async function recordRestartFailure(
   message: string,
 ): Promise<void> {
   const previous = await listStepRunsByIssue(db, issueId);
-  const marker = await createStepRun(db, {
-    issueId,
-    iterationId: null,
-    step: PipelineStep.devops,
-    attempt:
-      previous.filter((row) => row.step === PipelineStep.devops).length + 1,
-    context: DEV_SERVER_RESTART_CONTEXT,
-  });
-  await updateStepRun(db, marker.id, {
-    status: StepRunStatus.failed,
-    feedback: message,
-  });
+  await createFailedStepRun(
+    db,
+    {
+      issueId,
+      iterationId: null,
+      step: PipelineStep.devops,
+      attempt:
+        previous.filter((row) => row.step === PipelineStep.devops).length + 1,
+      context: DEV_SERVER_RESTART_CONTEXT,
+    },
+    message,
+  );
 }
 
 async function failDevServerRestart(

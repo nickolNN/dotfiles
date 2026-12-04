@@ -51,11 +51,7 @@ function livePid(): number {
 
 afterEach(async () => {
   for (const child of children.splice(0)) {
-    try {
-      child.kill('SIGKILL');
-    } catch {
-      // уже завершён
-    }
+    child.kill('SIGKILL');
   }
   vi.mocked(remoteBranchState).mockReset();
   vi.mocked(remoteBranchState).mockResolvedValue('exists');

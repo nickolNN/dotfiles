@@ -34,6 +34,10 @@ import {
   resetPortAllocator,
 } from '../src/port-allocator';
 import { DEV_SERVER_RESTART_CONTEXT } from '../src/workflow/iteration-dev-server';
+import {
+  statementsWriting,
+  tracedDb,
+} from './fixtures/traced-db';
 import { InMemorySseHub } from '../src/sse/hub';
 import {
   PipelineStep,
@@ -146,8 +150,8 @@ function killGroup(pid: number): void {
   } catch {
     try {
       process.kill(pid, 'SIGKILL');
-    } catch {
-      // already gone
+    } catch (error) {
+      void error;
     }
   }
 }
@@ -270,7 +274,6 @@ function zombieChildPid(): number | null {
         return pid;
       }
     } catch {
-      // потомок ещё не завершился
     }
   }
   return null;
@@ -784,6 +787,30 @@ describe('restartDevServerForIteration — отказ выделения пор�
     expect(failures.every((run) => run.status === StepRunStatus.failed)).toBe(
       true,
     );
+  });
+
+  it('строка причины рождается уже терминальной: один insert step_runs, ни одного update', async () => {
+    const root = tempRoot();
+    const trace: string[] = [];
+    const db = tracedDb(join(root, 'trace.db'), trace);
+    const { issueId } = seedIssue(db, root);
+    makeClonedRepo(join(root, issueId, 'app'));
+    seedRepositoryRow(db, issueId, { dev_server: true });
+    await occupyDevPortWindow();
+
+    const mark = trace.length;
+    await restart(db, root, issueId);
+
+    const after = trace.slice(mark);
+
+    expect(statementsWriting(after, 'step_runs', 'INSERT')).toHaveLength(1);
+    expect(statementsWriting(after, 'step_runs', 'UPDATE')).toEqual([]);
+
+    const failures = restartFailures(db);
+
+    expect(failures).toHaveLength(1);
+    expect(failures[0].status).toBe(StepRunStatus.failed);
+    expect(String(failures[0].feedback).length).toBeGreaterThan(0);
   });
 
   it('успешный рестарт не оставляет строку причины', async () => {

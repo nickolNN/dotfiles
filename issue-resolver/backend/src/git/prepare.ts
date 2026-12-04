@@ -1,5 +1,5 @@
-import { existsSync } from 'node:fs';
-import { mkdir } from 'node:fs/promises';
+import { existsSync, readdirSync } from 'node:fs';
+import { mkdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import {
   SESSION_HEARTBEAT_MS,
@@ -22,14 +22,16 @@ export async function prepareRepos(
     const baseBranch = input.baseBranches[i] ?? 'main';
     input.onRepoProgress?.(repoUrl, WorkspaceProgressStatus.running);
 
+    const repoPath = path.join(input.workspacePath, repoName(repoUrl));
+    const targetWasEmpty =
+      !existsSync(repoPath) || readdirSync(repoPath).length === 0;
+
     const heartbeat = setInterval(() => {
       input.onRepoProgress?.(repoUrl, WorkspaceProgressStatus.running);
     }, SESSION_HEARTBEAT_MS);
     heartbeat.unref?.();
 
     try {
-      const repoPath = path.join(input.workspacePath, repoName(repoUrl));
-
       if (existsSync(path.join(repoPath, '.git'))) {
         repoWorkspaces.push({ repoUrl, path: repoPath, branch: baseBranch });
         input.onRepoProgress?.(repoUrl, WorkspaceProgressStatus.done);
@@ -69,6 +71,13 @@ export async function prepareRepos(
 
       repoWorkspaces.push({ repoUrl, path: repoPath, branch: baseBranch });
       input.onRepoProgress?.(repoUrl, WorkspaceProgressStatus.done);
+    } catch (error) {
+      if (targetWasEmpty) {
+        await rm(repoPath, { recursive: true, force: true }).catch(
+          () => undefined,
+        );
+      }
+      throw error;
     } finally {
       clearInterval(heartbeat);
     }

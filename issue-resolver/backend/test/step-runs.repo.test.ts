@@ -23,7 +23,6 @@ import {
   getLatestDevopsRun,
   getLatestSyntheticDevopsRun,
   getStepRun,
-  listOpenStepRunsByIssueContext,
   listStepRunsByIssue,
   listStepRunsByIteration,
   listStepRunsWithLog,
@@ -821,72 +820,6 @@ describe('countStepRunsForIssueStep — номер попытки без чте�
     });
 
     expect(await countStepRunsForIssueStep(db, issueId, 'devops')).toBe(3);
-  });
-});
-
-describe('listOpenStepRunsByIssueContext — закрытие маркеров без транскрипта', () => {
-  it('отдаёт id, context, status только незакрытых строк своего контекста', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'ir-open-runs-'));
-    const trace: string[] = [];
-    const db = tracedDb(join(dir, 'trace.db'), trace);
-    const issueId = seedIssueOnly(db);
-    const open = await createStepRun(db, {
-      issueId,
-      iterationId: null,
-      step: 'devops',
-      attempt: 1,
-      context: SyntheticDevopsContext.repos_edited,
-    });
-    const closed = await createStepRun(db, {
-      issueId,
-      iterationId: null,
-      step: 'devops',
-      attempt: 2,
-      context: SyntheticDevopsContext.repos_edited,
-    });
-    await updateStepRun(db, closed.id, { status: StepRunStatus.success });
-    const otherContext = await createStepRun(db, {
-      issueId,
-      iterationId: null,
-      step: 'devops',
-      attempt: 3,
-      context: SyntheticDevopsContext.dev_server_restart,
-    });
-    db.update(stepRuns)
-      .set({
-        events: Array.from({ length: 200 }, (_unused, index) => ({
-          type: 'text' as const,
-          text: `x${index}`.padEnd(256, 'x'),
-        })),
-      })
-      .where(eq(stepRuns.id, open.id))
-      .run();
-
-    const mark = trace.length;
-    const rows = await listOpenStepRunsByIssueContext(
-      db,
-      issueId,
-      SyntheticDevopsContext.repos_edited,
-    );
-    const path = trace.slice(mark).join('\n');
-
-    expect(rows.map((row) => row.id)).toEqual([open.id]);
-    expect(rows[0]).toEqual({
-      id: open.id,
-      context: SyntheticDevopsContext.repos_edited,
-      status: StepRunStatus.pending,
-    });
-    expect(Object.keys(rows[0] ?? {}).sort()).toEqual([
-      'context',
-      'id',
-      'status',
-    ]);
-    expect(path).not.toContain('"events"');
-    expect(
-      (await getStepRun(db, otherContext.id))?.status,
-    ).toBe(StepRunStatus.pending);
-
-    rmSync(dir, { recursive: true, force: true });
   });
 });
 
