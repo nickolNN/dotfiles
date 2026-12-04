@@ -1,10 +1,19 @@
 import { randomUUID } from 'node:crypto';
-import { spawn } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
+import { spawn, type ChildProcess } from 'node:child_process';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createServer } from 'node:http';
-import { afterEach, describe, expect, it } from 'vitest';
+import { createServer, type Server } from 'node:http';
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import type {
   IterationRunDeps,
@@ -15,7 +24,13 @@ import { isProcessAlive } from '../src/workflow/dev-server';
 import type { Db } from '../src/db/client';
 import { createDb } from '../src/db/client';
 import { issueRepositories, issues } from '../src/db/schema';
-import { allocateDevPort, resetPortAllocator } from '../src/port-allocator';
+import {
+  allocateDevPort,
+  isDevPortFree,
+  PORT_RANGE_START,
+  releaseIssueDevPorts,
+  resetPortAllocator,
+} from '../src/port-allocator';
 import { InMemorySseHub } from '../src/sse/hub';
 import { WorkspaceProgressStatus } from '@issue-resolver/shared';
 import type { SSEEvent } from '@issue-resolver/shared';
@@ -32,8 +47,12 @@ function tempRoot(): string {
   return root;
 }
 
-afterEach(() => {
+afterEach(async () => {
+  await drainChildren();
+  await drainListeners();
+  killRecordedDevServers();
   resetPortAllocator();
+  expect(await portsStillBusy()).toEqual([]);
   for (const root of roots.splice(0)) {
     rmSync(root, { recursive: true, force: true });
   }
@@ -97,11 +116,13 @@ function writeDevServerScript(repoDir: string, body: string): void {
 }
 
 async function spawnDetachedSleeper(cwd: string): Promise<number> {
-  const child = spawn('sleep', ['30'], {
-    cwd,
-    detached: true,
-    stdio: 'ignore',
-  });
+  const child = trackChild(
+    spawn('sleep', ['30'], {
+      cwd,
+      detached: true,
+      stdio: 'ignore',
+    }),
+  );
   child.unref();
   const pid = child.pid ?? 0;
   const deadline = Date.now() + 2000;
@@ -124,9 +145,115 @@ function killGroup(pid: number): void {
   }
 }
 
+const trackedChildren = new Map<number, ChildProcess>();
+const trackedListeners: Server[] = [];
+const portsFreeAtStart: number[] = [];
+const PORT_WINDOW_SIZE = 20;
+
+function trackChild<T extends ChildProcess>(child: T): T {
+  const pid = child.pid ?? 0;
+  if (pid > 0) {
+    trackedChildren.set(pid, child);
+    child.once('exit', () => trackedChildren.delete(pid));
+  }
+  return child;
+}
+
+function trackListener<T extends Server>(server: T): T {
+  trackedListeners.push(server);
+  return server;
+}
+
+async function drainChildren(): Promise<void> {
+  await Promise.all(
+    [...trackedChildren.values()].map(
+      (child) =>
+        new Promise<void>((resolve) => {
+          if (child.exitCode !== null || child.signalCode !== null) {
+            resolve();
+            return;
+          }
+          const timer = setTimeout(resolve, 1000);
+          child.once('exit', () => {
+            clearTimeout(timer);
+            resolve();
+          });
+          killGroup(child.pid ?? 0);
+        }),
+    ),
+  );
+  trackedChildren.clear();
+}
+
+async function drainListeners(): Promise<void> {
+  await Promise.all(
+    trackedListeners.splice(0).map(
+      (server) =>
+        new Promise<void>((resolve) => {
+          if (!server.listening) {
+            resolve();
+            return;
+          }
+          server.close(() => resolve());
+        }),
+    ),
+  );
+}
+
+function pidFilesUnder(dir: string): string[] {
+  const found: string[] = [];
+  let entries;
+  try {
+    entries = readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return found;
+  }
+  for (const entry of entries) {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) found.push(...pidFilesUnder(path));
+    else if (entry.name === '.dev-server.pid') found.push(path);
+  }
+  return found;
+}
+
+function killRecordedDevServers(): void {
+  for (const root of roots) {
+    for (const file of pidFilesUnder(root)) {
+      const pid = Number(readFileSync(file, 'utf8').trim());
+      if (Number.isInteger(pid) && pid > 0) killGroup(pid);
+    }
+  }
+}
+
+async function portsStillBusy(deadlineMs = 2000): Promise<number[]> {
+  const deadline = Date.now() + deadlineMs;
+  let busy: number[] = [];
+  for (;;) {
+    busy = [];
+    for (const port of portsFreeAtStart) {
+      if (!(await isDevPortFree(port))) busy.push(port);
+    }
+    if (busy.length === 0 || Date.now() >= deadline) return busy;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
+beforeAll(async () => {
+  portsFreeAtStart.push(...(await freePortsInWindow()));
+});
+
+async function freePortsInWindow(): Promise<number[]> {
+  const free: number[] = [];
+  for (let index = 0; index < PORT_WINDOW_SIZE; index += 1) {
+    const port = PORT_RANGE_START + index;
+    if (await isDevPortFree(port)) free.push(port);
+  }
+  return free;
+}
+
 function zombieChildPid(): number | null {
   if (!existsSync('/proc')) return null;
-  const child = spawn('/bin/sh', ['-c', 'exit 0'], { stdio: 'ignore' });
+  const child = trackChild(spawn('/bin/sh', ['-c', 'exit 0'], { stdio: 'ignore' }));
   const pid = child.pid ?? 0;
   const deadline = Date.now() + 2000;
   while (Date.now() < deadline) {
@@ -261,7 +388,9 @@ describe('restartDevServerForIteration — точка входа из issue_repo
     makeClonedRepo(repoDir);
     seedRepositoryRow(db, issueId, { dev_server: true });
     const stored = await allocateDevPort(issueId);
-    const squatter = createServer((_request, response) => response.end('busy'));
+    const squatter = trackListener(
+      createServer((_request, response) => response.end('busy')),
+    );
     await new Promise<void>((resolve) => squatter.listen(stored, '127.0.0.1', () => resolve()));
     db.update(issues)
       .set({ dev_server_port: stored, dev_server_pid: null })
@@ -367,9 +496,11 @@ describe('restartDevServerForIteration — точка входа из issue_repo
 
 describe('isProcessAlive — живой, зомби, несуществующий', () => {
   it('потомок, заблокированный на чтении stdin, жив, после exit — мёртв', async () => {
-    const child = spawn('/bin/sh', ['-c', 'read _'], {
-      stdio: ['pipe', 'ignore', 'ignore'],
-    });
+    const child = trackChild(
+      spawn('/bin/sh', ['-c', 'read _'], {
+        stdio: ['pipe', 'ignore', 'ignore'],
+      }),
+    );
     const pid = child.pid ?? 0;
     const deadline = Date.now() + 2000;
     while (!existsSync(`/proc/${pid}`) && Date.now() < deadline) {
@@ -393,7 +524,7 @@ describe('isProcessAlive — живой, зомби, несуществующи�
   });
 
   it('несуществующий и нулевой pid считаются мёртвыми', async () => {
-    const child = spawn('/bin/sh', ['-c', 'exit 3'], { stdio: 'ignore' });
+    const child = trackChild(spawn('/bin/sh', ['-c', 'exit 3'], { stdio: 'ignore' }));
     const pid = child.pid ?? 0;
     await new Promise((resolve) => child.once('exit', resolve));
 
@@ -452,5 +583,20 @@ describe('restartDevServerForIteration — старт только точки в
     const row = issueRow(db, issueId);
     expect(row?.dev_server_port).toBeNull();
     expect(row?.dev_server_pid).toBeNull();
+  });
+});
+
+describe('изоляция портов внутри файла', () => {
+  it('файл не оставляет занятых портов, и освобождённая выдача возвращается в пул', async () => {
+    const stillFree: number[] = [];
+    for (const port of portsFreeAtStart) {
+      if (await isDevPortFree(port)) stillFree.push(port);
+    }
+    expect(stillFree).toEqual(portsFreeAtStart);
+
+    const first = await allocateDevPort('isolation-pin-first');
+    releaseIssueDevPorts('isolation-pin-first');
+    expect(await allocateDevPort('isolation-pin-second')).toBe(first);
+    releaseIssueDevPorts('isolation-pin-second');
   });
 });
