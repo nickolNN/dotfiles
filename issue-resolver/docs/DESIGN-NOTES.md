@@ -705,6 +705,20 @@ repository added by editing a live task.
   rather than the route so the next caller cannot forget it. A failed restart row also has to
   be created already terminal: a `pending` row would keep the busy gate closed until
   `SESSION_STALE_MS` even though nothing is running.
+- Saving an unchanged list repairs a checkout that is missing. The delta of an idempotent
+  Save is empty, and before this it returned 200 having done nothing — so a row whose clone
+  had died (a transfer killed by the old five-minute limit) had no recovery from the
+  repositories panel: the row was in the database, the directory was absent, and the delta
+  said "no change". An empty delta now re-transfers the stored rows whose `<dir>/.git` is
+  missing, using the same predicate `git/prepare.ts` uses to skip a checkout, so "absent"
+  here and "present" there cannot disagree. Three deliberate limits: it fires **only** on an
+  empty delta (a non-empty one stays delta-only, which a route test already pins); it is
+  transfer-only, so install, DevOps and the dev server stay driven by the delta and an
+  idempotent Save never spawns an agent; and it deletes nothing — a directory without `.git`
+  may hold artifacts, the repair only writes where a clone is missing. The gate is disk
+  presence, **not** `bootstrap_enabled`: the production row that needed it was
+  bootstrap-disabled and entry-disabled, so the obvious gate would have skipped exactly the
+  row that was broken.
 - `runDevopsAgent` derives the workspace paths, the run-instructions store and the
   stored port *before* opening the session, so `startDevopsSession` is the last statement
   that can fail outside its `try`. That order is the fix for a permanent lockout: the
@@ -758,9 +772,14 @@ repository added by editing a live task.
   DevOps path, where the port is recorded (`devops-run.ts`) long before `DEV_SERVER.sh` runs.
   Holding the port with a keep-alive listener was rejected: the dev server binds
   `0.0.0.0:PORT`, so the holder would guarantee `EADDRINUSE` for the launch it protects. The
-  cheap fix, left as a follow-up, is to consult `issues.dev_server_port`, which already records
-  a claim as soon as it is made — passed in by the caller (`devops-run.ts` holds `db` and the
-  issue id), so the allocator keeps reading no database at all.
+  cheap fix, taken: the callers pass the claims other tasks already hold.
+  `listClaimedDevPorts(db, excludeIssueId)` (`repositories/dev-ports.repo.ts`) reads
+  `issues.dev_server_port` for every other issue, and `allocateDevPort`/`reserveDevPort` take it
+  as `claimedPorts` — the allocator still reads no database, the caller supplies the set. The
+  current issue is excluded on purpose: a task must be able to restart on the port it already
+  holds, and `reserveDevPort` refuses another task's claim for the same reason allocation skips
+  it. What this does *not* close: two processes reading the table in the same instant still see
+  the same empty set, so the gap narrows to the write, it does not disappear.
 - Two deliberate asymmetries: `PORT_RANGE_LABEL` stays the whole managed range, because its
   only consumer is `prompts/devops.md`, which tells the upstream agent to pick a port *outside*
   what the allocator owns — narrowing it to 25 would authorise occupying seven neighbouring
