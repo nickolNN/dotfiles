@@ -568,5 +568,17 @@ behind «Развернуть» in one shared modal frame (`components/ModalShel
 every run kind renders through `components/RunOutcome.tsx` — a new kind is a
 `prefix`, not a fourth renderer.
 
+A finished run is hydrated once per `(runId, updatedAt)`, not on every poll: the
+key lives in `hydrateLaggingRun`, is marked when the fetch starts and released if
+it fails, and is cleared when the panel resets. Measured on an open task page:
+~8.2 MB/min of run JSON became zero, with the 4 s status cadence unchanged and the
+expanded log identical. Workspace preparation repaints the task when it finishes
+(`ready` or `error`), because the transfer creates the task folder before the
+first byte and a single save-triggered refetch used to race it.
+
+The repositories editor is two files — `RepositoriesEditModal.tsx` (frame) and
+`RepositoriesEditor.tsx` (rows) — with pure helpers in `task-detail/format.ts` and
+fixed text in `task-detail/constants.ts`.
+
 Statuses shown by the UI come from `shared/src/status.ts`: `TaskStatus`,
 `StepRunStatus`, `StepReportStatus`.

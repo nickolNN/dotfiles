@@ -259,6 +259,23 @@ the migration and an old one must gain the column before the index.
   DevOps agent, which is only run for bootstrap rows, so the gate has to be rejected
   at validation (`400`) rather than stored as a checkbox that starts nothing.
 
+### Follow-ups deliberately left out of this wave
+
+- **A signal-killed clone still leaves an accepted corpse.** Cleanup covers a transfer that
+  throws inside `prepareRepos`; a clone killed by OOM or a container stop never reaches the catch,
+  and the reuse gate treats `.git` as proof of completion. Measured on `kill -9` at 2 / 3.5 / 4.5 /
+  5.5 s: the target keeps `.git` with an empty worktree and `git rev-parse --verify HEAD` fails, so
+  a corpse is detectable. Costs: `existsSync` 0.7 µs, `rev-parse` 3.3 ms, `fsck --connectivity-only`
+  24 ms on 382 MB (~0.3–1 s at 5 GB) — per-read `rev-parse` would add ~330 ms to one `GET /issues`
+  over 50 issues × 2 rows. Recommended shape: a marker at
+  `<target>/.git/issue-resolver-workspace-ready`, with legacy checkouts accepted and backfilled on
+  the write path, so the flag, the repair predicate and the reuse gate keep one stat-based
+  definition. It is its own change: it must edit the gate, `missingCheckouts` and the mapper
+  together.
+- **`updateStepRun` reads the whole row back**, `events` included, three times per apply and once
+  per progress heartbeat, across 20 call sites in 14 files. Narrowing it is a separate change with
+  its own acceptance.
+
 ### `workspace_missing` means a missing checkout, not a missing folder
 
 `workspace_missing` is true when at least one stored repository has no
@@ -752,7 +769,9 @@ repository added by editing a live task.
   it is transferring every `SESSION_HEARTBEAT_MS`, so neither a long install nor a clone that
   runs for twenty minutes looks orphaned to the gate above. When the DevOps agent runs it
   creates its own row as usual — one edit can therefore leave two `repos-edited` rows, the
-  apply and the agent.
+  apply and the agent. A failed start leaves the agent row `failed`; a row the agent still
+  owns is left alone — the sibling sweep that used to close other people's rows is gone,
+  because a zombie `running` marker with a later rowid silenced the failure notice.
 - A synthetic `devops` row must never be mistaken for a DevOps run. `step_runs.context` holds
   the trigger for real runs and a marker name for synthetic ones (`repos-edited` from the
   apply, `dev-server-restart` from a failed dev-server restart), and `getLatestStepRunForIssue`
@@ -806,8 +825,9 @@ repository added by editing a live task.
   between registration and the `try` left the issue permanently active — every later
   devops run then returned early through `skipIfActive` without an error, and this route
   kept answering 409 `devops_active`. A throw inside `startDevopsSession` propagates to
-  `applyRepositories`, whose `failApply` closes both its marker and the half-written
-  session row. `activeDevopsRuns` still has no exported reset (ports have
+  `applyRepositories`. The row's owner is its only writer: `startDevopsSession` closes the
+  row it created, with the real reason, and then propagates; `failApply` closes its own
+  marker and nothing else. `activeDevopsRuns` still has no exported reset (ports have
   `resetPortAllocator`), so a case that needs a *foreign* active run fabricates one and its
   `afterEach` forgets it — that gap is real and is a separate fix in `devops-session.ts`,
   but it was **not** the cause of the evening's failures: `devops-run.test.ts` ran first in
