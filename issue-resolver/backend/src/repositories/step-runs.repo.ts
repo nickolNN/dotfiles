@@ -251,6 +251,7 @@ export async function getLatestSyntheticDevopsRun(
       .from(stepRuns)
       .where(and(...filters))
       .orderBy(desc(stepRuns.created_at), desc(sql`rowid`))
+      .limit(1)
       .get() ?? null
   );
 }
