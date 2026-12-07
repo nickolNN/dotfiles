@@ -44,7 +44,6 @@ function statsOfCompletedRun(
     if (run.iteration_id !== iteration?.id) continue;
     const stats = run.stats;
     if (!stats) continue;
-    numbers.hasTokenStats = true;
     numbers.tokensInput += stats.tokens?.input ?? 0;
     numbers.tokensOutput += stats.tokens?.output ?? 0;
     numbers.tokensCache +=
@@ -54,8 +53,15 @@ function statsOfCompletedRun(
     }
   }
 
+  const hasTokens =
+    numbers.tokensInput > 0 ||
+    numbers.tokensOutput > 0 ||
+    numbers.tokensCache > 0;
+
+  numbers.hasTokenStats = hasTokens;
+
   numbers.avgSpeed =
-    speeds.length > 0
+    hasTokens && speeds.length > 0
       ? speeds.reduce((sum, speed) => sum + speed, 0) / speeds.length
       : null;
   return numbers;
@@ -106,22 +112,28 @@ function TokensInline(data: IssueStatsData) {
   return (
     <>
       <span
-        aria-label={`${formatTokens(data.tokensInput)} входящих токенов`}
+        data-testid="tokens-input"
         title={`${formatTokens(data.tokensInput)} входящих`}
       >
-        ↓{formatTokens(data.tokensInput)}
+        <span aria-hidden="true">↓</span>
+        {formatTokens(data.tokensInput)}
+        <span className="sr-only"> входящих токенов</span>
       </span>{' '}
       <span
-        aria-label={`${formatTokens(data.tokensOutput)} исходящих токенов`}
+        data-testid="tokens-output"
         title={`${formatTokens(data.tokensOutput)} исходящих`}
       >
-        ↑{formatTokens(data.tokensOutput)}
+        <span aria-hidden="true">↑</span>
+        {formatTokens(data.tokensOutput)}
+        <span className="sr-only"> исходящих токенов</span>
       </span>{' '}
       <span
-        aria-label={`${formatTokens(data.tokensCache)} кеш-токенов`}
+        data-testid="tokens-cache"
         title={`${formatTokens(data.tokensCache)} кеш`}
       >
-        ⤓{formatTokens(data.tokensCache)}
+        <span aria-hidden="true">⤓</span>
+        {formatTokens(data.tokensCache)}
+        <span className="sr-only"> кеш-токенов</span>
       </span>
     </>
   );

@@ -33,7 +33,13 @@ export async function installAndServe(
       status: WorkspaceProgressStatus.running,
     });
     try {
-      await deps.git.installDependencies([workspace.path]);
+      await deps.git.installDependencies([workspace.path], (_path, status) =>
+        onProgress?.({
+          step: WorkspaceProgressStep.installing,
+          repo: repoName,
+          status,
+        }),
+      );
     } catch (error) {
       for (const issueRepositoryId of generatedRows) {
         runInstructions?.saveFailed(issueRepositoryId);

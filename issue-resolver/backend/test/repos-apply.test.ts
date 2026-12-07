@@ -9,15 +9,17 @@ import type { Db } from '../src/db/client';
 import { createDb } from '../src/db/client';
 import { issueRepositories, issues, iterations, stepRuns } from '../src/db/schema';
 import { FakeGitService } from '../src/git/service';
+import type { GitPrepareInput } from '../src/git/types';
 import { InMemorySseHub } from '../src/sse/hub';
 import type { SSEEvent } from '@issue-resolver/shared';
 import type { DevOpsAgent, DevOpsResult } from '../src/workflow/devops';
 import type { DevOpsFactory } from '../src/workflow/engine';
+import { applyRepositories } from '../src/workflow/repos-apply';
+import { claimWorkspacePrepare } from '../src/workflow/prepare-claim';
 import {
-  applyRepositories,
   repositoriesDelta,
   type RepositoryRow,
-} from '../src/workflow/repos-apply';
+} from '../src/workflow/repos-delta';
 import { runDevopsAgent } from '../src/workflow/devops-run';
 import { tracedDb } from './fixtures/traced-db';
 
@@ -51,6 +53,10 @@ function row(url: string, extra: Partial<RepositoryRow> = {}): RepositoryRow {
     dev_server: false,
     ...extra,
   };
+}
+
+function preparedUrls(prepare: GitPrepareInput): string[] {
+  return prepare.repositories.map((repo) => repo.repository_url);
 }
 
 function nameOf(url: string): string {
@@ -347,7 +353,7 @@ describe('applyRepositories', () => {
     await applyRepositories(db, makeDeps(root, calls, git), { issueId, before });
 
     expect(git.prepares).toHaveLength(1);
-    expect(git.prepares[0].repoUrls).toEqual([REPO_B]);
+    expect(preparedUrls(git.prepares[0])).toEqual([REPO_B]);
     expect(git.dependenciesInstalled).toEqual([[join(root, issueId, nameOf(REPO_B))]]);
     expect(calls.map((c) => c.repoUrl)).toEqual([REPO_B]);
   });
@@ -391,8 +397,8 @@ describe('applyRepositories', () => {
     });
 
     expect(git.prepares).toHaveLength(1);
-    expect(git.prepares[0].repoUrls).toEqual([REPO_A]);
-    expect(git.prepares[0].baseBranches).toEqual(['main']);
+    expect(preparedUrls(git.prepares[0])).toEqual([REPO_A]);
+    expect(git.prepares[0].repositories.map((repo) => repo.base_branch)).toEqual(['main']);
     expect(git.prepares[0].workspacePath).toBe(join(root, issueId));
     expect(git.dependenciesInstalled).toEqual([]);
     expect(calls).toEqual([]);
@@ -423,8 +429,117 @@ describe('applyRepositories', () => {
     });
 
     expect(git.prepares).toHaveLength(1);
-    expect(git.prepares[0].repoUrls).toEqual([REPO_B]);
+    expect(preparedUrls(git.prepares[0])).toEqual([REPO_B]);
     expect(calls).toEqual([]);
+  });
+
+  it('клон под другим именем не считается пропавшим и не будит apply', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'ir-apply-'));
+    roots.push(root);
+    const db = createDb(':memory:');
+    const rows = [row(REPO_A)];
+    const issueId = seed(db, root);
+    writeRows(db, issueId, rows);
+    const nested = join(root, issueId, 'reference', 'alpha');
+    mkdirSync(join(nested, '.git'), { recursive: true });
+    writeFileSync(
+      join(nested, '.git', 'config'),
+      `[remote "origin"]\n\turl = ${REPO_A}\n`,
+    );
+    const calls: DevopsCall[] = [];
+    const git = new FakeGitService();
+
+    await applyRepositories(db, makeDeps(root, calls, git), {
+      issueId,
+      before: rows,
+    });
+
+    expect(git.prepares).toEqual([]);
+    expect(calls).toEqual([]);
+    expect(devopsRuns(db, issueId)).toEqual([]);
+  });
+
+  it('shallow-клон build-репы чинится переносом, reference-репа остаётся как есть', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'ir-apply-'));
+    roots.push(root);
+    const db = createDb(':memory:');
+    const build = row(REPO_A);
+    const reference = row(REPO_B, { bootstrap_enabled: false });
+    const issueId = seed(db, root);
+    writeRows(db, issueId, [build, reference]);
+    for (const [repositoryUrl, dirName] of [
+      [REPO_A, 'alpha-nest'],
+      [REPO_B, 'beta-nest'],
+    ] as const) {
+      const nested = join(root, issueId, 'reference', dirName);
+      mkdirSync(join(nested, '.git'), { recursive: true });
+      writeFileSync(
+        join(nested, '.git', 'config'),
+        `[remote "origin"]\n\turl = ${repositoryUrl}\n`,
+      );
+      writeFileSync(join(nested, '.git', 'shallow'), 'abc123\n');
+    }
+    const calls: DevopsCall[] = [];
+    const git = new FakeGitService();
+
+    await applyRepositories(db, makeDeps(root, calls, git), {
+      issueId,
+      before: [build, reference],
+    });
+
+    expect(git.prepares).toHaveLength(1);
+    expect(preparedUrls(git.prepares[0])).toEqual([REPO_A]);
+    expect(git.prepares[0].repositories).toEqual([
+      expect.objectContaining({
+        repository_url: REPO_A,
+        bootstrap_enabled: true,
+      }),
+    ]);
+    expect(calls).toEqual([]);
+  });
+
+  it('заблокированный devops закрывает маркер skipped с причиной', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'ir-apply-'));
+    roots.push(root);
+    const db = createDb(':memory:');
+    const after = [row(REPO_A)];
+    const issueId = seed(db, root, after);
+    writeRows(db, issueId, after);
+    const git = new FakeGitService();
+    const calls: DevopsCall[] = [];
+    const { hub, events } = recordingHub();
+    const errorSpy = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+    const releasePrepare = claimWorkspacePrepare(issueId);
+
+    try {
+      await applyRepositories(db, makeDeps(root, calls, git, hub), {
+        issueId,
+        before: [],
+      });
+    } finally {
+      releasePrepare();
+      errorSpy.mockRestore();
+    }
+
+    expect(calls).toEqual([]);
+    expect(devopsRuns(db, issueId)).toEqual([
+      { status: StepRunStatus.skipped, context: 'repos-edited', step: 'devops' },
+    ]);
+    const run = db
+      .select({ feedback: stepRuns.feedback })
+      .from(stepRuns)
+      .where(eq(stepRuns.issue_id, issueId))
+      .get();
+    expect(run?.feedback).toBe('идёт подготовка рабочей папки');
+    expect(
+      progressEvents(events).filter(
+        (data) => data.step === 'devops' && data.message === 'пропущен',
+      ),
+    ).toEqual([
+      { step: 'devops', repo: nameOf(REPO_A), status: 'warning', message: 'пропущен' },
+    ]);
   });
 
   it('провал повторного переноса закрывает маркер failed с причиной', async () => {
@@ -491,7 +606,7 @@ describe('applyRepositories', () => {
     await applyRepositories(db, makeDeps(root, calls, git), { issueId, before });
 
     expect(git.prepares).toHaveLength(1);
-    expect(git.prepares[0].repoUrls).toEqual([REPO_B]);
+    expect(preparedUrls(git.prepares[0])).toEqual([REPO_B]);
   });
 
   it('перезапуск при смене точки входа использует сохранённый порт', async () => {

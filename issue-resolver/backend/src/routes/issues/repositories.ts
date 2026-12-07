@@ -26,10 +26,8 @@ import { resolveRepositoryInput } from './repository-input';
 import { setDevServerExclusive } from '../../repositories/issue-repositories.repo';
 import { RemoteBranchState, remoteBranchState } from '../../git/ls-remote';
 import { isDevopsRunActive } from '../../workflow/run-iteration.service';
-import {
-  applyRepositories,
-  type RepositoryRow,
-} from '../../workflow/repos-apply';
+import { applyRepositories } from '../../workflow/repos-apply';
+import type { RepositoryRow } from '../../workflow/repos-delta';
 
 export { RepositoryEditError };
 export type { RepositoryEditErrorCode };

@@ -13,6 +13,7 @@ export {
   isDevopsRunActive,
   DEVOPS_RUN_HEARTBEAT_MS,
 } from './devops-session';
+export { isWorkspacePreparing } from './prepare-claim';
 export { installWorkspaceHelpers } from './workspace-helpers';
 export {
   clearDevServerPid,

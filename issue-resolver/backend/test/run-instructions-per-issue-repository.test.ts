@@ -630,8 +630,12 @@ describe('prepareWorkspace — инструкции пишутся по id ст�
     const git = new FakeGitService();
     await prepareWith(git);
 
-    expect(git.prepares[0].repoUrls).toEqual([APP_URL, LIB_URL]);
-    expect(git.prepares[0].baseBranches).toEqual(['main', 'develop']);
+    expect(
+      git.prepares[0].repositories.map((repo) => repo.repository_url),
+    ).toEqual([APP_URL, LIB_URL]);
+    expect(
+      git.prepares[0].repositories.map((repo) => repo.base_branch),
+    ).toEqual(['main', 'develop']);
   });
 
   it('упавший install помечает failed те же id', async () => {

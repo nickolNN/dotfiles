@@ -1,8 +1,12 @@
 import type { WorkspaceProgressStatus } from '@issue-resolver/shared';
+import type { WorkingRepository } from './checkout';
+
+export interface RepoToPrepare extends WorkingRepository {
+  base_branch: string;
+}
 
 export interface GitPrepareInput {
-  repoUrls: string[];
-  baseBranches: string[];
+  repositories: RepoToPrepare[];
   workspacePath: string;
   onRepoProgress?: (
     repoUrl: string,

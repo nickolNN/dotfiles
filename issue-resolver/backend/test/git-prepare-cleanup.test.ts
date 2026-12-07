@@ -18,7 +18,7 @@ import { issueRepositories, issues } from '../src/db/schema';
 import type { GitContext } from '../src/git/exec';
 import { prepareRepos } from '../src/git/prepare';
 import { gitCachePath } from '../src/git/paths';
-import type { GitPrepareInput } from '../src/git/types';
+import type { GitPrepareInput, RepoToPrepare } from '../src/git/types';
 import { toIssue } from '../src/issues/mapper';
 
 const NOW = '2026-06-01T00:00:00.000Z';
@@ -39,10 +39,14 @@ function makeRoot(): string {
   return root;
 }
 
-function inputFor(workspacePath: string, urls: string[] = [REPO]): GitPrepareInput {
+function inputFor(
+  workspacePath: string,
+  rows: RepoToPrepare[] = [
+    { repository_url: REPO, base_branch: 'main' },
+  ],
+): GitPrepareInput {
   return {
-    repoUrls: urls,
-    baseBranches: urls.map(() => 'main'),
+    repositories: rows,
     workspacePath,
     onRepoProgress: () => undefined,
   };

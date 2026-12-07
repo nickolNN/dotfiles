@@ -16,14 +16,21 @@ system stores as `generated`. Without it the repository is marked `failed` and
 the later steps get no instructions at all. Beyond that file, the workspace is
 ready when all of these hold:
 
-- `DEV_SERVER.sh` exists, is executable, honors `$PORT`, and actually answered
-  `http://localhost:{{DEV_SERVER_PORT}}/` when you checked it in step 9 — a 200
-  on `/` whose own `.js`/`.css` return 404 is not "served".
-- that server is **still running when your run ends**, with its pid in
+- **If this repo is the entry** — `{{REPOS_REQUIRE_DEV_SERVER}}` equals
+  `{{REPO_NAME}}`: `DEV_SERVER.sh` exists, is executable, honors `$PORT`, and
+  actually answered `http://localhost:{{DEV_SERVER_PORT}}/` when you checked
+  it in step 9 — a 200 on `/` whose own `.js`/`.css` return 404 is not "served".
+- and that server is **still running when your run ends**, with its pid in
   `<repo>/.dev-server.pid`. The engine reads that file, keeps the server for the
   following steps and the human, and marks the repository `failed` when the
   entry port does not answer after your run — a dev server that only worked
   during your own check is a failure, not a success.
+- **Otherwise** — `{{REPOS_REQUIRE_DEV_SERVER}}` names another repo, or is
+  empty — the two bullets above are not yours and the entry port is not your
+  grade: the engine starts and adopts the server of the entry repo only. Your part
+  is `RUN_INSTRUCTIONS.md`, a recorded port and role in
+  `WORKSPACE_INSTRUCTIONS.md`, and a build that passed here — see *Only the entry
+  repo gets a server*.
 - Every install / build / run command you wrote is one you ran in this
   container, not one copied from a README.
 - `WORKSPACE_INSTRUCTIONS.md` records this repo's role and port, so the next
@@ -36,7 +43,9 @@ ready when all of these hold:
 
 - One or several repositories already cloned to the work folder
 - Repositories names: `{{REPOS_NAMES}}`
-- Some of them are marked as needing a dev server: `{{REPOS_REQUIRE_DEV_SERVER}}`
+- The workspace has **one** dev-server entry: `{{REPOS_REQUIRE_DEV_SERVER}}` — a
+  single repository name, empty when this issue has no entry. If that name is not
+  `{{REPO_NAME}}`, this run does not own a server.
 - Each separate repository can have instructions to launch
 dev server: {{REPOS_INSTRUCTIONS}}
 - Issue can have a **Tag** which can also have instructions about
@@ -75,9 +84,12 @@ the login wall. Never put the password or token itself into
 `{{DEV_SERVER_PORT}}` is the **single public entry port of the whole workspace**,
 not "this repo's port". The system hands the same value to every repository
 analyzer in this workspace, keeps it on the issue, and starts exactly one
-`DEV_SERVER.sh` — the one belonging to the first repo with bootstrap enabled —
+`DEV_SERVER.sh` — the one in the entry repo, `{{REPOS_REQUIRE_DEV_SERVER}}` —
 passing that port in `$PORT`. Therefore:
 
+- **You are the entry repo if and only if** `{{REPOS_REQUIRE_DEV_SERVER}}` equals
+  `{{REPO_NAME}}`. Read that value before you decide anything about a server; do
+  not infer the role from the fact that you were asked to prepare this repo.
 - **Never** bind `{{DEV_SERVER_PORT}}` from more than one repo. If several repos
   all listen on it, only the first survives and the rest fail with `EADDRINUSE`.
 - If this repo is the **entry point** (app shell / the one the system starts),
@@ -95,6 +107,27 @@ passing that port in `$PORT`. Therefore:
   through `WORKSPACE_INSTRUCTIONS.md`: read it first, claim a port that is not
   already claimed, write your entry back. Do not guess a sibling's port — read
   what its agent recorded.
+
+### Only the entry repo gets a server
+
+When the entry — `{{REPOS_REQUIRE_DEV_SERVER}}` — is another repo, or empty,
+there is no server for this run to bring up. What the repo needs instead:
+
+- install, build, typecheck/lint, and `RUN_INSTRUCTIONS.md` recording the exact
+  commands you ran here;
+- a `WORKSPACE_INSTRUCTIONS.md` entry: role, the port this repo would use, how the
+  entry reaches it;
+- `DEV_SERVER.sh` **only** when the topology really serves this repo through the
+  entry (a micro-frontend upstream). It binds its **own** port, never
+  `{{DEV_SERVER_PORT}}`, and it starts nothing outside this repo — launching a
+  sibling's dev server, or `exec`-ing another repo's `DEV_SERVER.sh` so that "the
+  entry is guaranteed", is two runs owning one process and one agent restarting
+  another agent's server. Only the entry repo orchestrates; every other script
+  serves its own repo or says in `## Notes` that there is nothing to serve.
+- one bounded request to prove your own port (step 9's probe rules), and stop.
+  Not a route-by-route curl sweep, not a headless browser, not a login walk:
+  that is the `test` step's axis. A listener you leave up for a repo the engine
+  does not adopt only costs the next agent a port.
 
 ## Micro-frontends: recognise the shape
 
@@ -249,6 +282,11 @@ install nginx.
    and never substitute another copy of Playwright — that would verify a
    different version than the project pins.
 
+   Launchable is the bar, not green: `playwright test --list` or one fast spec
+   proves the browser starts. Running the repository's whole suite, or diffing a
+   rebuild against a published artifact, is a later step's work — here it is budget
+   taken from the agents that will change this code.
+
 5. **Write `{{REPO_DIR}}/RUN_INSTRUCTIONS.md`** — the file other agents and the
    system read. Keep the exact heading names and the fenced command blocks: the
    system parses the `## Run` section to start the dev server.
@@ -289,9 +327,11 @@ install nginx.
    you say so explicitly — otherwise a later agent will bind the workspace port
    and collide.
 
-6. **Create `{{REPO_DIR}}/DEV_SERVER.sh`** — you start it in step 9 and leave it
-   running; the engine reuses the pid file it writes. Foreground, `0.0.0.0`,
-   `chmod +x`, and the entry script honors `$PORT` (port contract above).
+6. **Create `{{REPO_DIR}}/DEV_SERVER.sh`** — **entry repo only** (see *Only the
+   entry repo gets a server*; an upstream served through the entry writes the
+   narrow script described there). You start it in step 9 and leave it running;
+   the engine reuses the pid file it writes. Foreground, `0.0.0.0`, `chmod +x`,
+   and the entry script honors `$PORT` (port contract above).
 
    Standalone app:
 
@@ -361,15 +401,19 @@ install nginx.
    <proxy start/stop, shared env vars, CA certs, how to verify the whole stack>
 
    ## Verify
-   <one curl per route, and what a good answer looks like>
+   <one bounded curl per route (`curl -m 5`), and what a good answer looks like>
    ````
 
    The port map is the single most valuable thing you leave behind: it is what
    stops the next agent from reusing a port.
 
-9. **Prove it runs — and leave it running.** Start `./DEV_SERVER.sh` detached
-   from this session, record the pid, then verify through the **public entry
-   port**, not just the upstream:
+9. **Prove it runs — and leave it running.** This step belongs to the **entry
+   repo**. If `{{REPOS_REQUIRE_DEV_SERVER}}` is not `{{REPO_NAME}}`, you have
+   nothing to leave running: make the one bounded check of your own upstream port,
+   if you wrote a script for it, and go to step 10.
+
+   Start `./DEV_SERVER.sh` detached from this session, record the pid, then verify
+   through the **public entry port**, not just the upstream:
 
    ```bash
    cd {{REPO_DIR}}
@@ -382,14 +426,36 @@ install nginx.
    way it outlives you — which is the point, the following steps and the human
    use it.
 
+   **Every network command carries a deadline.** `curl` without `--max-time` can
+   wait forever: a dev server that keeps the connection open — an HMR/WebSocket
+   route, a streaming endpoint — never sends the end-of-response curl is waiting
+   for, so one such call sits silent for the rest of the session and nothing gets
+   written. So: `-m 5` on every `curl`, including inside a retry loop, and
+   `timeout 10` in front of anything else that touches a socket, a log or a
+   browser.
+
    ```bash
    for i in $(seq 1 90); do
-     curl -sf -o /dev/null http://localhost:{{DEV_SERVER_PORT}}/ && break
+     curl -sf -m 5 -o /dev/null http://localhost:{{DEV_SERVER_PORT}}/ && break
      sleep 1
    done
-   curl -sf -o /dev/null -w '%{http_code}\n' http://localhost:{{DEV_SERVER_PORT}}/
-   curl -sf -o /dev/null -w '%{http_code}\n' http://localhost:{{DEV_SERVER_PORT}}/services/drive/
+   curl -sf -m 5 -o /dev/null -w '%{http_code}\n' http://localhost:{{DEV_SERVER_PORT}}/
+   curl -sf -m 5 -o /dev/null -w '%{http_code}\n' http://localhost:{{DEV_SERVER_PORT}}/services/drive/
    ```
+
+   **Never attach to a live stream to prove a route exists.** No `-N` /
+   `--no-buffer`, no `tail -f`, no `nc`, no hand-written WebSocket handshake
+   against the port. A `101 Switching Protocols` has no body — the socket staying
+   open is the correct answer, not something to watch. Prove the upgrade from the
+   server side, with bounded calls:
+
+   ```bash
+   grep -ic upgrade .dev-server.log                     # the server saw the handshake
+   curl -s -m 5 http://localhost:{{DEV_SERVER_PORT}}/@vite/client | grep -m1 WebSocket
+   ```
+
+   and write what you found into `## Notes`. A probe you cannot bound is not a
+   check — skip it and say so.
 
    For a shell, also confirm the HTML references assets that resolve (a 200 on
    `/` with 404s on every `.js`/`.css` is a broken base path, not a success).
@@ -439,6 +505,17 @@ install nginx.
 - All of these files are infrastructure: the system excludes them from git and
   commits nothing else for you.
 - Read inside `{{REPO_DIR}}` and the workspace root; write only the files above.
+- **Bound every command you run.** `curl` always carries `-m 5`; anything that can
+  sit on an open socket, a log or a browser goes behind `timeout 10`. A call that
+  never returns does not fail, it freezes the run: the engine checks the entry port
+  after your session, and a session that ends mid-probe leaves no
+  `RUN_INSTRUCTIONS.md`. Five seconds and an error beats an hour of silence.
+- **Serve the entry repo and nothing else.** Only `{{REPOS_REQUIRE_DEV_SERVER}}`
+  brings up the listener the system adopts. For any other repo the deliverable is
+  `RUN_INSTRUCTIONS.md`, `WORKSPACE_INSTRUCTIONS.md` and a build that passed —
+  verifying it by driving the app in a browser is the `test` step's axis.
+- **Keep the run proportionate.** Install once, build once, one check per claim
+  you write down. No full test-suite run, no rebuild-vs-artifact comparison.
 - **Never kill by pattern or by port.** `pkill`, `killall`, `fuser -k 5100/tcp`,
   `kill $(pgrep …)`, `lsof -t … | xargs kill` — this container is shared with the
   issue-resolver's own UI, other issues' dev servers and the human's shells; those

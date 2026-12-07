@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FakeContainerController } from '../src/docker/controller';
 import { devOpsFactoryFor } from '../src/deps';
 import { FakeGitService } from '../src/git/service';
+import type { GitPrepareInput, GitPrepareResult } from '../src/git/service';
 import { PORT_RANGE_LABEL } from '../src/port-allocator';
 import { FakePiRunner } from '../src/pi/runner';
 import { RpcPiRunner } from '../src/pi/rpc-runner';
@@ -19,6 +20,7 @@ import {
   loadDevOpsPrompt,
   renderDevOpsPrompt,
 } from '../src/workflow/devops';
+import type { DevOpsResult } from '../src/workflow/devops';
 import { DEVOPS_SYSTEM_APPEND } from '../src/workflow/prompts';
 import type {
   RunInstructionsPort,
@@ -197,6 +199,50 @@ describe('prepareWorkspace — анализ run_instructions', () => {
     const steps = progress.map((item) => item.step);
     expect(steps.indexOf('devops')).toBeGreaterThan(steps.indexOf('cloning'));
     expect(steps.indexOf('devops')).toBeLessThan(steps.indexOf('installing'));
+  });
+
+  it('клон вне канонической папки: агент получает разрешённый путь, имя остаётся именем', async () => {
+    class NestedGitService extends FakeGitService {
+      async prepare(input: GitPrepareInput): Promise<GitPrepareResult> {
+        return {
+          repoWorkspaces: input.repositories.map((repo) => ({
+            repoUrl: repo.repository_url,
+            path: `${input.workspacePath}/reference/app-nest`,
+            branch: 'main',
+          })),
+        };
+      }
+    }
+
+    const store = new FakeRunInstructionsStore();
+    store.statuses.set(ROW_ID, RunInstructionsStatus.unknown);
+    const runs: Array<{ repoName: string; repoPath?: string }> = [];
+    const root = await tempRoot();
+
+    await prepareWorkspace(
+      {
+        container: new FakeContainerController(),
+        git: new NestedGitService(),
+        workspaceRoot: root,
+        devops: () => ({
+          async runDevOps(
+            _workspaceDir: string,
+            _repoUrl: string,
+            repoName: string,
+            _devServerPort?: number,
+            repoPath?: string,
+          ): Promise<DevOpsResult> {
+            runs.push({ repoName, repoPath });
+            return { success: true, instructions: '# Run' };
+          },
+        }),
+        runInstructions: store,
+      },
+      { id: 'issue-1' },
+      repos,
+    );
+
+    expect(runs).toEqual([{ repoName: 'app', repoPath: 'reference/app-nest' }]);
   });
 
   it('статус generated: devops запускается с кэшем в промпте и обновляет инструкции', async () => {
@@ -514,6 +560,7 @@ describe('PiDevOpsAgent', () => {
       REPO_URL,
       'app',
       5101,
+      'app',
     );
 
     expect(result).toEqual({
@@ -534,6 +581,40 @@ describe('PiDevOpsAgent', () => {
     );
   });
 
+  it('repoPath ведёт агента в чужую папку, REPO_NAME остаётся именем', async () => {
+    const root = await tempRoot();
+    const nested = join(root, 'reference', 'app-nest');
+    await mkdir(nested, { recursive: true });
+    await writeFile(join(nested, RUN_INSTRUCTIONS_FILE), '# Install\nnpm ci');
+    const template = join(root, 'devops.md');
+    await writeFile(template, 'DIR={{REPO_DIR}} NAME={{REPO_NAME}}');
+
+    const pi = new FakePiRunner();
+    const agent = new PiDevOpsAgent({
+      pi,
+      containerName: 'issue-resolver-issue-1',
+      hostWorkspaceDir: root,
+      promptPath: template,
+    });
+
+    const result = await agent.runDevOps(
+      '/workspaces/issue-1',
+      REPO_URL,
+      'app',
+      5101,
+      'reference/app-nest',
+    );
+
+    expect(result).toEqual({
+      success: true,
+      instructions: '# Install\nnpm ci',
+      stats: null,
+    });
+    expect(pi.calls[0].prompt).toContain(
+      'DIR=/workspaces/issue-1/reference/app-nest NAME=app',
+    );
+  });
+
   it('пробрасывает thinkingLevel в pi.run', async () => {
     const root = await tempRoot();
     await mkdir(join(root, 'app'), { recursive: true });
@@ -550,7 +631,7 @@ describe('PiDevOpsAgent', () => {
       promptPath: template,
     });
 
-    await agent.runDevOps('/workspaces/issue-1', REPO_URL, 'app', 5101);
+    await agent.runDevOps('/workspaces/issue-1', REPO_URL, 'app', 5101, 'app');
 
     expect(pi.calls).toHaveLength(1);
     expect(pi.calls[0].options?.thinkingLevel).toBe('xhigh');
@@ -579,6 +660,7 @@ describe('PiDevOpsAgent', () => {
       REPO_URL,
       'app',
       5101,
+      'app',
     );
 
     const args = spawnMock.mock.calls[0][1] as string[];
@@ -607,6 +689,7 @@ describe('PiDevOpsAgent', () => {
       REPO_URL,
       'app',
       5101,
+      'app',
     );
 
     expect(result.success).toBe(false);
@@ -709,6 +792,7 @@ describe('PiDevOpsAgent', () => {
       REPO_URL,
       'app',
       undefined as unknown as number,
+      'app',
     );
 
     expect(result.success).toBe(false);
@@ -743,7 +827,7 @@ describe('devOpsFactoryFor — проброс полей в pi.run', () => {
       onStderr: () => {},
     });
 
-    await agent.runDevOps('/workspaces/issue-1', REPO_URL, 'app', 5101);
+    await agent.runDevOps('/workspaces/issue-1', REPO_URL, 'app', 5101, 'app');
 
     expect(pi.calls).toHaveLength(1);
     expect(pi.calls[0].options).toMatchObject({

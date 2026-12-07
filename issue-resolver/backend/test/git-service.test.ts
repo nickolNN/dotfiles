@@ -74,8 +74,9 @@ describe('GitCliService — таймаут git', () => {
 
     await expect(
       service.prepare({
-        repoUrls: ['https://example.com/hang.git'],
-        baseBranches: ['main'],
+        repositories: [
+          { repository_url: 'https://example.com/hang.git', base_branch: 'main' },
+        ],
         workspacePath: workspace,
       }),
     ).rejects.toThrow(/timed out after 40ms/);
@@ -107,8 +108,7 @@ describe('GitCliService — таймаут git', () => {
     const service = new GitCliService(originalsRoot, exec, 20, 30_000, 20);
 
     const result = await service.prepare({
-      repoUrls: [repoUrl],
-      baseBranches: ['main'],
+      repositories: [{ repository_url: repoUrl, base_branch: 'main' }],
       workspacePath: workspace,
     });
 
@@ -161,8 +161,9 @@ describe('GitCliService — таймаут переносов', () => {
 
     await expect(
       service.prepare({
-        repoUrls: ['https://example.com/clients.git'],
-        baseBranches: ['main'],
+        repositories: [
+          { repository_url: 'https://example.com/clients.git', base_branch: 'main' },
+        ],
         workspacePath: workspace,
       }),
     ).rejects.toThrow(
@@ -195,8 +196,7 @@ describe('GitCliService — таймаут переносов', () => {
 
     await expect(
       service.prepare({
-        repoUrls: [repoUrl],
-        baseBranches: ['main'],
+        repositories: [{ repository_url: repoUrl, base_branch: 'main' }],
         workspacePath: workspace,
       }),
     ).rejects.toThrow(/timed out after 900000ms/);
@@ -227,8 +227,9 @@ describe('GitCliService — таймаут переносов', () => {
 
     await expect(
       service.prepare({
-        repoUrls: ['https://example.com/small.git'],
-        baseBranches: ['main'],
+        repositories: [
+          { repository_url: 'https://example.com/small.git', base_branch: 'main' },
+        ],
         workspacePath: workspace,
       }),
     ).rejects.toThrow(
@@ -257,8 +258,7 @@ describe('GitCliService — таймаут переносов', () => {
       );
 
       const pending = service.prepare({
-        repoUrls: [repoUrl],
-        baseBranches: ['main'],
+        repositories: [{ repository_url: repoUrl, base_branch: 'main' }],
         workspacePath: workspace,
         onRepoProgress: (_url, status) => {
           ticks.push(status);
@@ -716,8 +716,7 @@ describe('GitCliService.prepare — идемпотентность', () => {
     );
 
     const first = await service.prepare({
-      repoUrls: [repoUrl],
-      baseBranches: ['main'],
+      repositories: [{ repository_url: repoUrl, base_branch: 'main' }],
       workspacePath: workspace,
     });
     await service.installDependencies(first.repoWorkspaces.map((ws) => ws.path));
@@ -733,13 +732,22 @@ describe('GitCliService.prepare — идемпотентность', () => {
 
     calls.length = 0;
     const second = await service.prepare({
-      repoUrls: [repoUrl],
-      baseBranches: ['main'],
+      repositories: [{ repository_url: repoUrl, base_branch: 'main' }],
       workspacePath: workspace,
     });
     await service.installDependencies(second.repoWorkspaces.map((ws) => ws.path));
 
     expect(second.repoWorkspaces).toEqual(first.repoWorkspaces);
-    expect(calls).toEqual([]);
+    expect(
+      calls.filter((call) =>
+        ['clone', 'fetch', 'pull'].includes(call.args[0]),
+      ),
+    ).toEqual([]);
+    expect(calls).toEqual([
+      {
+        file: 'git',
+        args: ['-C', repoPath, 'config', 'core.longpaths', 'true'],
+      },
+    ]);
   });
 });

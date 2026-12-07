@@ -8,11 +8,13 @@ import {
   extractRepoNameFromUrl,
 } from '@issue-resolver/shared';
 import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { RUN_INSTRUCTIONS_FILE } from '../devops';
 import { workspaceContainerDirFor } from '../../workspace/paths';
 import type { BootstrapGate, RepoWorkspaces } from './bootstrap';
 import type { PrepareContext, RunInstructionsPort } from './types';
+
+const SKIPPED_PROGRESS_MESSAGE = 'пропущен';
 
 function instructionsAreCached(
   runInstructions: RunInstructionsPort,
@@ -34,6 +36,7 @@ export async function prepareRunInstructions(
 ): Promise<string[]> {
   const { deps, issueId, workspaceHostDir, spec } = ctx;
   const generatedRows: string[] = [];
+  let devopsSlotBusy = false;
   const runInstructions = deps.runInstructions;
   onProgress?.({
     step: WorkspaceProgressStep.checking_instructions,
@@ -56,7 +59,7 @@ export async function prepareRunInstructions(
           step: PipelineStep.devops,
           repo: repoName,
           status: WorkspaceProgressStatus.done,
-          message: 'пропущен',
+          message: SKIPPED_PROGRESS_MESSAGE,
         });
         continue;
       }
@@ -73,6 +76,18 @@ export async function prepareRunInstructions(
           step: WorkspaceProgressStep.checking_instructions,
           repo: repoName,
           status: WorkspaceProgressStatus.done,
+        });
+        continue;
+      }
+      if (!devopsSlotBusy && (await deps.openDevopsSession?.()) === false) {
+        devopsSlotBusy = true;
+      }
+      if (devopsSlotBusy) {
+        onProgress?.({
+          step: PipelineStep.devops,
+          repo: repoName,
+          status: WorkspaceProgressStatus.warning,
+          message: SKIPPED_PROGRESS_MESSAGE,
         });
         continue;
       }
@@ -116,6 +131,7 @@ export async function prepareRunInstructions(
         workspace.repoUrl,
         repoName,
         deps.devServerPort,
+        relative(workspaceHostDir, workspace.path),
       );
       if (result.success && result.instructions) {
         if (issueRepositoryId !== null) {

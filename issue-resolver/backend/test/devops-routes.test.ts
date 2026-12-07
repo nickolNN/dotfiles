@@ -9,7 +9,7 @@ import {
   StepRunStatus,
   SyntheticDevopsContext,
 } from '@issue-resolver/shared';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Db } from '../src/db/client';
 import { createDb } from '../src/db/client';
 import {
@@ -20,7 +20,12 @@ import {
 } from '../src/db/schema';
 import { FakeContainerController } from '../src/docker/controller';
 import { FakeGitService } from '../src/git/service';
+import {
+  claimWorkspacePrepare,
+  isWorkspacePreparing,
+} from '../src/workflow/prepare-claim';
 import { FakePiRunner } from '../src/pi/runner';
+import { SESSION_STALE_MS } from '../src/pi/session-liveness';
 import { InMemoryStepSessionRegistry } from '../src/pi/session-registry';
 import { FakeMrClient } from '../src/pr/mr';
 import type { SseHub } from '../src/sse/hub';
@@ -181,6 +186,52 @@ describe('POST /issues/:id/devops', () => {
     expect(status.runId).toBeTruthy();
   });
 
+  it('409: ручный прогон, пока готовится рабочая папка', async () => {
+    const db = createDb(':memory:');
+    const root = tempRoot();
+    const issueId = seedIssue(db);
+    makeClone(root, issueId);
+    const app = makeApp(db, {
+      workspaceRoot: root,
+      devopsFactory: factoryReturning({ success: true, instructions: 'x' }),
+    });
+    const releasePrepare = claimWorkspacePrepare(issueId);
+    expect(isWorkspacePreparing(issueId)).toBe(true);
+
+    try {
+      const response = await app.inject({
+        method: 'POST',
+        url: `${ENDPOINT}/${issueId}/devops`,
+      });
+
+      expect(response.statusCode).toBe(409);
+      expect(response.json().error).toContain('preparation');
+    } finally {
+      releasePrepare();
+    }
+    expect(isWorkspacePreparing(issueId)).toBe(false);
+  });
+
+  it('после освобождения claim тот же POST даёт 202', async () => {
+    const db = createDb(':memory:');
+    const root = tempRoot();
+    const issueId = seedIssue(db);
+    makeClone(root, issueId);
+    const app = makeApp(db, {
+      workspaceRoot: root,
+      devopsFactory: factoryReturning({ success: true, instructions: 'x' }),
+    });
+    claimWorkspacePrepare(issueId)();
+
+    const response = await app.inject({
+      method: 'POST',
+      url: `${ENDPOINT}/${issueId}/devops`,
+    });
+    expect(response.statusCode).toBe(202);
+
+    await waitForStatus(app, issueId, 'success');
+  });
+
   it('404: чужая задача', async () => {
     const db = createDb(':memory:');
     const root = tempRoot();
@@ -207,6 +258,57 @@ describe('POST /issues/:id/devops', () => {
       url: `${ENDPOINT}/${issueId}/devops`,
     });
     expect(response.statusCode).toBe(400);
+  });
+
+  it('очистка устаревшего прогона снимает и блокировку подготовки', async () => {
+    const db = createDb(':memory:');
+    const root = tempRoot();
+    const issueId = seedIssue(db);
+    makeClone(root, issueId);
+    const app = makeApp(db, {
+      workspaceRoot: root,
+      devopsFactory: factoryReturning({ success: true, instructions: 'x' }),
+    });
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.parse('2026-06-01T12:00:00.000Z'));
+    const staleSeedAt = new Date(Date.now() - 10 * 60_000).toISOString();
+    const releasePrepare = claimWorkspacePrepare(issueId);
+    seedDevopsRun(db, issueId, {
+      attempt: 1,
+      status: StepRunStatus.running,
+      context: 'manual',
+      at: staleSeedAt,
+    });
+    const errorSpy = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+
+    try {
+      const blocked = await app.inject({
+        method: 'POST',
+        url: `${ENDPOINT}/${issueId}/devops`,
+      });
+      expect(blocked.statusCode).toBe(409);
+
+      vi.setSystemTime(Date.now() + SESSION_STALE_MS + 1_000);
+      const status = await app.inject({
+        method: 'GET',
+        url: `${ENDPOINT}/${issueId}/devops/status`,
+      });
+      expect((status.json() as StatusPayload).status).toBe('failed');
+      expect(isWorkspacePreparing(issueId)).toBe(false);
+
+      const accepted = await app.inject({
+        method: 'POST',
+        url: `${ENDPOINT}/${issueId}/devops`,
+      });
+      expect(accepted.statusCode).toBe(202);
+      await waitForStatus(app, issueId, 'success');
+    } finally {
+      releasePrepare();
+      errorSpy.mockRestore();
+      vi.useRealTimers();
+    }
   });
 
   it('409: второй прогон, пока первый активен', async () => {
@@ -354,6 +456,36 @@ describe('GET /issues/:id/devops/status', () => {
     expect(response.json().id).toBe(realRunId);
   });
 
+  it('skipped-маркер тоже выходит в notice, status остаётся idle', async () => {
+    const db = createDb(':memory:');
+    const root = tempRoot();
+    const issueId = seedIssue(db);
+    const app = makeApp(db, { workspaceRoot: root });
+    seedDevopsRun(db, issueId, {
+      attempt: 1,
+      status: StepRunStatus.skipped,
+      context: SyntheticDevopsContext.repos_edited,
+      feedback: 'идёт подготовка рабочей папки',
+      at: '2026-06-01T11:00:00.000Z',
+      updatedAt: '2026-06-01T11:05:00.000Z',
+    });
+
+    const response = await app.inject({
+      method: 'GET',
+      url: `${ENDPOINT}/${issueId}/devops/status`,
+    });
+    const payload = response.json() as StatusPayload;
+
+    expect(Object.keys(payload).sort()).toEqual(['notice', 'status']);
+    expect(payload.status).toBe('idle');
+    expect(payload.notice).toEqual({
+      context: SyntheticDevopsContext.repos_edited,
+      feedback: 'идёт подготовка рабочей папки',
+      at: '2026-06-01T11:05:00.000Z',
+      status: StepRunStatus.skipped,
+    });
+  });
+
   it('маркер — единственная строка: status остаётся idle, notice отдаёт причину', async () => {
     const db = createDb(':memory:');
     const root = tempRoot();
@@ -380,6 +512,7 @@ describe('GET /issues/:id/devops/status', () => {
       context: SyntheticDevopsContext.dev_server_restart,
       feedback: 'Нет свободных dev-портов в окне процесса 5175–5199',
       at: '2026-06-01T11:05:00.000Z',
+      status: StepRunStatus.failed,
     });
   });
 
@@ -500,7 +633,7 @@ describe('GET /issues/:id/devops/status', () => {
     });
     seedDevopsRun(db, issueId, {
       attempt: 2,
-      status: StepRunStatus.failed,
+      status: StepRunStatus.skipped,
       context: SyntheticDevopsContext.dev_server_restart,
       feedback: 'свежая ошибка',
       at: '2026-06-01T11:00:00.000Z',
@@ -515,6 +648,7 @@ describe('GET /issues/:id/devops/status', () => {
       context: SyntheticDevopsContext.dev_server_restart,
       feedback: 'свежая ошибка',
       at: '2026-06-01T11:30:00.000Z',
+      status: StepRunStatus.skipped,
     });
   });
 
@@ -719,6 +853,7 @@ type StatusPayload = {
     context: string;
     feedback: string;
     at: string;
+    status: string;
   };
 };
 

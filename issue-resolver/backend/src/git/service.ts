@@ -18,6 +18,7 @@ export type {
   GitCommitResult,
   GitPrepareInput,
   GitPrepareResult,
+  RepoToPrepare,
   GitService,
   RepoChangeDigest,
 } from './types';

@@ -101,8 +101,7 @@ async function cloneRepositories(
   let currentRepo: string | null = null;
   try {
     return await deps.git.prepare({
-      repoUrls: repositories.map((repo) => repo.repository_url),
-      baseBranches: repositories.map((repo) => repo.base_branch),
+      repositories,
       workspacePath: workspaceHostDir,
       onRepoProgress: (repoUrl, status) => {
         currentRepo = repoUrl;

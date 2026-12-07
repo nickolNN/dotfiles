@@ -9,7 +9,11 @@ import {
   getLatestSyntheticDevopsRun,
   getStepRunWithLog,
 } from '../../repositories/step-runs.repo';
-import { isDevopsRunActive, runDevopsAgent } from '../../workflow/run-iteration.service';
+import {
+  isDevopsRunActive,
+  isWorkspacePreparing,
+  runDevopsAgent,
+} from '../../workflow/run-iteration.service';
 import { ROUTE_PATH } from './paths';
 import { badRequest, conflict, notFound } from '../params';
 import {
@@ -38,6 +42,10 @@ export function registerIssueDevops(ctx: IssuesContext): void {
 
       if (isDevopsRunActive(id)) {
         return conflict(reply, 'devops run already active');
+      }
+
+      if (isWorkspacePreparing(id)) {
+        return conflict(reply, 'workspace preparation in progress');
       }
 
       const devopsRunId = SessionAddress.forIssueRun(

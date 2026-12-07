@@ -47,6 +47,7 @@ export interface PrepareWorkspaceDeps extends DevopsModelSettings {
   workspaceRoot?: string;
   local?: boolean;
   devops?: DevOpsFactory;
+  openDevopsSession?: () => Promise<boolean>;
   runInstructions?: RunInstructionsPort;
   devServerPort?: number;
   onDevOpsStdout?: (repo: string, chunk: string) => void;

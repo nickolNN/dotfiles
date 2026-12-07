@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import {
   PipelineStep,
+  RunState,
   StepRunStatus,
+  SyntheticDevopsContext,
   TaskStatus,
   type StepRun,
 } from '@issue-resolver/shared';
@@ -10,8 +12,13 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { createDb, type Db } from '../src/db/client';
 import { issues, stepRuns } from '../src/db/schema';
 import { SESSION_STALE_MS } from '../src/pi/session-liveness';
+import type { SyntheticDevopsRunRow } from '../src/repositories/step-runs.repo';
 import { getLatestStepRunForIssue } from '../src/repositories/step-runs.repo';
-import { abortStaleRun, statusFromRun } from '../src/routes/issues/latest-run';
+import {
+  abortStaleRun,
+  statusFromRun,
+  syntheticDevopsNotice,
+} from '../src/routes/issues/latest-run';
 
 const NOW = Date.parse('2026-06-01T12:00:00.000Z');
 const STALE_NOW = NOW + SESSION_STALE_MS + 5 * 60_000;
@@ -54,6 +61,47 @@ describe('statusFromRun', () => {
       StepRunStatus.failed,
     );
     expect(statusFromRun(run(), false)).toBe(StepRunStatus.running);
+  });
+
+  it('пропущенный прогон не оставляет бесконечного running', () => {
+    expect(statusFromRun(run({ status: StepRunStatus.skipped }), false)).toBe(
+      RunState.idle,
+    );
+  });
+});
+
+describe('syntheticDevopsNotice', () => {
+  function marker(over: Partial<SyntheticDevopsRunRow> = {}): SyntheticDevopsRunRow {
+    return {
+      context: SyntheticDevopsContext.repos_edited,
+      status: StepRunStatus.failed,
+      feedback: 'идёт подготовка рабочей папки',
+      updated_at: new Date(NOW).toISOString(),
+      ...over,
+    };
+  }
+
+  it('отдаёт статус самой строки, а не угаданный', () => {
+    expect(syntheticDevopsNotice(marker())).toEqual({
+      context: SyntheticDevopsContext.repos_edited,
+      feedback: 'идёт подготовка рабочей папки',
+      at: new Date(NOW).toISOString(),
+      status: StepRunStatus.failed,
+    });
+    const skipped = syntheticDevopsNotice(
+      marker({ status: StepRunStatus.skipped }),
+    );
+    expect(skipped?.status).toBe(StepRunStatus.skipped);
+  });
+
+  it('живой или удачный маркер не выходит в notice', () => {
+    expect(
+      syntheticDevopsNotice(marker({ status: StepRunStatus.running })),
+    ).toBeNull();
+    expect(
+      syntheticDevopsNotice(marker({ status: StepRunStatus.success })),
+    ).toBeNull();
+    expect(syntheticDevopsNotice(null)).toBeNull();
   });
 });
 

@@ -1033,6 +1033,111 @@ describe('TasksList', () => {
     expect(stats).not.toHaveTextContent('↓5k');
   });
 
+  it('completed: смысл стрелок в sr-only, а не в aria-label', async () => {
+    const issue: Issue = {
+      ...makeIssue('1', 'Done task'),
+      status: TaskStatus.completed,
+    };
+    stubRoutedFetch({
+      issues: [issue],
+      iterations: { '1': [makeIteration('it-1', 1)] },
+      stepRuns: {
+        'it-1': [
+          makeStepRun({
+            id: 'a',
+            iteration_id: 'it-1',
+            stats: makeStats(123, 45, 6),
+          }),
+        ],
+      },
+    });
+
+    render(<TasksList />);
+    await screen.findByText('Done task');
+
+    const stats = await screen.findByTestId('issue-stats');
+    expect(stats.querySelectorAll('[aria-label]')).toHaveLength(0);
+
+    const cells: [string, string, string][] = [
+      ['tokens-input', '123', 'входящих токенов'],
+      ['tokens-output', '45', 'исходящих токенов'],
+      ['tokens-cache', '6', 'кеш-токенов'],
+    ];
+    for (const [testId, value, words] of cells) {
+      const cell = screen.getByTestId(testId);
+      expect(cell).not.toHaveAttribute('aria-label');
+      expect(cell).toHaveTextContent(value);
+      expect(cell.querySelector('[aria-hidden="true"]')).not.toBeNull();
+      const label = cell.querySelector('.sr-only');
+      expect(label).not.toBeNull();
+      expect(label?.textContent?.trim()).toBe(words);
+      expect(cell.lastElementChild).toBe(label);
+      expect(cell.getAttribute('title')).toContain(value);
+    }
+  });
+
+  it('completed: нулевые токены — ни строк токенов, ни скорости', async () => {
+    const issue: Issue = {
+      ...makeIssue('1', 'Empty task'),
+      status: TaskStatus.completed,
+    };
+    stubRoutedFetch({
+      issues: [issue],
+      iterations: { '1': [makeIteration('it-1', 1)] },
+      stepRuns: {
+        'it-1': [
+          makeStepRun({
+            id: 'a',
+            iteration_id: 'it-1',
+            stats: makeStats(0, 0, 0, 42),
+          }),
+        ],
+      },
+    });
+
+    render(<TasksList />);
+    await screen.findByText('Empty task');
+
+    const stats = await screen.findByTestId('issue-stats');
+    expect(stats).toHaveTextContent('↻ 1');
+    expect(stats).not.toHaveTextContent('↓');
+    expect(stats).not.toHaveTextContent('↑');
+    expect(stats).not.toHaveTextContent('⤓');
+    expect(stats).not.toHaveTextContent('⚡');
+    expect(screen.queryByTestId('tokens-input')).toBeNull();
+    expect(screen.queryByTestId('tokens-output')).toBeNull();
+    expect(screen.queryByTestId('tokens-cache')).toBeNull();
+  });
+
+  it('completed: одного ненулевого поля довольно, чтобы показать токены', async () => {
+    const issue: Issue = {
+      ...makeIssue('1', 'Cached task'),
+      status: TaskStatus.completed,
+    };
+    stubRoutedFetch({
+      issues: [issue],
+      iterations: { '1': [makeIteration('it-1', 1)] },
+      stepRuns: {
+        'it-1': [
+          makeStepRun({
+            id: 'a',
+            iteration_id: 'it-1',
+            stats: makeStats(0, 0, 42, 7),
+          }),
+          makeStepRun({ id: 'b', iteration_id: 'it-1', stats: makeStats(0, 0, 0) }),
+        ],
+      },
+    });
+
+    render(<TasksList />);
+    await screen.findByText('Cached task');
+
+    expect(await screen.findByTestId('tokens-cache')).toHaveTextContent('42');
+    expect(screen.getByTestId('tokens-input')).toHaveTextContent('0');
+    expect(screen.getByTestId('tokens-output')).toHaveTextContent('0');
+    expect(screen.getByTestId('issue-stats')).toHaveTextContent('⚡');
+  });
+
   it('пока step-runs не загружены — таймера нет, остаётся относительное время', async () => {
     const issue: Issue = {
       ...makeIssue('1', 'Running task'),

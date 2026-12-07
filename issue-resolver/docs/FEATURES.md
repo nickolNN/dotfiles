@@ -209,7 +209,12 @@ install failure makes both terminal `failed`. Progress is published as SSE
 `checking_instructions` → `devops` per repository without a current instruction →
 `installing` → `dev_server` per repository (with the discovered `devPort`) →
 `ready`; a dev-server start failure is `status: 'warning'` and does not fail the
-preparation. The devops agent's live stdout/stderr rides the normal `log` events
+preparation, and when no devops agent ran (every row served from the instructions cache) the
+reason is still persisted as a failed `post-prepare` devops row the panel can show.
+A manual DevOps run requested while the workspace is still being prepared is refused
+(409, `workspace preparation in progress`) instead of starting a second agent on the same
+session.
+The devops agent's live stdout/stderr rides the normal `log` events
 on `issue.<issueId>.devops` and is persisted in `step_runs`/`step_outputs`, so it
 survives a restart.
 
@@ -218,8 +223,16 @@ survives a restart.
 engine runs `prompts/devops.md` with `{{REPO_DIR}}`,
 `{{REPO_NAME}}`, `{{DEV_SERVER_PORT}}`, `{{TAG_INSTRUCTIONS}}`,
 `{{CACHED_INSTRUCTIONS}}` and `{{CREDENTIALS}}`. The agent inspects the project,
-installs and builds it, writes `RUN_INSTRUCTIONS.md` and `DEV_SERVER.sh` into the
-clone, and proves the port answers. Success sets `runInstructions` +
+installs and builds it and writes `RUN_INSTRUCTIONS.md` into the clone;
+`DEV_SERVER.sh` and the proof that the port answers belong to the **entry repo
+alone** — the row flagged `issue_repositories.dev_server`, handed to the agent as
+`{{REPOS_REQUIRE_DEV_SERVER}}` (one name, empty when the issue has no entry). A
+non-entry repo is graded on its build and its instructions, never on a server it
+does not own, and it must not start a sibling's script to guarantee the entry.
+Every probe is bounded (`curl -m 5`, `timeout 10` in front of anything that can
+sit on a socket): an unbounded call on a streaming or WebSocket route freezes the
+run instead of failing it, and a frozen run leaves no instructions at all.
+Success sets `runInstructions` +
 `'generated'`; failure clears the text and sets `'failed'`. That cache belongs to
 **the task's repository row** (`issue_repositories.run_instructions`), not to the global
 registry: two tasks using the same URL get their own instructions, and a repository added to
@@ -447,7 +460,10 @@ the header stop showing a port that is not there, and the reason is recorded as 
 DevOps step row, so it is still readable after the page is reopened. The DevOps panel shows
 that reason as a warning beside the idle state ("Не удалось перезапустить dev-сервер: …"),
 with the time it happened; it is not a run status, and the run log stays unavailable because
-no run took place. The same applies to a failed background apply. A later successful
+no run took place. The same applies to a failed background apply. The panel labels the marker
+by its own status: a skipped one reads «⏭️ DevOps пропущен: …» in grey, a failed one keeps the
+per-context failure sentence; a marker whose status the frontend does not know is read as a
+failure, and a marker whose context it does not know is not shown at all. A later successful
 automatic action clears the warning — the panel reports the newest marker, not a history.
 A successful *manual* DevOps run does not clear it: the warning is about the automatic action,
 and it stands until the next automatic one succeeds. While a real run is in flight the warning

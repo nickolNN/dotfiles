@@ -35,7 +35,8 @@ export interface DevOpsAgent {
     workspaceDir: string,
     repoUrl: string,
     repoName: string,
-    devServerPort?: number,
+    devServerPort: number | undefined,
+    repoPath: string,
   ): Promise<DevOpsResult>;
 }
 
@@ -146,7 +147,8 @@ export class PiDevOpsAgent implements DevOpsAgent {
     workspaceDir: string,
     _repoUrl: string,
     repoName: string,
-    devServerPort?: number,
+    devServerPort: number | undefined,
+    repoPath: string,
   ): Promise<DevOpsResult> {
     if (devServerPort === undefined) {
       return {
@@ -156,10 +158,11 @@ export class PiDevOpsAgent implements DevOpsAgent {
         stats: null,
       };
     }
-    const repoDir = posix.join(workspaceDir, repoName);
+    const checkoutPath = repoPath;
+    const repoDir = posix.join(workspaceDir, checkoutPath);
     const hostInstructionsPath = join(
       this.options.hostWorkspaceDir,
-      repoName,
+      checkoutPath,
       RUN_INSTRUCTIONS_FILE,
     );
 

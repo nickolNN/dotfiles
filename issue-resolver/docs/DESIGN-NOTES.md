@@ -356,13 +356,96 @@ the migration and an old one must gain the column before the index.
 
 ### `workspace_missing` means a missing checkout, not a missing folder
 
-`workspace_missing` is true when at least one stored repository has no
-`<hostDir>/<repoName>/.git`; a task with zero stored repositories is always false. It used to be
-`existsSync(hostDir)`, and `git/prepare.ts:17` creates that directory before the first transfer,
+`workspace_missing` answers **"does this task still have work to do?"**, not "is there a
+directory?": it is true when at least one stored repository has no checkout it can use —
+`findCheckoutFor(hostDir, row)` returning a state other than `ready`
+(`backend/src/issues/mapper.ts`, `backend/src/git/checkout.ts`). For a row the engine builds,
+analyses or pushes, an incomplete clone counts as missing; for a reference row it counts as
+present. A task with zero stored repositories is always false. The banner, `clonesReady`,
+the empty-delta repair and the devops target resolution read that one gate — a user-visible
+flag reading a different one is how this whole class of bug starts. It used to be
+`existsSync(hostDir)`, and `git/prepare.ts` creates that directory before the first transfer,
 so the flag answered "present" for the whole clone window — measured at ~50 s on an 800 MB
-repository, with the UI banner clearing over an empty folder. `repoName` comes from `git/paths`,
-the helper the transfer itself uses to build its target, so the flag and the writer share one
-definition of a checkout.
+repository, with the UI banner clearing over an empty folder. **The directory name of a
+clone is not part of the contract; its `remote.origin.url` is.** The canonical name
+(`repoName(url)`) is trusted by position; any other directory counts only when its
+`remote.origin.url` is that repository (`isSameRepository`, depth ≤ 3, ≤ 400 directories,
+dot-dirs and `node_modules` skipped). The gate is literally one function —
+`findCheckoutFor(hostDir, repo)` over `createCheckoutLookup(hostDir)`, answering
+`{state: ready | incomplete | absent, dir}` from a frozen `CheckoutState`; the role rule is
+private inside it. Its five readers are `issues/mapper.ts` (the flag), `git/prepare.ts` (the
+transfer's skip), `prepare-issue-workspace.ts` (`clonesReady`), `repos-apply.ts` (the
+empty-delta repair) and `devops-targets.ts` (the manual run's targets). The fallback walk runs
+once per workspace per lookup and is memoised, while the canonical directory is re-inspected
+on every call, so a clone appearing mid-request is still seen and the issue list pays at most
+one scan per task — none for a healthy workspace. Before, four
+copies of the same URL-derived expression each claimed a checkout at
+`reference/bw-clients` was missing, so every iteration start re-cloned a multi-GB reference
+repository. Consequence to keep in mind: a repository found under a non-canonical name is
+used **there**, so a `create_mr = 1` row living at `reference/bw-clients` would be committed
+and pushed from that directory.
+
+A shallow (`.git/shallow`) or partial (`remote.origin.partialclonefilter`,
+`remote.origin.promisor`) clone counts as **existing** — it stops the multi-GB re-clone and
+clears the missing-workspace banner for a reference row — but it is never eligible as the
+**working** directory of a row the engine will build, analyse or push
+(the role rule is `bootstrap_enabled != false` or `create_mr = true`, private inside
+`findCheckoutFor`). The role travels **with** the URL — `GitPrepareInput.repositories` is a
+list of `RepoToPrepare`, not parallel `repoUrls`/`baseBranches`/`fullCheckouts` arrays, so no
+index can be short and silently mean "not full".
+
+The canonical directory is trusted by position for a **reference** row only. For a row the
+engine builds, an incomplete canonical directory is not an answer: `findCheckoutFor` returns
+`incomplete`, and `git/prepare.ts` completes it **in place** (`git/repair-checkout.ts`) —
+`git fetch --unshallow origin` for `.git/shallow`, and `git config --unset
+remote.origin.partialclonefilter` plus `--unset remote.origin.promisor` followed by
+`git fetch --refetch origin` for a blobless clone (git ≥ 2.36). Repair in place rather than
+move aside, because the entry/dev-server readers derive `<dir>/<repoName>` from the URL, a
+second copy doubles the peak disk of a multi-GB repository, and completing what is there
+deletes no operator work; if the clone is still incomplete afterwards prepare raises
+`полный клон не получен: <name> остался shallow/blobless` — a named failure, never a working
+directory on a broken object store. A full copy under another name still rescues the row
+without any transfer. Every recognised checkout, not only a fresh clone, gets the hygiene
+(`core.longpaths`, `index.lock` removal); it is non-fatal, because a read-only reference
+directory must not abort a prepare that used to succeed.
+
+Known limit, not yet closed: `iteration-dev-server.ts`, the artifact readers in
+`repos-apply.ts` and `routes/issues/report.ts` still derive a directory from the URL name.
+All of them read inside the **entry/dev-server** checkout, which the engine always clones
+canonically, so none is reachable today; a hand-moved entry checkout would expose them, and
+`{{REPOS_REQUIRE_DEV_SERVER}}` renders a *name*, so a nested entry would make the prompt
+comparison and the path disagree by construction.
+
+Two devops failure reasons, both user-facing and joined by `; ` in `step_runs.feedback`:
+`клон отсутствует: <name>` is reserved for genuine absence, while
+`клон неполный (shallow/blobless): <name>` means a clone exists but cannot serve as the
+working directory. One string for both would send the operator looking for a missing
+directory that is right there — the same kind of lie as a `running` row with no agent.
+
+The user-visible chip «Файлы задачи отсутствуют»
+(`frontend/src/views/task-detail/TaskHeaderCard.tsx`) states both answers — a missing folder
+*or* only a shallow/blobless clone — with the transfer clause limited to rows the engine
+builds or pushes. It is a `span` with `role="note"`: the accessible name is the visible label
+(`aria-label` from the same constant, WCAG 2.5.3), the diagnosis reaches assistive technology
+through `aria-describedby` pointing at a rendered `sr-only` node, and `title` stays the mouse
+tooltip built from that same text. `aria-label` on a role-less `span` is prohibited and, where
+honoured, replaces the visible name with the whole 240-character diagnosis — deleting the
+attribute alone is not enough, because the name then falls back to `title`. The date chips
+(`Создана`/`Обновлена`) and the token row in `tasks-list/IssueStats.tsx` carry their label words
+as `sr-only` text instead of an `aria-label`, so neither the label nor the value is dropped.
+The token row itself is gated on the summed totals of the latest completed iteration being
+non-zero, not on "a stats object exists" — a run that consumed nothing no longer prints
+«↓0 ↑0 ⤓0». Individual zero cells inside a non-zero row stay visible: they are real data.
+The speed cell «⚡N t/s» reads the same predicate, so the two cannot disagree; the producer
+already guarantees it (`pi/rpc-parser.ts` computes speed as output/elapsed and returns no speed
+unless `tokens.output > 0`), so the gate hides only a stale or foreign speed value over zero
+tokens, never a real measurement.
+`TaskDetail.workspaceMissing.test.tsx` pins the four causes as substrings, the accessible name,
+the description link and `description.textContent === title`. The lesson is about the *kind* of
+pin: the token row already had a fixture rendering all three spans, but its assertions were
+`toHaveTextContent`, and an `aria-label` hijack never changes visible text — so the suite stayed
+green while the accessible name was a different string. An unpinned string, or a pin on the
+wrong channel, is how this drifted silently through three sites.
 
 - Zero repositories falls out of `Array.some` on an empty list; it is not a special case, and it
   flipped one existing assertion (`issue-service.test.ts:233`, a task with `repositories: []`).
@@ -435,13 +518,78 @@ repository added by editing a live task.
 - The columns are added by migration and backfilled from the registry only for rows that are
   still `NULL`/`unknown`, so a re-run never overwrites what an operator changed since.
 - The preparation's skip is keyed on **both** the row's status and `RUN_INSTRUCTIONS.md`
-  in that task's checkout (`prepare-workspace/instructions.ts`). Status alone would lie:
+  in that task's checkout (`prepare-workspace/instructions.ts`). That same condition also
+  decides whether a `post-prepare` devops run is **recorded at all**: the step_run is opened
+  at the spawn point (`openDevopsSession`, awaited immediately before the first
+  `deps.devops(...)`), not before cloning. It used to be opened for the whole clone window —
+  a row `running` with zero events and no agent behind it, holding the `isDevopsRunActive`
+  claim, which is what made `POST /issues/:id/devops` answer 409 for the length of a re-clone
+  and the UI look hung. A `running` devops row now implies an agent. The same resolution
+  covers the manual path: `resolveDevopsTargets` (`workflow/devops-targets.ts`) resolves each
+  target once with `findCheckoutFor`
+  and hands the resolved relative directory to the agent, to `clearDevOpsArtifacts` and to
+  the entry dev-server; the agent's `repoPath` argument is that path, while `repoName` stays
+  the repository name used by `{{REPO_NAME}}` and by the `{{REPOS_REQUIRE_DEV_SERVER}}`
+  comparison. `runDevOps`'s `repoPath` is a **required** parameter: an optional one whose
+  default was the name let a caller silently reassert the canonical-name assumption, which is
+  the bug this whole section exists to remove. Status alone would lie:
   the migration backfill and `getStatus`'s registry fallback can each report `generated`
   for a row whose own clone was never analysed, and `DEV_SERVER.sh` cannot be inherited —
   it lives on the disk of one clone. `POST /issues/:id/devops` deletes both files first,
   so a manual restart passes the gate by construction, and the edit path never consults
   it: `runDevopsAgent` works on the delta it is handed, which is how a row whose branch
   moved is re-analysed while its status still reads `generated`.
+
+Mutual exclusion during preparation is an **in-memory claim** (`workflow/prepare-claim.ts`),
+taken synchronously when `prepareIssueWorkspace` starts and released in its `finally`.
+`POST /issues/:id/devops` answers 409 `workspace preparation in progress` while it is held,
+and `runDevopsAgent` returns without spawning, because both paths share
+`SessionAddress.forIssueRun(issueId, devops)`. The claim is deliberately **not** a `step_run`,
+so a `running` devops row still implies an agent — deferring the row to the spawn point had
+removed the only marker behind `isDevopsRunActive`, which let a manual run start a second
+agent during a long clone.
+
+Exclusion is **two-way** and lives at the acquisition point. `openDevopsSession` answers
+whether the devops slot was acquired: if a manual run already holds
+`SessionAddress.forIssueRun(issueId, devops)`, `prepare-workspace/instructions.ts` latches and
+reports every remaining row as `{step: devops, status: warning, message: 'пропущен'}` instead
+of starting a second agent. Not a gate at `start-iteration.ts`/`iteration-resume.ts`: a manual
+run can start *after* the entry check, and the collision concerns one step, not the container,
+the clones, the install or the pipeline. The preparation's claim answers 409 in the window
+before any session exists — the two guards cover different windows and neither is enough
+alone.
+
+The claim carries its own deadline: `util/active-runs.ts:createActiveRunWatch(staleMs)` records
+the last workspace-progress event and `isWorkspacePreparing` prunes anything quiet for
+`SESSION_STALE_MS` — the same liveness rule `abortStaleRun` applies to `step_runs`. A quiet
+preparation loses the block on its own, so a hung clone cannot wedge the task, while a live one
+keeps it because every phase beats: clone heartbeats, install heartbeats (the install reporter
+is wired on the preparation path too, `prepare-workspace/install.ts`), the container and
+dev-server steps. Releasing from `abortStaleRun` is deliberately **not** the mechanism: a
+prepare that hangs before its spawn point has no devops row to abort, while an orphan row from
+an older crash would clear a live claim and restore the collision.
+
+A deferred DevOps run is recorded, not hidden: `runDevopsAgent` answers
+`{outcome: finished | blocked, reason}`, `applyRepositories` closes its synthetic marker as
+`StepRunStatus.skipped` with the reason in `feedback` (already-active run / preparation in
+progress / session could not be opened) and emits one `пропущен` warning per repository, and
+`syntheticDevopsNotice` reports `skipped` alongside `failed` so the DevOps panel shows it.
+`statusFromRun` maps `skipped` to `RunState.idle` — an unmapped status falling through to
+`running` is exactly how a run that never happened looks forever live.
+The notice carries the marker's own terminal status: `DevopsNotice.status` is a `StepRunStatus`
+read from the row that won the ordering (`latest-run.ts:syntheticDevopsNotice`), so a deferred
+run arrives as `skipped` and a broken one as `failed` — the panel keeps the failure wording for
+failures instead of flattening both readings into one vague sentence. The field is populated,
+never inferred: `null` for a `running`/`success` marker means there is nothing to report at all.
+
+A dev-server failure with no agent behind it (every row served from the instructions cache, so
+no session was opened) is recorded as a **terminal row**: `createFailedStepRun` on `step_runs`
+with `step = devops`, `iteration_id = NULL`, `context = 'post-prepare'` and
+`feedback = dev server не запущен: нет <repoName>/DEV_SERVER.sh`, which
+`GET /issues/:id/devops/status` surfaces as `feedback`. Without it the reason was persisted
+nowhere. The message names the **repository**, not the directory, while the filesystem calls
+keep the resolved relative path; the `workspace_progress` `dev_server` error event stays as
+the live surface.
 
 ## 5. SSE
 
@@ -893,9 +1041,12 @@ repository added by editing a live task.
   Save is empty, and before this it returned 200 having done nothing — so a row whose clone
   had died (a transfer killed by the old five-minute limit) had no recovery from the
   repositories panel: the row was in the database, the directory was absent, and the delta
-  said "no change". An empty delta now re-transfers the stored rows whose `<dir>/.git` is
-  missing, using the same predicate `git/prepare.ts` uses to skip a checkout, so "absent"
-  here and "present" there cannot disagree. Three deliberate limits: it fires **only** on an
+  said "no change". An empty delta now re-transfers the stored rows whose checkout is not
+  `ready` (`findCheckoutFor`, `git/checkout.ts`), the same predicate `git/prepare.ts` uses to
+  skip a transfer, so "absent" here and "present" there cannot disagree — and a reference
+  checkout under another name is no longer "missing", so a Save with an unchanged list does
+  nothing for it. Because the gate reads the role, a Save on a task whose **build** row has a
+  shallow canonical clone now repairs it in place instead of doing nothing. Three deliberate limits: it fires **only** on an
   empty delta (a non-empty one stays delta-only, which a route test already pins); it is
   transfer-only, so install, DevOps and the dev server stay driven by the delta and an
   idempotent Save never spawns an agent; and it deletes nothing — a directory without `.git`
@@ -1088,10 +1239,12 @@ repository added by editing a live task.
 - Run instructions are a cache with three consumers: the later steps read
   `RUN_INSTRUCTIONS.md` in the clone, the human edits that text by hand, and the
   DevOps agent reuses it as its own starting point for the next task on the same
-  repository. So the cache never skips the step: `prepare-workspace/instructions.ts`
-  always runs the agent and passes the stored text as `{{CACHED_INSTRUCTIONS}}`,
-  and the agent verifies and updates its own notes instead of re-deriving the
-  setup. The start script `DEV_SERVER.sh` is deliberately *not* part of the cache
+  repository. The cache **does** skip the agent on the preparation path:
+  `prepare-workspace/instructions.ts` returns early for a bootstrap-enabled row whose status
+  is `generated` and whose clone holds `RUN_INSTRUCTIONS.md`. `{{CACHED_INSTRUCTIONS}}` is
+  passed when the repository is *not* cached, and on the edit/manual path (`runDevopsAgent`),
+  which never consults the gate — there the agent verifies and updates its own notes instead
+  of re-deriving the setup. The start script `DEV_SERVER.sh` is deliberately *not* part of the cache
   — every run produces it, because it lives on the disk of one clone:
   `startRepoDevServer` answers `null` without the file and the allocated port
   stays unbound, which is how a cached repo used to arrive at the `test` step

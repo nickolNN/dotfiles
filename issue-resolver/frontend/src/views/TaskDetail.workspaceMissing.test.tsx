@@ -143,6 +143,49 @@ describe('TaskDetail — плашка «Файлы задачи отсутств
     expect(issueFetches(fetchMock)).toBeGreaterThan(before);
   });
 
+  it('имя плашки — видимая подпись, а диагноз — отдельное описание', async () => {
+    current = makeIssue({ workspace_missing: true });
+    stubFetch(() => current);
+    render(<TaskDetail issueId="issue-1" />);
+
+    const badge = await screen.findByTestId('workspace-missing');
+    expect(badge).toHaveAccessibleName('Файлы задачи отсутствуют');
+
+    const description = screen.getByTestId('workspace-missing-description');
+    expect(badge.getAttribute('aria-describedby')).toBe(description.id);
+    expect(badge).not.toContain(description);
+    expect(description).not.toHaveAttribute('hidden');
+    expect(badge).toHaveAccessibleDescription(
+      'Чекаут репозитория отсутствует или неполон: папка удалена, клон не выполнялся или был прерван, либо на диске только частичный (shallow/blobless) клон — для репозитория, который нужно собирать или пушить, полный перенос ещё предстоит',
+    );
+  });
+
+  it('в подсказке названы все причины, включая неполный клон', async () => {
+    current = makeIssue({ workspace_missing: true });
+    stubFetch(() => current);
+    render(<TaskDetail issueId="issue-1" />);
+
+    const badge = await screen.findByTestId('workspace-missing');
+    expect(badge).toHaveTextContent('Файлы задачи отсутствуют');
+
+    const causes = [
+      'папка удалена',
+      'клон не выполнялся или был прерван',
+      'частичный (shallow/blobless) клон',
+      'полный перенос ещё предстоит',
+    ];
+    const hint = badge.getAttribute('title') ?? '';
+    for (const cause of causes) {
+      expect(hint).toContain(cause);
+    }
+
+    const description = screen.getByTestId('workspace-missing-description');
+    expect(description.textContent).toBe(hint);
+    for (const cause of causes) {
+      expect(description.textContent).toContain(cause);
+    }
+  });
+
   it('появляется сама, когда перенос упал и папки правда нет', async () => {
     current = makeIssue({ workspace_missing: false });
     const fetchMock = stubFetch(() => current);
