@@ -1,33 +1,29 @@
 import type { FastifyInstance } from 'fastify';
 import { and, eq, inArray } from 'drizzle-orm';
-import { StepRunStatus, TaskStatus } from '@issue-resolver/shared';
+import { isIterationTerminal, StepRunStatus, TaskStatus } from '@issue-resolver/shared';
 import type { Db } from '../../db/client';
 import { recordQuestionAnswer } from '../../repositories/question-answers.repo';
 import { issues, iterations, stepRuns } from '../../db/schema';
 import type { UiResponsePayload } from '../../pi/session-registry';
 import type { SseHub } from '../../sse/hub';
+import { startNextPendingIteration } from '../../workflow/iteration-queue';
+import { resumeNeedsInputIteration } from '../../workflow/iteration-resume';
 import { ITERATIONS_PATH, type StreamDeps } from './contracts';
 import { badRequest, conflict, notFound } from '../params';
 import { nowIso } from '../../db/rows';
-
-const TERMINAL_ITERATION_STATUSES: ReadonlySet<string> = new Set([
-  TaskStatus.completed,
-  TaskStatus.failed,
-  TaskStatus.cancelled,
-]);
 
 function markIterationAborted(
   db: Db,
   hub: SseHub,
   iterationId: string,
-): boolean {
+): string | null {
   const iteration = db
     .select()
     .from(iterations)
     .where(eq(iterations.id, iterationId))
     .get();
-  if (!iteration) return false;
-  if (TERMINAL_ITERATION_STATUSES.has(iteration.status)) return true;
+  if (!iteration) return null;
+  if (isIterationTerminal(iteration.status)) return iteration.issue_id;
 
   const now = nowIso();
   db.update(iterations)
@@ -63,7 +59,14 @@ function markIterationAborted(
     ts: now,
   });
 
-  return true;
+  return iteration.issue_id;
+}
+
+function resumeAnswerText(payload: UiResponsePayload): string {
+  if (payload.value !== undefined) return payload.value;
+  if (payload.confirmed === true) return 'Подтверждено';
+  if (payload.cancelled === true) return 'Отменено';
+  return '';
 }
 
 export function registerIterationControls(
@@ -91,7 +94,16 @@ export function registerIterationControls(
     async (request) => {
       const ok = control.abortByIteration(request.params.id);
       if (!ok) {
-        markIterationAborted(db, hub, request.params.id);
+        const issueId = markIterationAborted(db, hub, request.params.id);
+        if (issueId) {
+          void startNextPendingIteration(db, app.iterationRunDeps, issueId).catch(
+            (error) =>
+              console.error(
+                `[queue] startNextPendingIteration failed for issue ${issueId}`,
+                error,
+              ),
+          );
+        }
       }
       return { ok: true };
     },
@@ -149,7 +161,17 @@ export function registerIterationControls(
         ...(confirmed !== undefined ? { confirmed } : {}),
         ...(cancelled !== undefined ? { cancelled } : {}),
       });
-      control.respondByIteration(request.params.id, payload);
+      const responded = control.respondByIteration(request.params.id, payload);
+      if (!responded) {
+        void resumeNeedsInputIteration(
+          db,
+          app.iterationRunDeps,
+          request.params.id,
+          resumeAnswerText(payload),
+        ).catch((error) =>
+          console.error('[resume] resumeNeedsInputIteration failed', error),
+        );
+      }
       if (iteration.status === TaskStatus.running) {
         db.update(issues)
           .set({

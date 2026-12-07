@@ -90,7 +90,7 @@ export default function IterationCard({
         >
           {formatRelativeTime(iteration.created_at)}
         </time>
-        {iteration.status === TaskStatus.running && (
+        {isIterationActive(iteration.status) && (
           <button
             type="button"
             data-testid="abort-iteration"
@@ -135,9 +135,18 @@ export default function IterationCard({
         )}
       </div>
 
-      {iteration.status === TaskStatus.running && actions.abortError && (
+      {isIterationActive(iteration.status) && actions.abortError && (
         <p role="alert" className="mt-2 text-xs font-medium text-[#FF0033]">
           {actions.abortError}
+        </p>
+      )}
+
+      {iteration.status === TaskStatus.pending && (
+        <p
+          data-testid="iteration-queue-hint"
+          className="mt-2 text-xs text-[#00FF41]/60"
+        >
+          В очереди — ждёт запуска агента
         </p>
       )}
 

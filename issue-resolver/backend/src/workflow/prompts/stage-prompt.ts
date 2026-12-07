@@ -1,7 +1,7 @@
+import { PipelineStep } from '@issue-resolver/shared';
 import type {
   DesiredResult,
   NormalizedStage,
-  PipelineStep,
   WorkerTask,
 } from '@issue-resolver/shared';
 import type { RepoChangeDigest } from '../../git/service';
@@ -20,6 +20,7 @@ import {
   type PrTarget,
 } from './fragments';
 import { readPrompt, render } from './loader';
+import { skillRouting } from './skill-routing';
 
 export interface StagePromptInput {
   issueTitle: string;
@@ -48,6 +49,8 @@ export interface WorkerSummary {
 /** Only the agents that write a stage outcome file read it. */
 const STAGE_FRAGMENTS = ['stage-outcome.md'];
 
+const RESOLVE_FRAGMENTS = ['lens.md', 'resolve-tdd.md'];
+
 function stageValues(
   input: StagePromptInput,
   extra: Record<string, string> = {},
@@ -69,6 +72,7 @@ function stageValues(
     WORKING_STATE: workingStateBlock(input.stateDigest),
     PREVIOUS_OUTCOME: previousOutcomeBlock(input.previousOutcome),
     DOWNSTREAM_AWARENESS: resolveDownstreamAwareness(input.pipelineSteps).join('\n'),
+    SKILL_ROUTING: skillRouting(PipelineStep.resolve) ?? '',
     ...extra,
   };
 }
@@ -109,6 +113,7 @@ export function buildStageWorkerPrompt(
       INTEGRATOR: singleWave ? 'the final lead' : 'the stage coordinator',
       DOWNSTREAM_AWARENESS: workerDownstreamAwareness(input.pipelineSteps).join('\n'),
     }),
+    RESOLVE_FRAGMENTS,
   );
 }
 
@@ -131,7 +136,7 @@ export function buildStageCoordinatorPrompt(
         summaries ||
         'There are no worker agents for this stage: perform the stage task YOURSELF\nand produce the stage result directly.',
     }),
-    STAGE_FRAGMENTS,
+    [...STAGE_FRAGMENTS, ...RESOLVE_FRAGMENTS],
     { STAGE_INDEX: String(stage.index) },
   );
 }
@@ -147,7 +152,7 @@ export function buildStageSoloPrompt(
       STAGE_NAME: stage.name,
       STAGE_TASK: stage.task,
     }),
-    STAGE_FRAGMENTS,
+    [...STAGE_FRAGMENTS, ...RESOLVE_FRAGMENTS],
     { STAGE_INDEX: String(stage.index) },
   );
 }
@@ -189,5 +194,6 @@ export function buildStagedFinalCoordinatorPrompt(
       readPrompt('resolve-stages-final.md'),
       stageValues(input, { OUTCOMES: section }),
     )}\n\n${outputContract(input.workingDir)}`,
+    RESOLVE_FRAGMENTS,
   );
 }

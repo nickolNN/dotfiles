@@ -42,4 +42,21 @@ describe('stepAgentEnv', () => {
     expect(env.PI_OFFLINE).toBe('1');
     expect(env.PI_SKIP_VERSION_CHECK).toBe('1');
   });
+
+  it('autonomous refine выставляет PI_REFINE_AUTONOMOUS, интерактивный — нет', () => {
+    const autonomous = stepAgentEnv(
+      { PATH: '/usr/bin' },
+      'issue-1',
+      'refine:grilling',
+      true,
+    );
+    expect(autonomous.PI_REFINE_AUTONOMOUS).toBe('1');
+
+    const interactive = stepAgentEnv(
+      { PATH: '/usr/bin' },
+      'issue-1',
+      'refine:grilling',
+    );
+    expect(interactive.PI_REFINE_AUTONOMOUS).toBeUndefined();
+  });
 });

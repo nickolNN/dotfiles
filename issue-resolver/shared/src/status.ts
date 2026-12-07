@@ -118,6 +118,19 @@ export function isFindingSeverity(value: unknown): value is FindingSeverity {
   return typeof value === 'string' && FINDING_SEVERITIES.has(value);
 }
 
+export const FindingKind = Object.freeze({
+  defect: 'defect',
+  plan: 'plan',
+  decision: 'decision',
+} as const);
+export type FindingKind = (typeof FindingKind)[keyof typeof FindingKind];
+
+const FINDING_KINDS: ReadonlySet<string> = new Set(Object.values(FindingKind));
+
+export function isFindingKind(value: unknown): value is FindingKind {
+  return typeof value === 'string' && FINDING_KINDS.has(value);
+}
+
 export const DesiredResult = Object.freeze({
   md: 'md',
   html: 'html',
@@ -131,6 +144,19 @@ export const CompactionReason = Object.freeze({
 } as const);
 export type CompactionReason =
   (typeof CompactionReason)[keyof typeof CompactionReason];
+
+export const SummarizationRetrySource = Object.freeze({
+  compaction: 'compaction',
+  branchSummary: 'branchSummary',
+} as const);
+export type SummarizationRetrySource =
+  (typeof SummarizationRetrySource)[keyof typeof SummarizationRetrySource];
+
+export const RetryKind = Object.freeze({
+  auto: 'auto',
+  summarization: 'summarization',
+} as const);
+export type RetryKind = (typeof RetryKind)[keyof typeof RetryKind];
 
 export const StepFailureReason = Object.freeze({
   no_model_reply: 'no_model_reply',

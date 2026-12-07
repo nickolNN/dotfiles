@@ -87,6 +87,19 @@ exists…`). Without that rule an idle issue accepted a second `pending` and the
   (`StepRunStatus.needs_input` ↔ `"needs_input"`); `StepRunOutcome`
   (`shared/src/step-result.ts`) is the only place that maps evidence to a
   status, and `aborted` outranks everything else in it.
+  The ban is machine-checked: `closed-set-literals` (`eslint.config.mjs`)
+  collects every frozen declaration in `shared/src` at lint time and flags a
+  bare-literal comparison anywhere in `backend/src`, `frontend/src` and
+  `shared/src` — tests are exempt, and every waiver in `CLOSED_SET_EXCEPTIONS`
+  carries its reason. So declaring a member, or a whole new set, turns untouched
+  code in another wave red: that error is the derived set expanding, not the
+  editing wave's sloppiness, and the fix belongs to whoever owns the comparing
+  file. A per-package «eslint clean» claim therefore proves nothing about the
+  repo; the run that counts is `npx eslint backend/src frontend/src shared/src`,
+  plus the HEAD version of any file whose domain you extended
+  (`git show HEAD:./path | npx eslint --stdin --stdin-filename path`): a clean run
+  on a live tree proves nothing about inertness, because the owner of the broken
+  file may have fixed it before you measured.
 - **A blocker is a `major` or `critical` finding; a cycle ends when none is
   left.** `blockingFindings` (`shared/src/step-result.ts`) decides the move:
   `fail` with only `minor`/`low`/`info` advances like a pass, and a `pass` is
@@ -112,11 +125,53 @@ exists…`). Without that rule an idle issue accepted a second `pending` and the
   those are two different ids and must not be conflated.
 - Session addresses are dot-separated (`run.<stepRunId>.s2.w1`), never slashes
   (`shared/src/session-address.ts`).
+- The sessions root is `PI_SESSION_DIR` (our override) or
+  `<PI_CODING_AGENT_DIR>/sessions` (`backend/src/pi/session-paths.ts`). Every
+  step passes `--session-dir` explicitly, so the root only decides where the
+  archive looks when `PI_STEP_SESSION_DIR=off` hid the directory from the spawn;
+  a root computed differently is an archive that finds nothing to move. Pi also
+  reads its own `PI_CODING_AGENT_SESSION_DIR`, which nothing here sets — if that
+  variable ever enters the image, this function has to follow it.
 - Room name is per task: `issue-<issueId>`; otherwise the default room applies.
   Without an explicit room an agent must not join the caller's room.
-- Tool policy is deny-by-default: an allowlist replaces pi's whole tool
-  selection, so a forgotten entry is a lost capability, not an extra one
-  (`backend/src/pi/tool-policy.ts`).
+- Tool policy is deny-by-default for the tools pi declares: an allowlist
+  replaces the whole selection, so a forgotten entry is a lost capability, not
+  an extra one (`backend/src/pi/tool-policy.ts`). **An allowlist does not remove
+  MCP tools** — `--tools` keeps every MCP tool unless an entry starts with
+  `mcp__` — and MCP stays on for every step by decision: `prompts/capabilities.md`
+  and `prompts/devops.md` promise the `web-search` server, and a step that loses
+  it guesses at a toolchain quirk instead of looking it up. A read-only step is
+  therefore held by the guard's name patterns, not by the spawn: pi names an MCP
+  tool `mcp__<server>__<tool>` with every non-alphanumeric character replaced by
+  `_` (`createMcpToolName`), which is why `chrome_devtools` in
+  `read-only-extension.ts` matches the `chrome-devtools` server. A new MCP server
+  whose tools mutate something needs a pattern there, because no spawn flag
+  screens it. `defaultTools: ["+codemode"]` in the settings image is what keeps
+  `codemode` present on a spawn that does turn MCP off (see the Pi section of the
+  dotfiles `AGENTS.md`).
+- Project-local resources are refused on the command line, not inherited:
+  `sessionArgs` passes `--no-approve`. RPC mode has no trust prompt, so without
+  the flag an unattended step follows `defaultProjectTrust` or the saved
+  decision in `~/.pi/agent/trust.json` for the checkout — and a folder the human
+  once trusted in their own pi would load *that repository's* `.pi/extensions`,
+  `.pi/settings.json` and `.pi/mcp.json` into the step, ahead of our guard.
+  Global settings and our own `-e` extensions are unaffected: trust gates
+  project files only.
+- The model probe is the one spawn that turns MCP off: it asks
+  `get_available_models` and nothing else, so `--no-mcp` there costs no
+  capability, and `--no-approve` plus `--no-extensions` ride with it, because a
+  project's own `.pi/mcp.json` must not decide which servers a model listing
+  sees (`PROBE_ARGS`, `backend/src/pi/models-probe.ts`).
+- A dead extension says which one: `extension_error` carries `extensionPath`
+  and the hook name, and `extensionErrorText` (`backend/src/pi/rpc-events.ts`)
+  puts both in the message, because pi reports a throwing handler only for the
+  hooks it wraps (`message_end`, `tool_result`, `user_bash`, `context`,
+  `register_*`, `turn_end`) — the file and the hook are the whole diagnosis.
+- `tool_call` is not one of the wrapped hooks: a raise there propagates to the
+  agent loop, which turns it into an *error tool result* naming the thrown
+  message. So a guard that dies mid-step blocks the tool rather than letting it
+  through — fail closed — and the residue on the wire is a
+  `tool_execution_end` with `isError`, no `extension_error`.
 - A grilling round rides the `editor` dialog, not a new wire method: pi's
   `extension_ui_request` union is one question → one answer
   (`select`/`confirm`/`input`/`editor`) with no batch shape, and `ctx.ui.custom()`
@@ -131,6 +186,26 @@ exists…`). Without that rule an idle issue accepted a second `pending` and the
   live but silent run must be killed (no output bumps the counter), while an
   attempt in flight must not let the window fire twice; the guard moves down the
   ladder instead of holding the run (`backend/src/workflow/timeout.ts`).
+- A summarization retry is two events, and both are `retry_start`:
+  `summarization_retry_scheduled` carries attempt/maxAttempts/delayMs, and
+  `summarization_retry_attempt_start` — the one that says the sleep is over —
+  carries `source` (`compaction`/`branchSummary`) and the compaction `reason`
+  (`backend/src/pi/rpc-event-map.ts`). The closed sets live in
+  `SummarizationRetrySource` and `CompactionReason` (`shared/src/status.ts`), so
+  an unknown value on the wire narrows to `null` rather than passing through.
+  The view-side guard narrows the same way instead of dropping the row, so a
+  frontend older than the backend still shows the attempt without its origin.
+  That narrowing happens inside `isSessionEvent` (`narrowWireOrigin`,
+  `frontend/src/api/sse/guards.ts`) — the one choke point every ingest funnel
+  shares, so the SSE stream and the REST history behave alike — and it is the
+  one guard that writes: an out-of-set string is replaced by `null` on the
+  freshly parsed record. The write is idempotent and null-only; a non-string
+  still fails the guard.
+  Both facts stay in the session log, and the view collapses them into one row:
+  `analyzeEvents` folds an origin-only `retry_start` (no attempt/delay/error —
+  the `attempt_start` shape) into the still-open retry of the same kind, and
+  `retry_end` closes it, so a later attempt opens a new row. A compaction retry
+  that never reaches the wire is what a stall looks like from the outside.
 - Abort closes the session, then produces an `aborted` result — waiting for a
   process that will never settle is not an option.
 - Every run must terminate: a crashed or hung pi must never leave a step

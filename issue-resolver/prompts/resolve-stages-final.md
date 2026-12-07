@@ -16,6 +16,8 @@ passed. You are also the one who writes the deliverable.
 
 {{PREVIOUS_OUTCOME}}
 
+{{SKILL_ROUTING}}
+
 {{DOWNSTREAM_AWARENESS}}
 
 {{OUTCOMES}}

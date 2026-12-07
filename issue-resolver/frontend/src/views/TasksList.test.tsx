@@ -826,6 +826,71 @@ describe('TasksList', () => {
     expect(screen.getByText('First task')).toBeInTheDocument();
   });
 
+  it('долгая очистка workspace после удаления записи БД не даёт ложный тайм-аут', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((_input: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.method === 'DELETE') {
+          return Promise.resolve({
+            ok: true,
+            status: 202,
+            json: async () => ({ ok: true }),
+          });
+        }
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => [makeIssue('1', 'First task')],
+        });
+      }),
+    );
+    vi.stubGlobal('confirm', vi.fn().mockReturnValue(true));
+
+    render(<TasksList />);
+    await screen.findByText('First task');
+
+    vi.useFakeTimers();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Удалить задачу First task' }),
+    );
+    expect(screen.getByTestId('issue-deleting')).toBeInTheDocument();
+
+    const stream = FakeEventSource.instances.find((source) =>
+      source.url.endsWith('/issues/1/stream'),
+    );
+    act(() => {
+      stream?.emit({
+        type: 'issue_deleting',
+        issueId: '1',
+        data: JSON.stringify({ phase: 'removing_db_record' }),
+        ts: '2026-10-13T00:00:00.000Z',
+      });
+      stream?.emit({
+        type: 'issue_deleting',
+        issueId: '1',
+        data: JSON.stringify({ phase: 'removing_workspace' }),
+        ts: '2026-10-13T00:00:01.000Z',
+      });
+    });
+    act(() => {
+      vi.advanceTimersByTime(60_000);
+    });
+
+    expect(screen.queryByTestId('delete-timeout')).not.toBeInTheDocument();
+    expect(screen.getByTestId('issue-deleting')).toBeInTheDocument();
+
+    act(() => {
+      stream?.emit({
+        type: 'issue_deleted',
+        issueId: '1',
+        data: JSON.stringify({ issueId: '1' }),
+        ts: '2026-10-13T00:00:02.000Z',
+      });
+    });
+    expect(screen.queryByTestId('issue-deleting')).not.toBeInTheDocument();
+    expect(stream?.close).toHaveBeenCalled();
+  });
+
   it('отмена подтверждения не удаляет задачу', async () => {    const deletedUrls: string[] = [];
     vi.stubGlobal(
       'fetch',

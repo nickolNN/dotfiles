@@ -1,5 +1,5 @@
 {
-  "lastChangelogVersion": "1.5.2",
+  "lastChangelogVersion": "1.7.0",
   "theme": "hackerman",
   "retry": {
     "enabled": true,
@@ -17,7 +17,6 @@
     "+codemode"
   ],
   "externalEditor": "nvim",
-  "showCacheMissNotices": true,
   "compaction": {
     "enabled": true,
     "reserveTokens": 14688,
@@ -30,8 +29,14 @@
   ],
   "hideThinkingBlock": true,
   "extensionChangelogVersions": {
-    "{\"source\":\"npm:pi-lens\",\"scope\":\"user\"}": "4.5.1",
-    "{\"source\":\"npm:@narumitw/pi-goal\",\"scope\":\"user\"}": "0.55.3",
+    "{\"source\":\"npm:pi-lens\",\"scope\":\"user\"}": "4.5.3",
+    "{\"source\":\"npm:@narumitw/pi-goal\",\"scope\":\"user\"}": "0.55.12",
     "{\"source\":\"npm:pi-memory\",\"scope\":\"user\"}": "0.4.2"
+  },
+  "notices": {
+    "cacheMisses": true,
+    "cacheWarming": true,
+    "compactionCosts": true,
+    "reasoningDrops": true
   }
 }

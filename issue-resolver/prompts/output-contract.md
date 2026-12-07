@@ -14,21 +14,47 @@ this file the step counts as incomplete.
     { "name": "login with a reset password", "expected": "dashboard opens", "actual": "dashboard opens" }
   ],
   "findings": [
-    { "severity": "major", "title": "token is not refreshed", "detail": "src/auth/session.ts:88 — expiry ignored on retry" }
+    { "severity": "major", "kind": "defect", "title": "token is not refreshed", "detail": "src/auth/session.ts:88 — expiry ignored on retry" }
+  ],
+  "decisions": [
+    "Kept the existing retry limit (reversible default) rather than raising it — no human available to choose"
   ]
 }
 ```
 
 - `status`: `pass` — the goal of this step is met; `fail` — it is not, say what
-  is missing in `summary`/`findings`; `blocked` — you need a decision or an
-  access you do not have.
+  is missing in `summary`/`findings`. `blocked` is refine's alone: only the
+  planning step may stop for a user decision. Any other step that hits a
+  blocker reports `fail` with a `critical` finding naming it — the pipeline
+  routes it (back to development, or to an autonomous re-plan), never to a
+  silent wait for the user. The human is away after refine; do not park for
+  input.
 - `scenarios`: one entry per thing you checked, with what you expected and what
   you actually got. Empty array when this step checks nothing.
 - `findings`: defects and risks you hand downstream, each with a file:line or a
   flow, so the next agent can go straight to it. `severity` is required and is
   one of `info`, `low`, `minor`, `major`, `critical`: only `major` and
   `critical` send a `fail` back to development. Empty array when there are
-  none.
+  none. `kind` classifies a blocking finding and decides where it routes:
+  - `defect` (default, may be omitted) — the code is wrong; a `major`/`critical`
+    defect sends the change back to `resolve`.
+  - `plan` — the approach itself is wrong, not its implementation (the plan
+    misread the spec, chose the wrong shape). A `major`/`critical` `plan`
+    finding sends the pipeline back to an **autonomous re-plan** (refine without
+    the user), not to another blind implementation cycle. Use it only when
+    re-implementing the same plan cannot fix the problem.
+  - `decision` — a choice is needed that the code cannot settle. **Resolve it
+    yourself** when you can: take the conservative, reversible option, record it
+    in `decisions`, and report `pass` — do not block. Only an **irreversible**
+    choice you cannot safely default (deleting data, force-pushing over someone
+    else's branch, spending money) is a `critical` `decision` finding: the run
+    then stops `failed` with a diagnosis rather than guessing or asking.
+- `decisions`: autonomous choices you made this step (conservative defaults,
+  re-plan revisions), one sentence each with the reason, so the human can review
+  them afterwards. Empty array when you made none. Also write them into your
+  narrative `iterations/<n>/.<step>.md`: the report step reads the narratives,
+  not this JSON (which the next step overwrites), so a decision recorded only
+  here never reaches the human.
 
 Publishing is the backend's job: once the `pr` step succeeds it commits the
 working copy, pushes a feature branch and opens the MR — and only when a `pr`

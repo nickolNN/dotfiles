@@ -190,6 +190,42 @@ const blockingFail = (step: PipelineStep): StepExecutionResult => ({
   stderr: `${step} err`,
 });
 
+const blockedWithCritical = (step: PipelineStep): StepExecutionResult => ({
+  step,
+  exitCode: 0,
+  report: {
+    status: StepReportStatus.blocked,
+    summary: `${step} needs a decision`,
+    findings: [{ severity: 'critical', title: `${step} blocker` }],
+  },
+  stdout: '',
+  stderr: '',
+});
+
+const planFail = (step: PipelineStep): StepExecutionResult => ({
+  step,
+  exitCode: 1,
+  report: {
+    status: StepReportStatus.fail,
+    summary: `${step} plan-level blocker`,
+    findings: [{ severity: 'critical', kind: 'plan', title: `${step} wrong approach` }],
+  },
+  stdout: '',
+  stderr: `${step} err`,
+});
+
+const decisionFail = (step: PipelineStep): StepExecutionResult => ({
+  step,
+  exitCode: 1,
+  report: {
+    status: StepReportStatus.fail,
+    summary: `${step} irreversible decision`,
+    findings: [{ severity: 'critical', kind: 'decision', title: `${step} irreversible choice` }],
+  },
+  stdout: '',
+  stderr: `${step} err`,
+});
+
 const minorOnlyFail = (step: PipelineStep): StepExecutionResult => ({
   step,
   exitCode: 1,
@@ -536,7 +572,23 @@ describe('runIteration — один шаг', () => {
     expect(store.outputs[0].stats).toEqual(stats);
   });
 
-  it('report blocked + exit 0 → needs_input', async () => {
+  it('refine blocked + exit 0 → needs_input (только планирование паркует)', async () => {
+    const { deps, store, pi } = makeDeps();
+    pi.enqueue({
+      step: 'refine',
+      exitCode: 0,
+      report: { status: StepReportStatus.blocked, summary: 'need input' },
+      stdout: '',
+      stderr: '',
+    });
+
+    const result = await runIteration(deps, makeInput(['refine']));
+
+    expect(result).toEqual({ iterationStatus: 'failed', needsInput: true });
+    expect(trace(store)).toEqual(['refine#1:needs_input']);
+  });
+
+  it('resolve blocked → failed, не паркует пользователя', async () => {
     const { deps, store, pi } = makeDeps();
     pi.enqueue({
       step: 'resolve',
@@ -548,8 +600,8 @@ describe('runIteration — один шаг', () => {
 
     const result = await runIteration(deps, makeInput(['resolve']));
 
-    expect(result).toEqual({ iterationStatus: 'failed', needsInput: true });
-    expect(trace(store)).toEqual(['resolve#1:needs_input']);
+    expect(result.needsInput).toBe(false);
+    expect(trace(store)[0]).toBe('resolve#1:failed');
   });
 });
 
@@ -579,6 +631,78 @@ describe('runIteration — канонический порядок шагов', 
     expect(result).toEqual({ iterationStatus: 'completed', needsInput: false });
     expect(trace(store)).toEqual(['resolve#1:success', 'review#1:success']);
     expect(pi.calls).toHaveLength(2);
+  });
+});
+
+describe('runIteration — автономия после refine (replan / decision)', () => {
+  it('plan-блокер review → автономный re-refine → resolve → review pass', async () => {
+    const { deps, store, pi } = makeDeps();
+    pi.enqueue(pass('refine'));
+    pi.enqueue(pass('resolve'));
+    pi.enqueue(planFail('review'));
+    pi.enqueue(pass('refine'));
+    pi.enqueue(pass('resolve'));
+    pi.enqueue(pass('review'));
+
+    const result = await runIteration(
+      deps,
+      makeInput(['refine', 'resolve', 'review']),
+    );
+
+    expect(result).toEqual({ iterationStatus: 'completed', needsInput: false });
+    expect(trace(store)).toEqual([
+      'refine#1:success',
+      'resolve#1:success',
+      'review#1:failed',
+      'refine#2:success',
+      'resolve#2:success',
+      'review#2:success',
+    ]);
+
+    const refineCalls = pi.calls.filter((call) =>
+      call.prompt.startsWith('Pipeline step: refine.'),
+    );
+    expect(refineCalls).toHaveLength(2);
+    expect(refineCalls[0].options?.round).toBe(true);
+    expect(refineCalls[0].options?.autonomous).toBeFalsy();
+    expect(refineCalls[1].options?.round).toBe(false);
+    expect(refineCalls[1].options?.autonomous).toBe(true);
+    expect(refineCalls[1].prompt).toContain('AUTONOMOUS RE-PLAN');
+  });
+
+  it('decision-блокер review → terminal failed, без вопроса и без retry', async () => {
+    const { deps, store, pi } = makeDeps();
+    pi.enqueue(pass('resolve'));
+    pi.enqueue(decisionFail('review'));
+
+    const result = await runIteration(deps, makeInput(['resolve', 'review']));
+
+    expect(result).toEqual({ iterationStatus: 'failed', needsInput: false });
+    expect(trace(store)).toEqual(['resolve#1:success', 'review#1:failed']);
+  });
+
+  it('autonomous refine не паркуется и не спрашивает даже на self-retry (A+F)', async () => {
+    const { deps, pi } = makeDeps();
+    pi.enqueue(pass('refine'));
+    pi.enqueue(pass('resolve'));
+    pi.enqueue(planFail('review'));
+    for (let i = 0; i < 4; i += 1) pi.enqueue(blockedWithCritical('refine'));
+
+    const result = await runIteration(
+      deps,
+      makeInput(['refine', 'resolve', 'review']),
+    );
+
+    expect(result).toEqual({ iterationStatus: 'failed', needsInput: false });
+    const refineCalls = pi.calls.filter((call) =>
+      call.prompt.startsWith('Pipeline step: refine.'),
+    );
+    expect(refineCalls.length).toBeGreaterThan(1);
+    expect(refineCalls[0].options?.round).toBe(true);
+    for (const call of refineCalls.slice(1)) {
+      expect(call.options?.round).toBe(false);
+      expect(call.options?.autonomous).toBe(true);
+    }
   });
 });
 
@@ -769,7 +893,7 @@ describe('runIteration — отчёт из файла .issue-step-result.json', 
     });
   });
 
-  it('файл {status:blocked} → needs_input', async () => {
+  it('файл {status:blocked} refine → needs_input', async () => {
     const { deps, store, pi } = makeDeps();
     const { root, dir } = await withWorkspace();
     deps.workspaceRoot = root;
@@ -779,12 +903,12 @@ describe('runIteration — отчёт из файла .issue-step-result.json', 
         JSON.stringify({ status: 'blocked', summary: 'нужен доступ' }),
       ],
     ]);
-    pi.enqueue(noReport('resolve'));
+    pi.enqueue(noReport('refine'));
 
-    const result = await runIteration(deps, makeInput(['resolve']));
+    const result = await runIteration(deps, makeInput(['refine']));
 
     expect(result).toEqual({ iterationStatus: 'failed', needsInput: true });
-    expect(trace(store)).toEqual(['resolve#1:needs_input']);
+    expect(trace(store)).toEqual(['refine#1:needs_input']);
     expect(JSON.parse(store.outputs[0].report)).toEqual({
       status: 'blocked',
       summary: 'нужен доступ',
@@ -869,6 +993,79 @@ describe('runIteration — цикл фидбека', () => {
       'resolve#2:success',
       'review#2:success',
     ]);
+  });
+
+  it('review blocked → в разработку (retry_resolve), не к пользователю', async () => {
+    const { deps, store, pi } = makeDeps();
+    pi.enqueue(pass('resolve'));
+    pi.enqueue(blockedWithCritical('review'));
+    pi.enqueue(pass('resolve'));
+    pi.enqueue(pass('review'));
+
+    const result = await runIteration(deps, makeInput(['resolve', 'review']));
+
+    expect(result).toEqual({ iterationStatus: 'completed', needsInput: false });
+    expect(trace(store)).toEqual([
+      'resolve#1:success',
+      'review#1:failed',
+      'resolve#2:success',
+      'review#2:success',
+    ]);
+  });
+
+  it('test blocked → в разработку (retry_resolve), не к пользователю', async () => {
+    const { deps, store, pi } = makeDeps();
+    pi.enqueue(pass('resolve'));
+    pi.enqueue(blockedWithCritical('test'));
+    pi.enqueue(pass('resolve'));
+    pi.enqueue(pass('test'));
+
+    const result = await runIteration(deps, makeInput(['resolve', 'test']));
+
+    expect(result).toEqual({ iterationStatus: 'completed', needsInput: false });
+    expect(trace(store)).toEqual([
+      'resolve#1:success',
+      'test#1:failed',
+      'resolve#2:success',
+      'test#2:success',
+    ]);
+  });
+
+  it('needs_input парк эмитит question-событие с summary блокера', async () => {
+    const { deps, store, pi } = makeDeps();
+    pi.enqueue({
+      step: 'refine',
+      exitCode: 0,
+      report: { status: StepReportStatus.blocked, summary: 'нужно решение по доступу' },
+      stdout: '',
+      stderr: '',
+    });
+
+    const result = await runIteration(deps, makeInput(['refine']));
+
+    expect(result).toEqual({ iterationStatus: 'failed', needsInput: true });
+    const events = [...store.persistedEvents.values()].flat();
+    const question = events.find((event) => event.type === 'question');
+    expect(question).toBeDefined();
+    expect(question?.message).toContain('нужно решение по доступу');
+  });
+
+  it('resume: стартует с resumeFromStep и несёт resumeFeedback в промпт', async () => {
+    const { deps, store, pi } = makeDeps();
+    pi.enqueue(pass('resolve'));
+    pi.enqueue(pass('review'));
+    const input: RunIterationInput = {
+      ...makeInput(['refine', 'resolve', 'review']),
+      resumeFromStep: 'resolve' as PipelineStep,
+      resumeFeedback: 'ответ пользователя про доступ',
+      resumePlan: 'план из plan.md',
+    };
+
+    const result = await runIteration(deps, input);
+
+    expect(result.iterationStatus).toBe('completed');
+    expect(trace(store)).toEqual(['resolve#1:success', 'review#1:success']);
+    expect(pi.calls[0].prompt).toContain('ответ пользователя про доступ');
   });
 
   it('review fail только с minor/low → advance к test, второй resolve не создаётся', async () => {
@@ -957,7 +1154,7 @@ describe('runIteration — цикл фидбека', () => {
     );
   });
 
-  it('review исчерпывает MAX_PIPELINE_ATTEMPTS попыток → needsInput, iteration failed', async () => {
+  it('review исчерпывает MAX_PIPELINE_ATTEMPTS попыток → terminal failed, не паркует', async () => {
     const { deps, store, pi } = makeDeps();
     for (let attempt = 1; attempt <= MAX_PIPELINE_ATTEMPTS; attempt += 1) {
       pi.enqueue(pass('resolve'));
@@ -966,7 +1163,7 @@ describe('runIteration — цикл фидбека', () => {
 
     const result = await runIteration(deps, makeInput(['resolve', 'review']));
 
-    expect(result).toEqual({ iterationStatus: 'failed', needsInput: true });
+    expect(result).toEqual({ iterationStatus: 'failed', needsInput: false });
     expect(trace(store)).toEqual(
       Array.from({ length: MAX_PIPELINE_ATTEMPTS }, (_, i) => i + 1).flatMap(
         (n) => [`resolve#${n}:success`, `review#${n}:failed`],
@@ -1184,6 +1381,68 @@ describe('runIteration — pr-шаг (git commit/push + MR)', () => {
       branch: repo.base_branch,
     })),
     mrToken,
+  });
+
+  it('#4: workspace на feature-ветке отличной от base → pr переиспользует её', async () => {
+    const { deps, pi, git, mr } = makeDeps();
+    pi.enqueue(pass('resolve'));
+    pi.enqueue(pass('pr'));
+    const existingBranch = 'feature/kos-55424-existing';
+    const repositories = [
+      {
+        id: 'repo-row-1',
+        repository_url: 'https://github.com/acme/app.git',
+        base_branch: 'master',
+        create_mr: true,
+      },
+    ];
+    const base = makePrInput(['resolve', 'pr'], 'dummy-token', repositories);
+    const input = {
+      ...base,
+      preparedRepoWorkspaces: (base.preparedRepoWorkspaces ?? []).map((w) => ({
+        ...w,
+        branch: existingBranch,
+      })),
+    };
+
+    const result = await runIteration(deps, input);
+
+    expect(result).toEqual({ iterationStatus: 'completed', needsInput: false });
+    expect(git.commits).toHaveLength(1);
+    expect(git.commits[0].branchName).toBe(existingBranch);
+    expect(git.commits[0].squashBase).toBe('origin/master');
+    expect(mr.calls[0].headBranch).toBe(existingBranch);
+    expect(mr.calls[0].baseBranch).toBe('master');
+    expect(mr.calls[0].headBranch).not.toBe(mr.calls[0].baseBranch);
+  });
+
+  it('D: workspace.branch == base (оба feature/) → pr выводит новую ветку, head≠base', async () => {
+    const { deps, pi, git, mr } = makeDeps();
+    pi.enqueue(pass('resolve'));
+    pi.enqueue(pass('pr'));
+    const baseFeature = 'feature/kos-55424-existing';
+    const repositories = [
+      {
+        id: 'repo-row-1',
+        repository_url: 'https://github.com/acme/app.git',
+        base_branch: baseFeature,
+        create_mr: true,
+      },
+    ];
+
+    const result = await runIteration(
+      deps,
+      makePrInput(['resolve', 'pr'], 'dummy-token', repositories),
+    );
+
+    expect(result).toEqual({ iterationStatus: 'completed', needsInput: false });
+    expect(git.commits).toHaveLength(1);
+    const newBranch = featureBranchName('Fix bug', 'issue-1');
+    expect(git.commits[0].branchName).toBe(newBranch);
+    expect(git.commits[0].branchName).not.toBe(baseFeature);
+    expect(mr.calls[0].headBranch).toBe(newBranch);
+    expect(mr.calls[0].baseBranch).toBe(baseFeature);
+    expect(mr.calls[0].headBranch).not.toBe(mr.calls[0].baseBranch);
   });
 
   it('resolve+pr success → completed; commit/push и MR по каждому репо', async () => {
@@ -2124,7 +2383,7 @@ describe('runIteration — onIterationTerminal (A1–A5)', () => {
     expect(seen[0].iterationStatus).toBe('failed');
   });
 
-  it('A4: review→resolve retry, финал needs_input → колбэк НЕ вызывается', async () => {
+  it('A4: review→resolve retry, бюджет исчерпан → terminal failed, колбэк один раз', async () => {
     const { deps, pi } = makeDeps();
     for (let attempt = 1; attempt <= MAX_PIPELINE_ATTEMPTS; attempt += 1) {
       pi.enqueue(pass('resolve'));
@@ -2134,8 +2393,9 @@ describe('runIteration — onIterationTerminal (A1–A5)', () => {
 
     const result = await runIteration(deps, makeInput(['resolve', 'review']));
 
-    expect(result).toEqual({ iterationStatus: 'failed', needsInput: true });
-    expect(seen).toHaveLength(0);
+    expect(result).toEqual({ iterationStatus: 'failed', needsInput: false });
+    expect(seen).toHaveLength(1);
+    expect(seen[0].iterationStatus).toBe('failed');
   });
 
   it('A5: retry→успех не дёргает колбэк дважды — ровно один completed', async () => {

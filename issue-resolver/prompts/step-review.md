@@ -75,8 +75,10 @@ say so plainly instead of demanding a suite the project does not have.
 
 `pass` when no `critical` or `major` finding remains; `fail` when one does —
 with every defect this round found in `findings`, each with `file:line` and what
-is wrong; `blocked` when there is nothing to review (no change set, code
-inaccessible). The ladder itself is in `Severity` below.
+is wrong. Review never returns `blocked` and never asks the user: nothing to
+review (no change set, code inaccessible) or a goal this run cannot reach is a
+`fail` with a `critical` finding naming it — that routes back to development,
+not to a human. The ladder itself is in `Severity` below.
 
 Format the result in `.issue-step-result.json` (shape in the output contract below).
 

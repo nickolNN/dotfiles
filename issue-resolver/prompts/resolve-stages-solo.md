@@ -19,6 +19,8 @@ Stage {{STAGE_INDEX}} task: {{STAGE_TASK}}
 
 {{PREVIOUS_OUTCOME}}
 
+{{SKILL_ROUTING}}
+
 {{DOWNSTREAM_AWARENESS}}
 
 ## Stage memory

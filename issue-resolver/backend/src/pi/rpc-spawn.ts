@@ -52,6 +52,8 @@ function skillArgs(skills: string[] | undefined): string[] {
   return ['--no-skills', ...skills.flatMap((dir) => ['--skill', dir])];
 }
 
+const ISOLATION_FLAGS = ['--no-approve'];
+
 /**
  * The `skill` extension reads this, so a step advertises exactly the set its
  * own `--skill` flags allow and nothing else.
@@ -74,11 +76,13 @@ export function stepAgentEnv(
   base: NodeJS.ProcessEnv,
   room?: string,
   skillAllow?: string,
+  autonomous?: boolean,
 ): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...base };
   for (const key of LAUNCHER_ENV_KEYS) delete env[key];
   if (room) env.PI_AGENT_ROOM = room;
   if (skillAllow !== undefined) env.PI_SKILL_ALLOW = skillAllow;
+  if (autonomous) env.PI_REFINE_AUTONOMOUS = '1';
   env.PI_OFFLINE = '1';
   env.PI_SKIP_VERSION_CHECK = '1';
   return env;
@@ -115,6 +119,7 @@ export function sessionArgs(options: PiRunOptions): string[] {
     ...(options.excludeTools?.length
       ? ['--exclude-tools', options.excludeTools.join(',')]
       : []),
+    ...ISOLATION_FLAGS,
     ...(options.readOnly ? readOnlyExtensionArgs() : []),
     ...(options.round ? roundExtensionArgs() : []),
     ...skillArgs(options.skills),
@@ -146,7 +151,7 @@ export function spawnRpcSession(launch: RpcLaunchOptions): ChildProcess {
       {
         cwd: options.cwd,
         stdio: ['pipe', 'pipe', 'pipe'],
-        env: stepAgentEnv(process.env, room, skillAllow),
+        env: stepAgentEnv(process.env, room, skillAllow, options.autonomous),
       },
     );
   }
@@ -161,6 +166,7 @@ export function spawnRpcSession(launch: RpcLaunchOptions): ChildProcess {
       ...(skillAllow !== undefined
         ? ['-e', `PI_SKILL_ALLOW=${skillAllow}`]
         : []),
+      ...(options.autonomous ? ['-e', 'PI_REFINE_AUTONOMOUS=1'] : []),
       launch.containerName,
       launch.piCommand,
       ...launch.piArgs,

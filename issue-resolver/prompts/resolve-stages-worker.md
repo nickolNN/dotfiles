@@ -20,6 +20,8 @@ Sub-task {{WORKER_INDEX}} of {{TOTAL_WORKERS}}: {{WORKER_TASK}}
 
 {{PREVIOUS_OUTCOME}}
 
+{{SKILL_ROUTING}}
+
 ## Scope
 
 - Solve ONLY sub-task {{WORKER_INDEX}} of stage {{STAGE_INDEX}}. Leave files

@@ -53,8 +53,9 @@ survive has to live in the workspace or the sessions/skills volumes.
   `browserType.launch: Executable doesn't exist at /opt/ms-playwright/<…>`.
   In an issue-resolver workspace, run
   `bash /home/agent/workspace/issue-resolver/bin/pw-browsers.sh <repo-dir>`
-  (probes a launch through the repo's own Playwright, then installs the
-  missing revision); outside it, `npx playwright install chromium` in the repo.
+  (probes a launch through the repo's own Playwright; if the exact revision
+  is missing it first aliases an installed build — instant, no download —
+  and downloads only as a last resort); outside it, `npx playwright install chromium` in the repo.
 - the pi coding agent itself + `pi-lens`, `pi-goal`,
   `pi-agents-talk-to-each-other`, `web-search-mcp`
 - baked remote skills: agent-browser, caveman, clean-code, code-review,

@@ -808,7 +808,8 @@ describe('статус задачи при наличии pending-итераци
     const issueId = seedIssue(db);
 
     db.update(issues).set({ status: 'completed' }).where(eq(issues.id, issueId)).run();
-    const draftId = seedIteration(db, issueId, { number: 1, status: TaskStatus.draft });
+    seedIteration(db, issueId, { number: 1, status: TaskStatus.running });
+    const draftId = seedIteration(db, issueId, { number: 2, status: TaskStatus.draft });
 
     const res = await app.inject({
       method: 'POST',

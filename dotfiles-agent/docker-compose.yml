@@ -24,11 +24,19 @@ services:
       # Agent rooms: shared volume so agents in different containers can
       # communicate via pi-agents-talk-to-each-other.
       - agent-rooms:/home/agent/.pi/agent/rooms
-    # Shadow the host's node_modules: private in-memory dir, gone on stop.
-    # Must be owned by the agent user (AGENT_UID/AGENT_GID build args), else
-    # Docker's root-owned tmpfs default makes installs hit EACCES.
-    tmpfs:
-      - /home/agent/workspace/node_modules:exec,uid=${AGENT_UID:-1000},gid=${AGENT_GID:-1000},mode=755
+      # Shadow the host's node_modules with a private named volume: the host
+      # tree may hold macOS-built native modules and virtiofs IO is slow for
+      # small files. nocopy is essential — without it Docker seeds the volume
+      # from the host tree. It survives `docker compose down` (no -v), so a
+      # container recreate does not cost a reinstall. A fresh nocopy volume is
+      # root-owned, so chown it once (spawn/attach do this automatically):
+      #   docker run --rm -u root -v agent-node-modules-dotfiles-agent:/d \
+      #     dotfiles-agent chown -R ${AGENT_UID:-1000}:${AGENT_GID:-1000} /d
+      - type: volume
+        source: agent-node-modules-dotfiles-agent
+        target: /home/agent/workspace/node_modules
+        volume:
+          nocopy: true
     ports: []
     stdin_open: true
     tty: true
@@ -37,3 +45,4 @@ volumes:
   agent-sessions:
   agent-memory:
   agent-rooms:
+  agent-node-modules-dotfiles-agent:

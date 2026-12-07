@@ -8,6 +8,7 @@ import { PORT_RANGE_LABEL } from '../port-allocator';
 import { issueSessionDir, sessionDisplayName } from '../pi/session-paths';
 import { soloRunExcludeTools, stepSkills } from '../pi/tool-policy';
 import { DEVOPS_SYSTEM_APPEND, withSharedFragments } from './prompts';
+import { skillRouting } from './prompts/skill-routing';
 import { messageOf } from '../util/errors';
 import { renderPlaceholders } from '../prompt-render';
 import { stripPromptHeader } from '../workflow/prompts/loader';
@@ -117,20 +118,20 @@ export function loadDevOpsPrompt(
   credentials?: string | null,
 ): string {
   const template = stripPromptHeader(readFileSync(promptPath, 'utf-8'));
-  return withSharedFragments(
-    renderDevOpsPrompt(
-      template,
-      repoDir,
-      repoName,
-      devServerPort,
-      tagInstructions,
-      reposNames,
-      reposRequireDevServer,
-      reposInstructions,
-      cachedInstructions,
-      credentials,
-    ),
+  const body = renderDevOpsPrompt(
+    template,
+    repoDir,
+    repoName,
+    devServerPort,
+    tagInstructions,
+    reposNames,
+    reposRequireDevServer,
+    reposInstructions,
+    cachedInstructions,
+    credentials,
   );
+  const routing = skillRouting(PipelineStep.devops);
+  return withSharedFragments(routing ? `${body}\n\n${routing}` : body);
 }
 
 

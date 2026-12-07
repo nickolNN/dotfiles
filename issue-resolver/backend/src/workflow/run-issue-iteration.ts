@@ -1,11 +1,12 @@
 import { and, eq } from 'drizzle-orm';
-import { TaskStatus, WorkspaceProgressStatus, WorkspaceProgressStep } from '@issue-resolver/shared';
+import { TaskStatus, WorkspaceProgressStatus, WorkspaceProgressStep, isIterationTerminal } from '@issue-resolver/shared';
 import type { Db } from '../db/client';
 import { iterations } from '../db/schema';
 import { DEFAULT_WORKSPACE_ROOT } from '../workspace/paths';
 import { runIteration } from './engine';
 import type {
   IterationTerminalOutcome,
+  IterationResume,
   RunIterationResult,
 } from './iteration/contracts';
 import { startNextPendingIteration } from './iteration-queue';
@@ -34,9 +35,19 @@ export async function runIssueIteration(
   db: Db,
   deps: IterationRunDeps,
   input: RunIssueIterationInput,
+  resume?: IterationResume,
 ): Promise<RunIterationResult> {
   const iteration = buildIterationRow(input);
   const workspaceRoot = deps.workspaceRoot ?? DEFAULT_WORKSPACE_ROOT;
+
+  const stored = db
+    .select({ status: iterations.status })
+    .from(iterations)
+    .where(eq(iterations.id, input.iteration.id))
+    .get();
+  if (stored && isIterationTerminal(stored.status)) {
+    return { iterationStatus: stored.status, needsInput: false };
+  }
 
   markIterationRunning(db, deps, input);
 
@@ -60,7 +71,7 @@ export async function runIssueIteration(
     });
   }
 
-  const runInput = await buildRunIterationInput(db, deps, input, iteration);
+  const runInput = await buildRunIterationInput(db, deps, input, iteration, resume);
 
   let result: RunIterationResult;
   let reportOutcome: IterationTerminalOutcome | null = null;

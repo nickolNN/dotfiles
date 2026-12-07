@@ -36,7 +36,18 @@ const QuestionParams = Type.Object({
 
 const TYPE_SOMETHING = "Type something.";
 
+export function questionAllowed(env: {
+	PI_SKILL_ALLOW?: string;
+	PI_REFINE_AUTONOMOUS?: string;
+}): boolean {
+	if (env.PI_REFINE_AUTONOMOUS === "1") return false;
+	const allow = env.PI_SKILL_ALLOW;
+	if (allow === undefined) return true;
+	return allow.split(":").includes("refine");
+}
+
 export default function question(pi: ExtensionAPI) {
+	if (!questionAllowed(process.env)) return;
 	pi.registerTool({
 		name: "question",
 		label: "Question",

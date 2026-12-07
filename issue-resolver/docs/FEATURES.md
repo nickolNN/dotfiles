@@ -106,6 +106,21 @@ second, and only feedback a machine does not already produce is filed. The
 smell vocabulary (the twelve Fowler heuristics) is a judgement call, capped at
 `minor`, so a standards pass never sends the change back on its own.
 
+**A step does not inherit the checkout's own pi.** Every spawn carries
+`--no-approve` (`sessionArgs` in `backend/src/pi/rpc-spawn.ts`): RPC mode has no
+trust prompt, so an unattended step would otherwise follow `defaultProjectTrust`
+or the saved decision for that folder, and a checkout the human once trusted in
+their own pi would load *that repository's* `.pi/extensions`,
+`.pi/settings.json` and `.pi/mcp.json` into the run, ahead of our guard. Global
+settings, our `-e` extensions and `AGENTS.md` context files are untouched —
+trust gates project-local resources only. MCP servers stay available to every
+step: the prompts promise `web-search`, and pi's `--tools` allowlist keeps MCP
+tools anyway, so a read-only step is held by the guard's tool-name patterns
+(`mcp__chrome_devtools__*` and friends), not by a spawn flag. The model probe
+refuses the same resources and additionally keeps MCP off — it only lists
+models, so nothing it answers depends on a server (`PROBE_ARGS` in
+`backend/src/pi/models-probe.ts`).
+
 **Skills per step.** Each step spawns with skill discovery off and an explicit
 allowlist (`STEP_SKILLS`): refine gets `refine`, `grilling`, `codebase-design`,
 `domain-modeling`; resolve `clean-code`, `tdd`, `codebase-design`,

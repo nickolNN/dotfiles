@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';import type { ExecutionPlan, PipelineStep, StepExecutionResult } from '@issue-resolver/shared';
+import { afterEach, describe, expect, it } from 'vitest';import type { ExecutionPlan, StepExecutionResult } from '@issue-resolver/shared';
 import { FakePiRunner } from '../src/pi/runner';
 import { InMemoryStepSessionRegistry } from '../src/pi/session-registry';
 import {
@@ -9,7 +9,8 @@ import {
   type StagedResolveInput,
   type StagedResolveOptions,
 } from '../src/workflow/staged-resolve';
-import { ExecutionMode, StepReportStatus } from '@issue-resolver/shared';
+import { ExecutionMode, PipelineStep, StepReportStatus } from '@issue-resolver/shared';
+import { stepSkills } from '../src/pi/tool-policy';
 
 const STEP: PipelineStep = 'resolve';
 
@@ -92,6 +93,29 @@ const threeStages: ExecutionPlan = {
     { index: 3, name: 'Three', task: 't3', executors: 1 },
   ],
 };
+
+describe('runStagedResolve — скиллы агентов этапа', () => {
+  it('каждый агент получает allowlist resolve и routing-блок в промпте', async () => {
+    const pi = new FakePiRunner();
+    pi.enqueue(pass('s1w1'));
+    pi.enqueue(pass('s1w2'));
+    pi.enqueue(pass('s1coord'));
+    pi.enqueue(pass('s2'));
+    pi.enqueue(pass('final'));
+
+    await runStagedResolve(pi, input(twoStages), options());
+
+    expect(pi.calls).toHaveLength(5);
+    for (const call of pi.calls) {
+      expect(call.options?.skills).toEqual(stepSkills(PipelineStep.resolve));
+      expect(call.prompt).toContain('Skills you have');
+    }
+    expect(pi.calls[0].prompt).toContain('skill("tdd")');
+    expect(pi.calls[0].prompt).toContain('skill("verification-before-completion")');
+    expect(pi.calls[0].prompt).toContain('Tests are the specification');
+    expect(pi.calls[0].prompt).toContain('Read code with the lenses');
+  });
+});
 
 describe('runStagedResolve — последовательные этапы', () => {
   it('этап1 исполнители → координатор этапа1 → этап2 → финальный lead; id со /stage/', async () => {

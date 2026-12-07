@@ -173,6 +173,14 @@ export function isIterationActive(status: TaskStatus): boolean {
   );
 }
 
+export function isIterationTerminal(status: TaskStatus): boolean {
+  return (
+    status === TaskStatus.completed ||
+    status === TaskStatus.failed ||
+    status === TaskStatus.cancelled
+  );
+}
+
 export function canStartIteration(iterations: Iteration[]): boolean {
   const status = statusOfIssue(iterations);
   return status === null || !isIterationActive(status);

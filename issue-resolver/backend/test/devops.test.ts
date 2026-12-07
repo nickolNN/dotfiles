@@ -645,6 +645,13 @@ describe('PiDevOpsAgent', () => {
     expect(text).toContain('`codemode` — prefer it over a pile of single calls');
   });
 
+  it('промпт девопса несёт routing-блок своих скиллов', () => {
+    const text = loadDevOpsPrompt('/a', 'app', 5100);
+
+    expect(text).toContain('Skills you have');
+    expect(text).toContain('skill("container-environment")');
+  });
+
   it('renderDevOpsPrompt отдаёт тестовый аккаунт девопсу', () => {
     const template = '## Test account\n{{CREDENTIALS}}';
     const withAccount = renderDevOpsPrompt(

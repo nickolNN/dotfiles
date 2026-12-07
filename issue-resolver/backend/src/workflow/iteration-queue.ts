@@ -1,4 +1,4 @@
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, inArray } from 'drizzle-orm';
 import { TaskStatus } from '@issue-resolver/shared';
 import type { Db } from '../db/client';
 import { listIssueRepositories } from '../repositories/issue-repositories.repo';
@@ -6,11 +6,37 @@ import { issues, iterations } from '../db/schema';
 import type { IterationRunDeps } from './service-contracts';
 import { startIteration, startIterationIssue } from './start-iteration';
 
+export async function resumePendingIterations(
+  db: Db,
+  deps: IterationRunDeps,
+): Promise<void> {
+  const queued = db
+    .select({ issueId: iterations.issue_id })
+    .from(iterations)
+    .where(eq(iterations.status, TaskStatus.pending))
+    .all();
+  for (const issueId of new Set(queued.map((row) => row.issueId))) {
+    await startNextPendingIteration(db, deps, issueId);
+  }
+}
+
 export async function startNextPendingIteration(
   db: Db,
   deps: IterationRunDeps,
   issueId: string,
 ): Promise<void> {
+  const busy = db
+    .select({ id: iterations.id })
+    .from(iterations)
+    .where(
+      and(
+        eq(iterations.issue_id, issueId),
+        inArray(iterations.status, [TaskStatus.running, TaskStatus.preparing]),
+      ),
+    )
+    .get();
+  if (busy) return;
+
   const next = db
     .select()
     .from(iterations)

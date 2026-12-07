@@ -51,6 +51,7 @@ export interface StepExecutionRequest {
   refinedExecution: ExecutionPlan | null;
   model?: string;
   thinkingLevel?: string;
+  autonomous?: boolean;
 }
 
 export interface StepExecutionOutcome {
@@ -115,7 +116,8 @@ export async function executeStepAgent(
     sessionDir: issueSessionDir(issue.id),
     systemAppend: STEP_SYSTEM_APPEND,
     readOnly: readOnlyStep(step),
-    round: roundStep(step),
+    round: roundStep(step) && !request.autonomous,
+    autonomous: request.autonomous,
     skills: stepSkills(step),
     sessionName: sessionDisplayName({
       step,
@@ -214,7 +216,12 @@ export async function executeStepAgent(
     agentRun = withAgentTimeout(
       deps.pi.run(
         plan.containerName,
-        buildStepPrompt({ step, ...promptContext, refinedPlan: request.refinedPlan }),
+        buildStepPrompt({
+          step,
+          ...promptContext,
+          refinedPlan: request.refinedPlan,
+          autonomous: request.autonomous,
+        }),
         {
           ...soloStepOptions,
           stepRunId: stepRun.id,

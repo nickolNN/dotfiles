@@ -16,6 +16,19 @@
 # Anything else is reported as unmapped and left untouched — a wrong map sends an
 # effort value the provider rejects, so silence beats guessing.
 #
+# A model that is live on the gateway but missing from every catalog is added by
+# hand, from the gateway's own answers:
+#   GET  <baseUrl>/models  -> every model id on the plan. Only chat ids belong in
+#     models.json; media ids (wan*, qwen-image*, qwen-audio*) need another api.
+#   POST <baseUrl>/chat/completions with a bogus reasoning_effort -> the 400 body
+#     names the effort values that model validates. Confirm every level you enable
+#     with a real request (200 plus reasoning_tokens > 0): the enum is parameter
+#     validation, not proof that thinking runs. A rejected enable_thinking:false
+#     means thinking cannot be switched off, so map `off` to null.
+#
+# When a catalog lists no build of the model, alias it to the catalog that does
+# (see provider1/glm-5.4 -> zai/glm-5.4 below) so this script keeps it honest.
+#
 # Only `reasoning` and `thinkingLevelMap` are written; no other field is touched.
 #
 # Usage: sync-thinking-rules.sh [--dry-run] [--write] [models.json]
@@ -30,11 +43,16 @@ from collections import OrderedDict
 LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
 
 # Custom model id -> catalog model id (or catalog-provider/model-id).
+# A hit here wins over the baseUrl rule, so an entry that is no longer needed
+# hides better matches and leaves the model reported as unmapped.
 ALIASES = {
-    # opencode-go is the only catalog carrying `qwen4-max`, and it maps no
-    # levels there; the gateway serves it exactly like the `-preview` build.
-    "qwen4-max": "qwen4-max-preview",
     # "deepseek-v4-pro-0831": "deepseek-v4-pro-0813",
+    # glm-5.4 is live on the token-plan gateway but no qwen-token-plan* catalog
+    # lists it yet. The zai catalog has the same build, and the gateway accepts
+    # exactly its map: low/high/max answer 200, xhigh and enable_thinking:false
+    # are rejected ("'reasoning_effort' must be one of: 'low', 'high', 'max'"),
+    # so thinking cannot be switched off for this model.
+    "glm-5.4": "zai/glm-5.4",
 }
 
 # "provider/model-id" -> thinkingLevelMap entries to force after the catalog
@@ -81,8 +99,19 @@ def catalog_dir():
     candidates = []
     pi = shutil.which("pi")
     if pi:
-        pkg = os.path.dirname(os.path.dirname(os.path.realpath(pi)))
-        candidates.append(os.path.join(os.path.dirname(pkg), "pi-ai", "dist", "providers", "data"))
+        # The `pi` entrypoint has moved between releases (bin/pi.js once,
+        # dist/bundle/cli.js now), so derive nothing from its depth: walk every
+        # ancestor of the real script and try both install layouts — pi-ai
+        # nested in node_modules (npm) and as a sibling under @earendil-works.
+        here = os.path.dirname(os.path.realpath(pi))
+        while True:
+            for rel in (("node_modules", "@earendil-works"), ("@earendil-works",)):
+                candidates.append(os.path.join(here, *rel,
+                                               "pi-ai", "dist", "providers", "data"))
+            parent = os.path.dirname(here)
+            if parent == here:
+                break
+            here = parent
     candidates += [os.path.join(root, "@earendil-works", "pi-ai", "dist", "providers", "data")
                    for root in CATALOG_ROOTS]
     for path in candidates:

@@ -1,4 +1,9 @@
-import { CompactionReason, SessionNoticeLevel } from '@issue-resolver/shared';
+import {
+  CompactionReason,
+  RetryKind,
+  SessionNoticeLevel,
+  SummarizationRetrySource,
+} from '@issue-resolver/shared';
 import type { SessionStats } from '@issue-resolver/shared';
 import type { SessionEvent } from '../session-events';
 import {
@@ -27,11 +32,23 @@ const STATS_COUNT_KEYS = [
   'totalMessages',
 ] as const;
 const QUESTION_METHODS = ['select', 'confirm', 'input', 'editor'] as const;
-const RETRY_KINDS = ['auto', 'summarization'] as const;
+const RETRY_KINDS = Object.values(RetryKind);
 const WIDGET_PLACEMENTS = ['aboveEditor', 'belowEditor'] as const;
 
 function isNumberMap(value: unknown, keys: readonly string[]): boolean {
   return isRecord(value) && keys.every((key) => isNumber(value[key]));
+}
+
+function narrowWireOrigin(
+  event: Record<string, unknown>,
+  key: 'source' | 'reason',
+  allowed: readonly string[],
+): boolean {
+  const value = event[key];
+  if (value === null || isOneOf(allowed, value)) return true;
+  if (!isString(value)) return false;
+  event[key] = null;
+  return true;
 }
 
 function isUsage(value: unknown): boolean {
@@ -121,8 +138,8 @@ export const SESSION_EVENT_GUARDS: Record<SessionEventType, EventGuard> = {
     isNullableNumber(event.maxAttempts) &&
     isNullableNumber(event.delayMs) &&
     isNullableString(event.errorMessage) &&
-    isNullableString(event.source) &&
-    isNullableString(event.reason),
+    narrowWireOrigin(event, 'source', Object.values(SummarizationRetrySource)) &&
+    narrowWireOrigin(event, 'reason', Object.values(CompactionReason)),
   retry_end: (event) =>
     isOneOf(RETRY_KINDS, event.kind) &&
     isNullableBoolean(event.success) &&

@@ -230,6 +230,58 @@ describe('TaskDetail — draft-итерации и очередь', () => {
     expect(queueCall).toBeTruthy();
   });
 
+  it('pending-итерацию можно прервать: POST /abort', async () => {
+    const fetchMock = stubFetch({
+      iterations: () => [
+        makeIteration({ id: 'iter-1', number: 1, status: TaskStatus.pending }),
+      ],
+    });
+
+    render(<TaskDetail issueId="issue-1" />);
+    await screen.findByText('Итерация #1');
+
+    fireEvent.click(screen.getByTestId('abort-iteration'));
+
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(
+          ([input, init]) =>
+            init?.method === 'POST' &&
+            String(input).endsWith('/iterations/iter-1/abort'),
+        ),
+      ).toBe(true),
+    );
+  });
+
+  it('pending-итерация показывает, чего она ждёт', async () => {
+    stubFetch({
+      iterations: () => [
+        makeIteration({ id: 'iter-1', number: 1, status: TaskStatus.pending }),
+      ],
+    });
+
+    render(<TaskDetail issueId="issue-1" />);
+
+    expect(await screen.findByTestId('iteration-queue-hint')).toHaveTextContent(
+      'В очереди',
+    );
+  });
+
+  it('завершённая итерация не предлагает ни очередь, ни прерывание', async () => {
+    stubFetch({
+      iterations: () => [
+        makeIteration({ id: 'iter-1', number: 1, status: TaskStatus.completed }),
+      ],
+    });
+
+    render(<TaskDetail issueId="issue-1" />);
+    await screen.findByText('Итерация #1');
+
+    expect(screen.queryByTestId('abort-iteration')).toBeNull();
+    expect(screen.queryByTestId('queue-iteration')).toBeNull();
+    expect(screen.queryByTestId('iteration-queue-hint')).toBeNull();
+  });
+
   it('pending-итерация разрешает создать черновик (активная, нет draft)', async () => {
     stubFetch({
       iterations: () => [

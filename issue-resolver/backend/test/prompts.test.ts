@@ -67,12 +67,12 @@ describe('buildStepPrompt', () => {
     expect(prompt('refine')).not.toContain('Maximum parallel agents');
   });
 
-  it('refine: лимит брифа в промпте = константа движка, а не цифра в тексте', () => {
+  it('refine: бюджет инлайна брифа = константа движка, а не цифра в тексте', () => {
     const text = prompt('refine');
 
     expect(text).not.toContain('{{PLAN_CHAR_LIMIT}}');
     expect(text).toContain(
-      `capped at ${REFINED_PLAN_CHAR_LIMIT.toLocaleString('en-US').replace(/,/g, ' ')} characters`,
+      `inlines the leading ${REFINED_PLAN_CHAR_LIMIT.toLocaleString('en-US').replace(/,/g, ' ')} characters`,
     );
   });
 
@@ -190,7 +190,9 @@ describe('buildStepPrompt', () => {
     const text = prompt('test');
 
     expect(text).toContain('Drive the real app with `agent-browser`');
-    expect(text).toContain('Do NOT write your');
+    expect(text).toContain('Do NOT drive the page with raw JavaScript');
+    expect(text).toContain('no `eval` loop');
+    expect(text).toContain('NO prior snapshot');
     expect(text).toContain('AGENT_BROWSER_DEFAULT_TIMEOUT=10000');
     expect(text).toContain('not found after 10 s');
     expect(text).toContain('agent-browser batch');
@@ -331,10 +333,13 @@ describe('buildStepPrompt', () => {
     expect(flat(text)).toContain('two sources that disagree after the next iteration');
   });
 
-  it('refine: бриф уходит исполнителю с потолком 12k, важное — в начале', () => {
+  it('refine: планировщик не жмёт бриф в потолок — движок режет сам и зовёт в файл', () => {
     const text = prompt('refine');
 
-    expect(flat(text)).toContain('capped at 12 000 characters');
+    expect(flat(text)).not.toContain('capped at');
+    expect(flat(text)).not.toContain('check the size');
+    expect(flat(text)).toContain('length is never a rejection');
+    expect(flat(text)).toContain('measuring or trimming it is not your job');
     expect(flat(text)).toContain('Keep the decisions and the split near the top');
   });
 
@@ -519,7 +524,7 @@ describe('buildStepPrompt', () => {
     expect(text).toContain('Playwright');
     expect(text.toLowerCase()).toContain('list of defects');
     expect(text.toLowerCase()).toContain('sends the change back to');
-    expect(text).toContain('fail/blocked');
+    expect(text).toContain('pass or fail');
     expect(text).toContain('.issue-step-result.json');
   });
 
@@ -677,6 +682,13 @@ describe('refine execution & staged prompts', () => {
     expect(text).toContain('План из refine');
   });
 
+  it('resolve: Task brief называет plan.md полным брифом, инлайн — только часть', () => {
+    const text = prompt('resolve', { refinedPlan: 'План из refine' });
+
+    expect(text).toContain('`plan.md` at the working-folder root is this brief');
+    expect(flat(text)).toContain('read `plan.md` in full before touching code');
+  });
+
   it('волна: финальный lead принимает FINAL-решение по summary исполнителей', () => {
     const text = buildStagedFinalCoordinatorPrompt(stagedInput, {
       kind: 'wave',
@@ -774,6 +786,18 @@ describe('staged prompts', () => {
     expect(text).toContain('stage coordinator');
     expect(text).toContain('read their outcome files');
     expect(text).toContain('`codemode` — prefer it over a pile of single calls');
+  });
+
+  it('stage worker: воркер тоже знает, что полный бриф — plan.md', () => {
+    const text = buildStageWorkerPrompt(
+      stagedInput,
+      stage,
+      { index: 1, task: 'backend' },
+      2,
+    );
+
+    expect(text).toContain('План: сделать X, затем Y');
+    expect(text).toContain('`plan.md` at the working-folder root is this brief');
   });
 
   it('волна: исполнитель знает, что координатора этапа нет и интегрирует финальный lead', () => {
@@ -1020,7 +1044,7 @@ describe('prompt hygiene — роль видит всё, что нужно им�
     const text = prompt('test');
 
     expect(text).toContain(`${MAX_PIPELINE_ATTEMPTS} development attempts`);
-    expect(text).toContain('needs_input');
+    expect(text).toContain('never waits for a human');
     expect(text).not.toContain('as many times as needed');
     expect(text).not.toContain('{{');
   });

@@ -9,6 +9,7 @@ import { DEFAULT_WORKSPACE_ROOT } from '../workspace/paths';
 import { dbStepRunStore } from './db-adapters';
 import type {
   IterationTerminalOutcome,
+  IterationResume,
   RunIterationInput,
   WorkflowDeps,
 } from './iteration/contracts';
@@ -67,6 +68,7 @@ export async function buildRunIterationInput(
   deps: IterationRunDeps,
   input: RunIssueIterationInput,
   iteration: Iteration,
+  resume?: IterationResume,
 ): Promise<RunIterationInput> {
   const workspaceRoot = deps.workspaceRoot ?? DEFAULT_WORKSPACE_ROOT;
   const jiraText = await fetchJiraText(
@@ -109,5 +111,13 @@ export async function buildRunIterationInput(
     attachmentPaths,
     devServerPort,
     credentials,
+    ...(resume
+      ? {
+          resumeFromStep: resume.fromStep,
+          resumeFeedback: resume.feedback,
+          resumePlan: resume.plan,
+          resumeExecution: resume.execution,
+        }
+      : {}),
   };
 }

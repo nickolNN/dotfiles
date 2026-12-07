@@ -1,4 +1,5 @@
 import { formatCompactionTokens } from '../../lib/format';
+import { COMPACTION_REASON_LABELS } from './constants';
 import type { CompactionEvent } from './types';
 
 export default function CompactionBanner({ event }: { event: CompactionEvent }) {
@@ -12,7 +13,9 @@ export default function CompactionBanner({ event }: { event: CompactionEvent }) 
         <span aria-hidden="true" className="animate-pulse-subtle">
           ◐
         </span>
-        <span>контекст сжимается · {event.reason}</span>
+        <span>
+          контекст сжимается · {COMPACTION_REASON_LABELS[event.reason]}
+        </span>
       </div>
     );
   }
@@ -20,7 +23,7 @@ export default function CompactionBanner({ event }: { event: CompactionEvent }) 
   const header =
     event.tokensBefore !== null
       ? `сжато с ${formatCompactionTokens(event.tokensBefore)} токенов`
-      : `компакция: ${event.reason}`;
+      : `компакция: ${COMPACTION_REASON_LABELS[event.reason]}`;
 
   return (
     <div

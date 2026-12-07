@@ -1,4 +1,9 @@
-import type { CompactionReason, SessionNoticeLevel } from '../status';
+import type {
+  CompactionReason,
+  RetryKind,
+  SessionNoticeLevel,
+  SummarizationRetrySource,
+} from '../status';
 
 export interface SessionUsage {
   input: number;
@@ -95,17 +100,17 @@ export type SessionEvent =
     }
   | {
       type: 'retry_start';
-      kind: 'auto' | 'summarization';
+      kind: RetryKind;
       attempt: number | null;
       maxAttempts: number | null;
       delayMs: number | null;
       errorMessage: string | null;
-      source: string | null;
-      reason: string | null;
+      source: SummarizationRetrySource | null;
+      reason: CompactionReason | null;
     }
   | {
       type: 'retry_end';
-      kind: 'auto' | 'summarization';
+      kind: RetryKind;
       success: boolean | null;
       attempt: number | null;
       finalError: string | null;

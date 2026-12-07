@@ -9,6 +9,7 @@ export interface PiRunOptions {
   excludeTools?: string[];
   readOnly?: boolean;
   round?: boolean;
+  autonomous?: boolean;
   skills?: string[];
   timeoutMs?: number;
   sessionId?: string;

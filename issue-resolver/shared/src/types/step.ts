@@ -1,4 +1,5 @@
 import type {
+  FindingKind,
   FindingSeverity,
   ScenarioStatus,
   StepAgentRole,
@@ -99,6 +100,7 @@ export interface StepReportScenario {
 
 export interface StepReportFinding {
   severity: FindingSeverity;
+  kind?: FindingKind;
   description?: string;
   title?: string;
   detail?: string;
@@ -109,6 +111,7 @@ export interface StepReport {
   summary: string;
   scenarios?: StepReportScenario[];
   findings?: StepReportFinding[];
+  decisions?: string[];
   /** At least one finding carried a severity outside `FindingSeverity`. */
   findingsMalformed?: boolean;
   execution?: ExecutionPlan;

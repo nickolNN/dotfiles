@@ -78,6 +78,14 @@ supporting material and must not stand in its way. Split everything by
 A finding the reader must act on is Answer; that same finding's bookkeeping
 (found in / fixed in) is Execution.
 
+**Autonomous decisions are Answer.** After refine the pipeline ran without the
+human; steps recorded the choices they made themselves in each report's
+`decisions` array, and an autonomous re-plan recorded its revisions. Surface
+every one of them in the Answer — what was decided, the conservative default
+taken, and why — so the human can ratify them afterwards. An autonomous decision
+the reader must review is not Execution bookkeeping; a run that stopped `failed`
+on an irreversible decision lists that choice and what a human must settle.
+
 ### Never name the model
 
 No model or provider name appears in either report file — not in the footer, not

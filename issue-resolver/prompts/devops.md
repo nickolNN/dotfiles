@@ -242,8 +242,10 @@ install nginx.
    ```
 
    It is idempotent: probes a real browser launch through the repo's Playwright
-   and, only if that fails, installs the missing revision with the repo's own
-   `playwright install`. If the helper is missing, run that install directly. Record the outcome (version + pass/fail) in `## Notes`,
+   and, only if that fails, first aliases an already-installed browser build
+   onto the missing revision (instant, no download); it downloads with the
+   repo's own `playwright install` only when no installed build can launch.
+   If the helper is missing, run that install directly. Record the outcome (version + pass/fail) in `## Notes`,
    and never substitute another copy of Playwright — that would verify a
    different version than the project pins.
 

@@ -170,9 +170,15 @@ export function attachmentsBlock(paths?: string[]): string {
 }
 
 export function refinedPlanBlock(plan?: string | null): string {
-  return plan
-    ? `Task brief (from the refine step — the size, the split, and the decisions behind them; follow it, do not re-plan from scratch):\n${plan}`
-    : '';
+  if (!plan) return '';
+  return [
+    'Task brief (from the refine step — the size, the split, and the decisions behind them; follow it, do not re-plan from scratch):',
+    '`plan.md` at the working-folder root is this brief; below is the part the engine',
+    'inlined. If the text ends with a note about the cut, read `plan.md` in full before',
+    'touching code — the sections it names are not in your prompt.',
+    '',
+    plan,
+  ].join('\n');
 }
 
 export function previousOutcomeBlock(outcome?: string | null): string {

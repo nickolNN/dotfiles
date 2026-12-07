@@ -51,6 +51,7 @@ export interface StepPromptInput {
   iterationNarrativesDir?: string;
   workingDir?: string;
   attempt?: number;
+  autonomous?: boolean;
 }
 
 function attemptLimitBlock(): string {
@@ -59,8 +60,8 @@ function attemptLimitBlock(): string {
     'development. `minor`, `low` and `info` findings are recorded and the pipeline',
     'moves on. The iteration gets',
     `${MAX_PIPELINE_ATTEMPTS} development attempts in total; while blocking findings`,
-    'remain and the budget is used up, the run stops and asks the human',
-    '(`needs_input`) instead of starting another cycle. Report the honest verdict',
+    'remain and the budget is used up, the run stops as `failed` with a diagnosis',
+    'instead of starting another cycle — it never waits for a human. Report the honest verdict',
     'even on the last attempt — exhausting the budget is the system\'s problem,',
     'not a reason to inflate a severity or to soften one.',
   ].join('\n');
@@ -142,6 +143,30 @@ function iterationNarrativesBlock(iterationCount: number): string {
 
 type StepBodyBuilder = (input: StepPromptInput) => string;
 
+function refineAutonomousBlock(): string {
+  return [
+    '## AUTONOMOUS RE-PLAN — no human is available',
+    '',
+    'This refine runs without the user: they planned the task and walked away.',
+    'The `round` and `question` tools are DISABLED — do not try to ask anything.',
+    'Skip section 2 (Interview) entirely. A downstream step hit a plan-level',
+    'blocker (the approach itself is wrong, not the code); the blocking findings',
+    'are in the feedback below. Your job:',
+    '',
+    '1. Read the existing `plan.md` and the blocking findings.',
+    '2. Revise `plan.md` yourself to resolve the blocker. Keep the decisions the',
+    '   human already settled unless the blocker forces a change; where a new',
+    '   decision is needed, take the conservative, reversible option.',
+    '3. Record every decision you make in the `decisions` array of',
+    '   `.issue-step-result.json`, so the human can review them afterwards.',
+    '4. Re-decide the `execution` shape if the revision changes it, and rewrite',
+    '   `plan.md` — decisions and the split near the top, no size trimming.',
+    '',
+    'Do not park for input and do not report `blocked` — there is no one to answer.',
+    'Produce the revised plan and a `pass` verdict.',
+  ].join('\n');
+}
+
 /** Fragments a step reads on top of its body: the severity ladder is not resolve's job. */
 const STEP_FRAGMENTS: Partial<Record<PipelineStep, string[]>> = {
   [PipelineStep.refine]: ['lens.md'],
@@ -206,6 +231,9 @@ const STEP_BODIES: Record<PipelineStep, StepBodyBuilder> = {
 export function buildStepPrompt(input: StepPromptInput): string {
   const lines: string[] = [
     `Pipeline step: ${input.step}.`,
+    ...(input.step === PipelineStep.refine && input.autonomous
+      ? ['', refineAutonomousBlock()]
+      : []),
     ...pipelineLine(input.pipelineSteps),
     '',
     taskContext(input),
