@@ -742,7 +742,7 @@ describe('RpcSessionParser', () => {
     ]);
   });
 
-  it('summarization_retry_scheduled/finished → retry_*; attempt_start игнорируется', () => {
+  it('summarization_retry_* → retry_*; attempt_start несёт source и reason', () => {
     const parser = new RpcSessionParser();
 
     parser.handle({
@@ -771,11 +771,44 @@ describe('RpcSessionParser', () => {
         reason: null,
       },
       {
+        type: 'retry_start',
+        kind: 'summarization',
+        attempt: null,
+        maxAttempts: null,
+        delayMs: null,
+        errorMessage: null,
+        source: 'compaction',
+        reason: 'threshold',
+      },
+      {
         type: 'retry_end',
         kind: 'summarization',
         success: null,
         attempt: null,
         finalError: null,
+      },
+    ]);
+  });
+
+  it('summarization_retry_attempt_start: неизвестный source/reason → null', () => {
+    const parser = new RpcSessionParser();
+
+    parser.handle({
+      type: 'summarization_retry_attempt_start',
+      source: 'subagent',
+      reason: 'whatever',
+    });
+
+    expect(parser.events()).toEqual([
+      {
+        type: 'retry_start',
+        kind: 'summarization',
+        attempt: null,
+        maxAttempts: null,
+        delayMs: null,
+        errorMessage: null,
+        source: null,
+        reason: null,
       },
     ]);
   });
@@ -814,10 +847,22 @@ describe('RpcSessionParser', () => {
     const parser = new RpcSessionParser();
 
     parser.handle({ type: 'extension_error', error: 'boom' });
+    parser.handle({
+      type: 'extension_error',
+      extensionPath: '/home/agent/.pi/agent/extensions/read-only-extension.ts',
+      event: 'tool_call',
+      error: 'TypeError: x',
+    });
+    parser.handle({ type: 'extension_error' });
     parser.handle({ type: 'bash_execution_update', delta: 'out\n' });
 
     expect(parser.events()).toEqual([
       { type: 'extension_error', message: 'boom' },
+      {
+        type: 'extension_error',
+        message: 'read-only-extension.ts in tool_call: TypeError: x',
+      },
+      { type: 'extension_error', message: 'unknown error' },
       { type: 'bash', delta: 'out\n' },
     ]);
   });

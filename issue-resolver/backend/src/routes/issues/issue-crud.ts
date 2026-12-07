@@ -1,17 +1,31 @@
 import { randomUUID } from 'node:crypto';
-import { TaskStatus } from '@issue-resolver/shared';
+import { RunInstructionsStatus, TaskStatus, isSameRepository } from '@issue-resolver/shared';
 import { eq } from 'drizzle-orm';
 import type { IssuesContext } from './context';
 import { issueRepositories, issues } from '../../db/schema';
-import { updateIssueRequestSchema } from '../../validation';
+import {
+  devServerEntryConflict,
+  isDevServerEntry,
+  updateIssueRequestSchema,
+} from '../../validation';
 import { ROUTE_PATH } from './paths';
+import {
+  RepositoryEditError,
+  conflictWithCode,
+} from './repositories';
 import { resolveRepositoryInput } from './repository-input';
 import { conflict, draftOnlyConflict, notFound } from '../params';
 import { parseBody } from '../parse-body';
 import { nowIso } from '../../db/rows';
 
+const EMPTY_INSTRUCTIONS = {
+  run_instructions: null,
+  run_instructions_status: RunInstructionsStatus.unknown,
+};
+
 export function registerIssueCrud(ctx: IssuesContext): void {
   const { app, db, service, config } = ctx;
+
   app.get(ROUTE_PATH, async () => service.listIssues(db, config));
 
   app.get<{ Params: { id: string } }>(
@@ -63,6 +77,15 @@ export function registerIssueCrud(ctx: IssuesContext): void {
       const body = parsed.data;
       const now = nowIso();
 
+      const entryConflict = devServerEntryConflict(body.repositories ?? []);
+      if (entryConflict) {
+        return conflictWithCode(
+          reply,
+          RepositoryEditError.multiple_dev_servers,
+          entryConflict,
+        );
+      }
+
       db.transaction((tx) => {
         const setData: Record<string, unknown> = { updated_at: now };
         if (body.title !== undefined) setData.title = body.title;
@@ -94,11 +117,24 @@ export function registerIssueCrud(ctx: IssuesContext): void {
           .run();
 
         if (body.repositories !== undefined) {
+          const cached = tx
+            .select({
+              repository_url: issueRepositories.repository_url,
+              branch_name: issueRepositories.branch_name,
+              run_instructions: issueRepositories.run_instructions,
+              run_instructions_status:
+                issueRepositories.run_instructions_status,
+              dev_server: issueRepositories.dev_server,
+            })
+            .from(issueRepositories)
+            .where(eq(issueRepositories.issue_id, id))
+            .all();
+
           tx.delete(issueRepositories)
             .where(eq(issueRepositories.issue_id, id))
             .run();
 
-          const repoRows = body.repositories.map((repo) => {
+          const targets = body.repositories.map((repo) => {
             const resolved = resolveRepositoryInput(db, repo);
             if (!resolved) {
               throw new Error(`Repository not found: ${repo.repo_id}`);
@@ -111,6 +147,40 @@ export function registerIssueCrud(ctx: IssuesContext): void {
               );
             }
 
+            return { repo, repositoryUrl, baseBranch };
+          });
+
+          const isStoredEntry = (target: {
+            repositoryUrl: string;
+            baseBranch: string;
+          }) =>
+            cached.some(
+              (row) =>
+                row.dev_server &&
+                row.branch_name === target.baseBranch &&
+                isSameRepository(row.repository_url, target.repositoryUrl),
+            );
+
+          const explicitEntryIndex = targets.findIndex((target) =>
+            isDevServerEntry(target.repo),
+          );
+          const entryIndex =
+            explicitEntryIndex >= 0
+              ? explicitEntryIndex
+              : targets.findIndex(
+                  (target) =>
+                    target.repo.dev_server === undefined &&
+                    isStoredEntry(target),
+                );
+
+          const repoRows = targets.map(({ repo, repositoryUrl, baseBranch }, index) => {
+            const previous =
+              cached.find(
+                (row) =>
+                  row.branch_name === baseBranch &&
+                  isSameRepository(row.repository_url, repositoryUrl),
+              ) ?? EMPTY_INSTRUCTIONS;
+
             return {
               id: randomUUID(),
               issue_id: id,
@@ -118,6 +188,9 @@ export function registerIssueCrud(ctx: IssuesContext): void {
               branch_name: baseBranch,
               create_mr: repo.create_mr ?? false,
               bootstrap_enabled: repo.bootstrap_enabled ?? true,
+              dev_server: index === entryIndex,
+              run_instructions: previous.run_instructions,
+              run_instructions_status: previous.run_instructions_status,
               created_at: now,
               updated_at: now,
             };

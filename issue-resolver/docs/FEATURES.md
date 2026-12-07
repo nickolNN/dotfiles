@@ -1,0 +1,600 @@
+# Features — what the system does
+
+Behaviour, in the present tense. The rules that cannot be read off the code are
+in [`DESIGN-NOTES.md`](DESIGN-NOTES.md); this file is the map between them.
+
+## Pipeline
+
+Steps run in the canonical order `refine → resolve → review → test → pr`
+(`backend/src/workflow/iteration/pipeline-order.ts`), whatever order the API
+received. Every step is optional, and the default set is `refine` + `resolve`;
+`review` and `test` are chosen independently of each other, and `pr` is added by
+`desired_result: 'pr'` (or by `create_mr` on a repository). The engine executes
+in canonical order regardless of how the form ordered the checkboxes.
+
+Each step writes `.issue-step-result.json` at the working-folder root
+(`status`, `summary`, `scenarios`, `findings`; shape in
+`prompts/output-contract.md`). The engine reads it after the step and maps
+`pass → success`, `fail → failed`. `blocked → needs_input` is **refine's alone**:
+only the planning step may stop for a user decision; every other step's
+`blocked` is normalized to `failed` (`resolveStepReport` in
+`backend/src/workflow/iteration/step-completion.ts`) so it routes back to
+development, never to a silent user park. The file counts only
+when it was written **during** the step — the engine snapshots the candidates'
+mtime before the run, so an untouched file is the previous step's verdict. A copy
+left inside a repository clone is read as a fallback and logged as a warning.
+With no file at all the exit code decides: `0 → success` (with an empty report
+field), otherwise `failed`; the run never crashes on a missing report.
+
+**Feedback loop.** A `fail` from `review` or `test` rolls the pipeline back to
+`resolve` with `attempt + 1`, but only when a finding is `major` or `critical`
+(`blockingFindings` in `shared/src/step-result.ts`). A `fail` made of
+`minor`/`low`/`info` advances like a pass, and a `pass` is never overridden by
+severity. The safe side is explicit: a `fail` with no findings, an unreadable
+severity or a `findingsMalformed` report is blocking. A blocking finding also
+carries a `kind` (`FindingKind` in `shared/src/status.ts`) that decides where it
+routes: `defect` (default) → `resolve`; `plan` (the approach itself is wrong) →
+an autonomous re-plan; `decision` (an irreversible choice) → terminal `failed`.
+`MAX_PIPELINE_ATTEMPTS` (`shared/src/workflow.ts`) bounds both the resolve retry
+and the re-plan; when blockers remain after the budget the iteration ends
+terminal `failed` with a diagnosis — it never parks for a human.
+`{{ATTEMPT_LIMIT}}` and `{{VERIFICATION_MODE}}` carry the number and the round
+into the prompts, so no limit is written as a literal in markdown.
+
+**Autonomy after refine.** The human's only touchpoint is the interactive refine
+(grilling); after it the pipeline runs to a terminal state on its own. A
+`plan`-level blocker routes back to refine in **autonomous mode** (the `replan`
+transition): the round and question tools are disabled (`round: roundStep(step)
+&& !autonomous` in `step-execution.ts`, and `PI_REFINE_AUTONOMOUS=1` gates
+`pi/extensions/question.ts`), the prompt carries an `AUTONOMOUS RE-PLAN` block,
+and the agent revises `plan.md` itself from the blocking findings, recording its
+choices in the report's `decisions` array. A reversible `decision` is
+self-resolved with a conservative default and logged the same way; only an
+irreversible one fails terminally. The report step surfaces every autonomous
+decision in the Answer for async review. The refine self-retry and
+pipeline-attempt budgets are unchanged.
+
+**Who proves what.** `review` reads source and proves a defect from `file:line`;
+`test` runs the app and proves it from a reproduction. Whoever can prove a defect
+files it, and the other mentions it in `summary` — one defect, one development
+cycle. A prompt that hands work to a step that may not be in the pipeline is
+dead advice; name the condition instead. The rule is `prompts/step-scope.md`,
+appended to every step prompt.
+
+**Read-only is enforced, not requested.** The `review` session is spawned with a
+pi extension (`backend/src/pi/read-only-extension.ts`) that rejects `bash` calls
+which execute code — package managers, language runtimes, build/lint/test
+runners, containers, network fetches, mutating `git` (`sed -i`, `find -exec`
+included) — and `ast_grep_replace` or a browser-driving tool (`agent-browser`,
+`chrome_devtools`, `playwright`). `codemode` stays available but is not a way
+around the rule: its nested tool calls go through the same hook, so
+`tools.bash(…)` inside a script is blocked and the script fails with the reason.
+`write`/`edit` stay available, because the
+verdict file is the step's deliverable; inspection commands
+(`git status|diff|log|show|blame`, `cat|grep|sed -n|find|ls|wc|jq`) pass. A
+blocked call comes back to the agent with the reason, so a round cannot
+"verify by running" a suite or a build: anything only running can show belongs
+to `test`. The ways around the first-word check are closed too: running a file
+(`./scripts/check.sh`), command substitution (`$(…)`, backticks), redirecting
+into anything but `/dev/null` or `/tmp`, and git config injection (`git -c`,
+`!` alias). Segments are split on `;`/`|`/`&&` outside quotes only, so a grep
+alternation such as `grep -E "a|utils/words"` is read as one command instead of
+a script to run — quoting, not cosmetics: five of six blocks in the first two
+live reviews were that false positive.
+The tree must come out of the step unchanged, so the mutating file commands
+(`rm`, `mv`, `cp`, `touch`, `tee`, `sed -i`) are blocked for the same reason as
+`--fix` — unless every target they name is in `/tmp` or `/dev/null`, which is
+scratch, not the tree.
+Static analysis is the one execution the step keeps: the linters (`eslint`,
+`stylelint`, `prettier --check`, `biome check`, `dprint check`, `ruff`, `mypy`,
+`shellcheck`, `tsc --noEmit`) run directly or through `npx` / `pnpm exec`, but
+never with a writing flag — `--fix`, `--write`, `fmt` are blocked, because a
+review that edits the code it judges destroys its own subject (`--fix-dry-run`
+passes: it writes nothing). Allowance is by resolved target, not by runner:
+`npx eslint` is fine, `npx vitest` is not, `tsc` only with `--noEmit`, and
+`npm run lint` is refused — a script name proves nothing about what the script
+runs. A missing extension file is a refusal, not a warning: the spawn throws
+rather than run an unguarded review. The prompt states the same ban list, but
+the gate is the extension — prose alone lost to an available `bash`.
+
+**Two axes, one verdict.** The review reads its own repository's rules before
+judging: `CODING_STANDARDS.md`, `CONTRIBUTING.md`, `AGENTS.md`, the rule files
+under `docs/`, and `docs/REVIEW-EXCEPTIONS.md` — a recorded decision is not a
+finding, and a change that breaks the reason behind it is. Spec is judged first
+(a beautiful implementation of the wrong behaviour is `major`), standards
+second, and only feedback a machine does not already produce is filed. The
+smell vocabulary (the twelve Fowler heuristics) is a judgement call, capped at
+`minor`, so a standards pass never sends the change back on its own.
+
+**A step does not inherit the checkout's own pi.** Every spawn carries
+`--no-approve` (`sessionArgs` in `backend/src/pi/rpc-spawn.ts`): RPC mode has no
+trust prompt, so an unattended step would otherwise follow `defaultProjectTrust`
+or the saved decision for that folder, and a checkout the human once trusted in
+their own pi would load *that repository's* `.pi/extensions`,
+`.pi/settings.json` and `.pi/mcp.json` into the run, ahead of our guard. Global
+settings, our `-e` extensions and `AGENTS.md` context files are untouched —
+trust gates project-local resources only. MCP servers stay available to every
+step: the prompts promise `web-search`, and pi's `--tools` allowlist keeps MCP
+tools anyway, so a read-only step is held by the guard's tool-name patterns
+(`mcp__chrome_devtools__*` and friends), not by a spawn flag. The model probe
+refuses the same resources and additionally keeps MCP off — it only lists
+models, so nothing it answers depends on a server (`PROBE_ARGS` in
+`backend/src/pi/models-probe.ts`).
+
+**Skills per step.** Each step spawns with skill discovery off and an explicit
+allowlist (`STEP_SKILLS`): refine gets `refine`, `grilling`, `codebase-design`,
+`domain-modeling`; resolve `clean-code`, `tdd`, `codebase-design`,
+`diagnosing-bugs`, `verification-before-completion`, `agent-browser`,
+`frontend-design`, `ponytail`; review `clean-code`; test `agent-browser`,
+`verification-before-completion`, `diagnosing-bugs`; report `artifact-style`,
+`glyph`; devops `container-environment`; pr none, because its skill is injected
+verbatim. Refine, resolve, review and test also get the two `pi-lens-*` skills,
+but the habit comes from the injected `prompts/lens.md`, not from them: the tools
+were always present and went unused in every one of 263 pipeline sessions while
+`bash` ran 12,148 times. Anything else a step does not see, and `pr` shows what
+that saves: the full advertised set costs ~10.5 KB of system prompt in every
+session. Resolve's TDD obligation is not left to that allowlist — it is injected
+text (`prompts/resolve-tdd.md`). Staged resolve hands the same allowlist and the
+same `skillRouting` trigger block to every agent it spawns — workers, stage
+coordinators and the final lead (`staged-resolve/agents.ts`, `stage-prompt.ts`);
+before that they spawned with discovery unbounded and no triggers, and across
+75 recorded worker sessions the only skill ever called was `agent-browser`.
+Staged agents also read the same `lens.md` and `resolve-tdd.md` fragments as a
+single-mode resolve, and devops gets its own routing block in
+`loadDevOpsPrompt`.
+
+**Skills are called, not opened.** Pi ships skills as name + description + a
+file path and tells the model to `read` the file "when the task matches". Nobody
+does: across 451 recorded sessions a skill file was opened in 16 % of them, and
+in 61 % of those the skill had been named in the user's message. So the harness
+gets the missing piece as an extension — `~/.pi/agent/extensions/skill-tool.ts`
+registers a `skill({ id })` tool, the shape OpenCode/Kilo use and Claude Code has
+as `Skill`: its description enumerates the skills, an id the user named counts as
+valid, the returned text carries the skill directory, and a skill already loaded
+is not pasted twice. The pipeline bounds it the same way it bounds `--skill`:
+`PI_SKILL_ALLOW` (built by `skillAllowList` in `backend/src/pi/rpc-spawn.ts`
+from the step's own allowlist) makes a step advertise exactly its own set, and
+`pr`, with an empty set, sees no skills at all. The limit is enforced, not just
+advertised: while `PI_SKILL_ALLOW` is set the extension blocks a tool call whose
+arguments name `…/skills/<id>/` for an id off the list. That clause is not
+hypothetical — a resolve session (`2026-11-09T14-42`, issue `e2a10403`) ran
+`sed -n 1,80p /home/agent/.agents/skills/issue-resolver-ops/SKILL.md`, a skill
+no step loads.
+
+**Skills say when to call them.** Each allowlisted skill has a routing line
+(`backend/src/workflow/prompts/skill-routing.ts`), placed **before the step
+body** as a short list: `- \`skill("clean-code")\` — you are about to write the
+edit, not after it`. Before the body rather than after it, so the list is read
+while the plan is being formed, not after the verdict format has been read. The
+descriptions pi advertises were written for a human user ("Use
+when the user says…"), and in a step that condition never arrives, so the table
+supplies the trigger instead — one line per skill, nothing restated from the
+skill itself. A skill without a routing line, or a routing line for a skill no
+step loads, fails `backend/test/skill-routing.test.ts` (which also holds the
+position: heading before `Output contract`), and a skill named in a
+step's prompt (as `the "x" skill` or as `skill("x")`) must be in that step's
+allowlist — `backend/test/step-skills.test.ts`. `bin/skill-usage.mjs` reads the
+session logs and reports per step how many sessions opened a skill file, how
+many `skill` tool calls happened (and in how many sessions; a call nested in
+`codemode` counts too — it is a real `tool_call` but not a transcript entry), how many lens
+calls happened and how often `agent-browser skills get` was used — the number
+that makes this measurable instead of felt.
+
+**Iterations.** An iteration is `number > 1` when it continues previous work: its
+prompts carry `Previous iteration outcome` (the resolve step's `status` +
+`summary` from the previous iteration plus the result document, capped at ~4000
+characters). One issue has at most one `running`, one `pending` and one `draft`
+iteration; creating or repeating while one is queued answers `409`, and
+`POST /iterations/:id/queue` moves `draft → pending` and starts it at once when the
+issue has no `running`/`preparing` iteration — otherwise it waits for that iteration
+to finish. Aborting an iteration releases the slot to the queued one, and a backend
+restart resumes a queued iteration instead of leaving it waiting. A `pending`
+iteration can be aborted from the card, which is also how a queued draft is called
+off.
+
+## Workspace preparation
+
+Runs when the issue starts, and again for the changed rows when its repositories are
+edited (`PUT /issues/:id/repositories`): clone each repository through a bare cache
+(`originals`), then a deterministic install chosen by the manifest
+(`package-lock.json → npm ci`, `pnpm-lock.yaml → pnpm install`, `yarn.lock →
+yarn install`, `bun.lock(b) → bun install`, `package.json → npm install`,
+`go.mod → go mod download`). A repeat run neither re-clones nor reinstalls — all
+iterations work against one checkout; the repository edit relies on that, so it only
+fetches what was added.
+
+While it runs, the issue is `preparing` and the iteration `pending`; a clone or
+install failure makes both terminal `failed`. Progress is published as SSE
+`workspace_progress`: `creating_dirs` → `cloning` per repository →
+`checking_instructions` → `devops` per repository without a current instruction →
+`installing` → `dev_server` per repository (with the discovered `devPort`) →
+`ready`; a dev-server start failure is `status: 'warning'` and does not fail the
+preparation. The devops agent's live stdout/stderr rides the normal `log` events
+on `issue.<issueId>.devops` and is persisted in `step_runs`/`step_outputs`, so it
+survives a restart.
+
+**Devops agent.** For every repository whose `run_instructions` is not
+`generated` for its own row, or whose checkout has no `RUN_INSTRUCTIONS.md`, the
+engine runs `prompts/devops.md` with `{{REPO_DIR}}`,
+`{{REPO_NAME}}`, `{{DEV_SERVER_PORT}}`, `{{TAG_INSTRUCTIONS}}`,
+`{{CACHED_INSTRUCTIONS}}` and `{{CREDENTIALS}}`. The agent inspects the project,
+installs and builds it, writes `RUN_INSTRUCTIONS.md` and `DEV_SERVER.sh` into the
+clone, and proves the port answers. Success sets `runInstructions` +
+`'generated'`; failure clears the text and sets `'failed'`. That cache belongs to
+**the task's repository row** (`issue_repositories.run_instructions`), not to the global
+registry: two tasks using the same URL get their own instructions, and a repository added to
+a live task keeps what was generated for it even when the URL is absent from the registry.
+The registry copy is kept as a mirror, and it is what the Repositories page shows. A previous run's
+instructions are passed back as a cache to verify and update, not to trust; the
+start script is never cached, because it lives on the disk of one clone. Both
+files are infrastructure: `prepareIssueWorkspace` adds them to
+`.git/info/exclude` so the `pr` step cannot ship them.
+
+**Port contract.** `allocateDevPort` gives the issue one entry port from
+`5100–5299`, held by the process that allocates it: each process works inside a 25-port
+window of that range, chosen from its pid, and `ISSUE_RESOLVER_PORT_RANGE_START` /
+`_END` move the window when the default one collides with something already listening.
+An exhausted window says so with the numbers an operator needs — window, slot, managed
+range, and how much of it belongs to live tasks — and the server logs the chosen window at
+startup. Stored on `issues.dev_server_port`, while `issues.dev_server_pid`
+records the process it started. The same number goes to every repository
+analyzer, and the system starts exactly one `DEV_SERVER.sh` — the one of the row
+flagged `issue_repositories.dev_server`, which validation requires to be
+bootstrap-enabled — passing it in `$PORT`, so the entry script must honour
+`"${PORT:-<written port>}"`. A new iteration reuses the port (`reserveDevPort`)
+and moves only when the old one is busy. A run that produced no
+`RUN_INSTRUCTIONS.md` returns the port and clears both columns. At boot
+`reconcileInterruptedRuns` clears the stored pid and port of any issue whose dev-server
+process no longer exists, so a restart cannot leave the task pointing at a dead
+port; between restarts the API projects the same rule, reporting both fields as
+null whenever the stored pid is not alive — which is also what takes the port
+badge off the task list, since that card reads the port alone. The
+`DEV_SERVER.sh` side of it writes `.dev-server.pid` into the clone and leaves the
+file behind with a dead number after a stop: the reader checks liveness, so it is
+litter and not a lie.
+Repositories other than the entry point are upstreams on their own ports,
+outside that range, recorded in `WORKSPACE_INSTRUCTIONS.md`.
+
+**Micro-frontends.** A shell plus N remotes, each its own repository, all behind
+one origin: recognised by `nginx-local/`/`docker-compose.yaml`, a `servePath`/
+`baseHref`/`base` subpath, Module Federation (`remoteEntry.js`, `exposes`,
+`remotes`) or a runtime `remoteComponentsUrl` key. Docker-in-docker is
+unavailable, so the compose file is translated into a native nginx run
+(`host.docker.internal → 127.0.0.1`, volume paths → the real build output), with
+the proxy config kept at the workspace root as `nginx-workspace.conf` — outside
+every repository. A missing nginx falls back to a small Node reverse proxy.
+
+**Tag instructions.** A tag carries `run_instructions` describing how to run the
+whole set together (proxy, ports, env), and they outrank the prompt's defaults.
+The agent writes `WORKSPACE_INSTRUCTIONS.md` at the task root; after a successful
+preparation the engine stores that text on the tag, so the next task reuses it.
+A real edit of `tag.run_instructions` through `PUT /tags/:id` invalidates the
+`run_instructions` of its repositories (`null` + `'unknown'`); the write-back from
+`WORKSPACE_INSTRUCTIONS.md` does not, because it describes one task's ports.
+
+## Execution topology
+
+`refine` sizes the work and declares `execution` in its step result:
+`mode: 'single' | 'stages'`, plus `stages[{ index, name, task, executors,
+decomposition }]` and a `rationale`. The engine follows it deterministically
+(`planExecutionMode`), bounded by `iteration.worker_count`
+(`maxExecutorsFor`, fallback `DEFAULT_MAX_EXECUTORS` in
+`shared/src/execution.ts`), which is a concurrency ceiling and never a plan
+limit.
+
+- `single` — one agent holds the whole change; more than one declared executor is
+  a planner error.
+- `stages` — ordered stages, each with 1..worker_count workers running at the
+  same moment, then a final lead that integrates every stage and writes the step
+  result. A single stage with 2+ workers is one parallel wave: no stage
+  coordinator, the final lead integrates the workers itself (N+1 agents, not
+  N+2). A single stage with one executor is `single` and is rejected.
+- A malformed plan (bad `index`, `executors < 1`, a `decomposition` count that
+  differs from `executors`, top-level executors on a staged plan, an unknown
+  mode) is not executed and not silently reshaped: `refine` re-runs with the
+  specific reason from `executionPlanProblem`, spending its own self-retry
+  budget; when that is gone the iteration fails and `resolve` never starts.
+- Stage outcomes live in `.issue-stage-<i>.json` (workers:
+  `.issue-stage-<i>-worker-<w>.json`) and survive a restart only inside one
+  iteration and one plan — `runStagedResolve` writes `.issue-stage-manifest.json`
+  and drops stale stage files when the plan changed.
+- Each staged agent has its own `StepAgent.id` (`run.<stepRunId>.s2.w1`,
+  `run.<stepRunId>.s2.lead`, `<stepRunId>` for the final lead), its own SSE
+  stream (`/agents/stream?agentId=`) and aggregated stats.
+
+## Report artifacts
+
+On a terminal iteration — and on `POST /issues/:id/report` — a separate agent
+compiles the whole task into two files at the task root: `report.md` (for agents,
+loadable as task context) and an optional small `report.json` (verdict, metrics,
+diagrams). The agent never writes HTML: the engine renders `report.html` from the
+pair right after the agent exits (`backend/src/workflow/report-render/`), then
+`bin/embed-screenshots.mjs` inlines the screenshots.
+
+Every terminal iteration also writes `report-<n>.md` at the task root — the
+engine's mechanical log (step statuses and the raw step reports). It is the
+fallback source for an iteration whose agents left no narrative, and the report
+agent is told to prefer the narratives over it.
+
+The report agent also tidies the shared memory before it writes (see
+`prompts/step-report.md`): memory is re-read at the start of every session and
+shared across tasks on the same repositories, and the report is the last step of
+the pipeline, so it owns the cleanup. It reads first, then removes what
+`memory-rules.md` forbids — round verdicts, a second entry for the same fact,
+statements a later entry contradicts, inventories the repository already
+carries — with `memory_forget` (a match string, reversible through
+`memory_restore`), merges near-duplicates through `memory_write`, and keeps every
+`#decision` that still governs the code and every `#lesson` whose trap can
+recur. The count goes into the narrative (`memory: N removed, M merged`), never
+into the memory itself.
+
+The page is single-file and opens from `file://`: inline CSS with light and dark
+themes, a `<dialog>` lightbox, markdown rendered through an escaping subset (raw
+HTML stays text, `javascript:` links are neutralised), no external images or
+`../` paths. Composition is the renderer's decision, not the author's: `##
+Answer` comes first, everything that smells of the run (`execution`, `итерац`,
+`шаг`, `timeline`, `change set`, `findings`, `reproduction`) is collapsed into one
+`<details>` at the end, MR links are lifted into the header, diagrams land after
+the answer text. Diagram kinds are `flow | bars | matrix | svg`; there is no
+timeline kind, and a declared diagram whose title words reappear in an ASCII
+figure of `report.md` is dropped with a warning — one carrier per shape.
+
+Before each run the previous pair is archived into `<task>/reports/<ISO-ts>/`,
+so the agent can only write fresh files and `running` is the only in-flight
+signal. While the root is empty, `/result` serves the last completed iteration's
+snapshot with `x-artifact-source: iteration-snapshot`; from the root it is
+`root`. `/report/status` answers from the newest issue-level `step_runs` row, and
+a `running` row whose session is gone is closed as `failed`. `POST
+/report/reembed` rebuilds the page from the existing markdown without touching the
+authored files.
+
+**Detectors.** Model-leak detection scans the authored files only: the exact id
+of the run plus a narrow pattern layer for a foreign id, both surfaced through
+`warnings` in `/report/status` and the `x-artifact-warning` header. Reading
+`reports/**` or `.iteration-results/**` during the run adds `anchored on previous
+report: <path>` to the same channel; the run is never blocked. The pattern layer
+is computed on read, so it survives a restart; only the exact-id layer is
+process-local. `observedModel` reports the model the session actually named;
+`running.step_status.model: null` honestly means "none requested, system model".
+
+**Requested model** has one source for both entry points (`reportModelFor`):
+`step_models.report`, else the iteration model.
+
+## Issue-level runs
+
+`report` and `devops` are not pipeline steps: they live in `step_runs` with
+`iteration_id = NULL` and `issue_id` set, `attempt` = previous runs + 1, and are
+registered under the addresses `issue.<issueId>.report` and
+`issue.<issueId>.devops`. Partial unique indexes hold the uniqueness in both
+shapes, because SQLite treats NULLs in a `UNIQUE` index as distinct. Their live
+session is steerable through the same control routes as a step
+(`/iterations/:id/{control,prompt,abort,message}`), and `GET
+/issues/:id/{report,devops}/run` returns the stored `StepRunWithLog`, which is how
+the UI restores the output panel after a reload.
+
+`PUT /issues/:id/repositories` replaces the repository list of an idle task. The body
+is the whole desired list. A row carrying an `id` updates that stored row, and the
+columns the payload omits for it keep their stored values (so `create_mr`, edited by a
+different control, survives). A row without an `id` is inserted. A stored row whose
+`id` the body never mentions at all is deleted — that is the only way to remove a
+repository. `repository_url` of an existing row is immutable: a different repository is
+a delete plus an insert. The answer is `200` with the updated issue, which reports the
+stored state; cloning, dependency install and the DevOps run below happen in the
+background and never change the status code.
+
+The background apply announces itself in `step_runs` before it starts cloning: one row
+with `context = 'repos-edited'` and `iteration_id = NULL`, created `pending` and closed
+with the outcome (`success`, or `failed` with the message), so a second edit cannot start
+a parallel clone of the same task, and a clone or install failure always has somewhere to
+be recorded. Each progress event touches that row, so a long dependency install does not
+look orphaned to the gate below. When the DevOps agent runs it adds its own row as usual,
+which means one edit can leave two `repos-edited` rows: the apply and the agent.
+`workspace_progress` events carry the repository name, so a failure points at the row that
+failed rather than at the task in general.
+
+Before writing, the route refuses to race work that is actually alive: `409` with
+`code: "busy"` while an iteration is `running | preparing`, or `pending` and last touched
+less than two minutes ago; `409` with `code: "devops_active"` while a DevOps run owns the
+workspace — in-process, or a `pending`/`running` `step_runs` row whose `updated_at` is still
+fresh, because the session heartbeat is what makes freshness mean "alive" there. A finished
+row does not block, however recently it was written. Freshness — `isSessionStale` with `SESSION_STALE_MS` — is the release valve,
+not
+the status of the issue: a prepare that died can park an iteration in `pending`, a killed
+backend parks the apply row there, and either would otherwise lock the list forever, while
+an issue can equally be `failed` with a run of it still writing. Because the branch check
+reaches the network and can take seconds, the same two gates are re-checked immediately
+before the write transaction.
+
+The gates are evaluated in that order, so a body that is wrong in two ways
+reports the busy one: any accepted change to `bootstrap_enabled` or `dev_server`
+schedules a DevOps run, and while its marker is fresh every further `PUT` answers
+`devops_active` instead of the
+`duplicate`/`path_collision`/`multiple_dev_servers` the same body would get later
+— for the operator, the list cannot be saved twice inside the two-minute window,
+whatever the
+second body contains. The `200` body is also older than its own effect: taking the
+entry point off answers with the port and pid it is in the process of stopping,
+because the stop
+runs after the response, and only the following `GET` reports the pair as null.
+Rehearsing
+either through the API needs the subject created with `run_immediately: false` —
+`POST /issues` starts the pipeline unless the key says otherwise, and a draft that
+got as far as
+a running iteration is busy by the rule above.
+
+Row-level mistakes are `409` with a code, so the UI can point at the offending row:
+`duplicate` for a repeated `repository_url + base_branch`; `path_collision` for two
+rows that would clone into one directory — including two branches of the same URL,
+because one clone directory cannot hold both — the directory name being computed by the
+same helper the workspace uses, `extractRepoNameFromUrl`; `unknown_branch` when
+`git ls-remote` does not list the branch; `multiple_dev_servers` when more than one row
+asks to be the entry point. `400` covers an unknown `repositories[].id`, an attempt to
+change `repository_url`, a URL that yields no directory name, and `dev_server: true`
+without `bootstrap_enabled` — the entry point is started from the `DEV_SERVER.sh` that
+only a DevOps run writes.
+
+Saving an unchanged list is not a no-op when a checkout is missing: the rows stored for the
+task whose directory has no `.git` are transferred again, which is how a clone killed by a
+timeout is recovered without touching the rest of the list. Nothing is deleted, dependencies
+are not reinstalled and no agent is started — instructions and the dev server come from the
+next iteration or a real edit.
+
+After an `unknown_branch` the edit dialog re-reads the branch lists of the rows it knows and
+says how many came back ("Перечитано N из M"); a row whose repository is unreachable is
+counted as not read rather than silently kept. If a dev server cannot be restarted — the
+port window is exhausted, or `DEV_SERVER.sh` is missing or not executable — the task list and
+the header stop showing a port that is not there, and the reason is recorded as a closed
+DevOps step row, so it is still readable after the page is reopened. The DevOps panel shows
+that reason as a warning beside the idle state ("Не удалось перезапустить dev-сервер: …"),
+with the time it happened; it is not a run status, and the run log stays unavailable because
+no run took place. The same applies to a failed background apply. A later successful
+automatic action clears the warning — the panel reports the newest marker, not a history.
+A successful *manual* DevOps run does not clear it: the warning is about the automatic action,
+and it stands until the next automatic one succeeds. While a real run is in flight the warning
+can appear beside it, because the two describe different things.
+
+`dev_server` is read **per row**: a row that omits the key keeps its own stored flag, so
+a client that sends `dev_server: false` on one row cannot silently clear the entry point
+of another. The other rows are un-flagged only when the body names an entry point
+explicitly (`dev_server: true`), or when the stored entry row was itself unset or
+deleted. Zero flagged rows is a valid list and means "stop the dev server". A new row's
+branch is verified against the remote before the write, so a typo never reaches a clone.
+
+`dev_server` is the entry point of the issue's dev server and the only source of truth
+for it: the flag lives on `issue_repositories`, the partial unique index
+`issue_repositories_dev_server_unique` keeps at most one row per issue flagged, and
+every read of the entry point comes from the database. Migration seeds it from the
+first bootstrap row, so existing tasks keep behaving exactly as before. In
+`POST /issues` and in the draft `PUT /issues/:id` an explicit `dev_server` in the body
+wins: the first bootstrap row is picked only when no row sends the field, which also
+makes "a task with no dev server" expressible at creation time.
+
+`POST /issues/:id/devops` restarts the preparation for every repository with
+`bootstrap_enabled` (NULL counts as enabled) and an existing clone; it deletes
+the old `RUN_INSTRUCTIONS.md`/`DEV_SERVER.sh` first, so a failed agent cannot
+inherit a previous success, and records `run_instructions_status` =
+`generated | failed`. A second start while one runs answers `409`.
+
+## Live view and pi control
+
+Each step is a live steerable `pi --mode rpc` session (`RpcPiRunner`, transport
+`docker | local`) tracked by `InMemoryStepSessionRegistry`. Every SSE stream opens
+with `: connected`. `SSEEvent` is `{ type, issueId, iterationId?, stepRunId?,
+stream?, data, ts }` with types `log`, `step_status`, `step_event`,
+`iteration_status`, `workspace_progress`, `issue_deleting`, `issue_deleted`,
+`container_stats`. Structured session events (text, thinking, tool calls,
+questions, compaction, retries, queue, notices) are forwarded as `step_event`;
+a live `stats` event per ~3 s feeds the footer, and after `agent_settled` the
+runner adds `SessionStats` to the step result.
+
+Control: `GET /iterations/:id/control` is a snapshot (`state`, `models`,
+`thinkingLevels`, `commands`), `POST` takes a `SessionCommand`, `POST
+/iterations/:id/prompt` sends a prompt with `mode` as the streaming behaviour.
+Built-in slash commands (`/compact`, `/model`, `/thinking`, `/name`, `/new`) are
+intercepted and translated into RPC commands, because pi does not execute them
+through `prompt`; commands a client must handle itself (`/cwd`, `/resume`,
+`/reload`, `/help`, `/copy`) come back as `handled` no-ops.
+
+**Questions.** Extension UI requests arrive as `extension_ui_request` and become
+an SSE `question`; the answer goes back through
+`POST /iterations/:id/ui-response`. While a question is open the issue sits in
+`question`; Escape closes the modal without answering and leaves the question as
+a clickable banner. A question is eligible for active statuses and for
+`needs_input`. Only the interactive refine may park `needs_input` (a `blocked`
+result); when it does, the runner emits a `question` event carrying the blocker
+`summary` (`parkNeedsInput` in `iteration/runner.ts`) so the park is never silent.
+No other step parks — budget exhaustion or an irreversible decision ends
+terminal `failed`, and a plan-level blocker re-plans autonomously. The `question`
+tool is gated to interactive refine: `pi/extensions/question.ts` registers it
+only when `PI_SKILL_ALLOW` is unset (interactive) or contains `refine`, and never
+when `PI_REFINE_AUTONOMOUS=1` (an autonomous re-plan). Answering a parked
+`needs_input` question — `ui-response` finds no live session — resumes the
+iteration through `resumeNeedsInputIteration`
+(`backend/src/workflow/iteration-resume.ts`): it re-runs from the parked refine
+with the answer as feedback, reloading `plan.md` and the refine execution plan.
+
+**Rounds.** The refine step asks a whole grilling round through the `round`
+extension tool (`backend/src/pi/round-extension.ts`, loaded for refine via
+`roundStep`), which rides the `editor` dialog: one pre-filled editable round, one
+answer. pi's own `question` tool is select-only and the `extension_ui_request`
+union has no batch method, so a round is carried as editor text rather than a new
+wire method. The frontend parses the grilling round (`round-format.ts`) into one
+reply textarea per question, each pre-filled with its recommendation; submitting
+unchanged accepts every recommendation and the answers return keyed by question
+(`Q1: …`). A non-round `editor` request still renders a single textarea.
+
+**Abort** always answers `ok`: it cancels the live step or, with no session,
+drives the iteration to terminal `cancelled`.
+
+## Publishing
+
+For every repository marked `create MR`, a successful `pr` step commits the whole
+working copy as one squashed commit `feat: <task title>` on a feature branch
+(`feature/<slug>-<suffix>`, stable across iterations of the task), pushes it and
+opens the MR `head = feature → base = <base branch>` with the title and
+description from the step result — one `merge_requests[]` entry per repository,
+matched by `repository_url`. If an MR already exists for that branch, the engine
+pushes the updated commit and refreshes its text (best effort: a failure is
+logged, never fatal). The commit uses an explicit identity
+(`GIT_AUTHOR_NAME`/`GIT_AUTHOR_EMAIL`, default
+`issue-resolver <issue-resolver@localhost>`), because the container has no git
+config. Everything is published only when a `pr` step exists and passed; a
+pipeline without it leaves the result as files.
+
+Hosts: GitHub, GitLab, and two Bitbucket APIs — Server/Data Center
+(`/rest/api/1.0`, `scm/`, project key) and Cloud (`api.bitbucket.org/2.0`). The
+host is resolved from the repository URL, never rebuilt from a PR link. Review
+comments are fetched per platform, paged, with a page cap that fails loudly
+rather than returning a partial list.
+
+## Test account
+
+A per-repository, human-owned value (`repositories.test_credentials`, written by
+`PUT /repositories/:id/credentials`). Agents only read it: it reaches the
+`resolve` (solo and staged, workers included), `devops` and `test` prompts as
+`{{CREDENTIALS}}`, and every prompt that receives it forbids copying
+the password into the step result, a narrative, a screenshot, the report or the
+run instructions. `review` gets none: it runs nothing. With an account the tester must log in and verify against the
+real stand; without one a mock is allowed but has to be declared in `summary`,
+with the scenarios that depend on it named and their findings kept at
+`low`/`info`. When nothing else can judge the change, the verdict is `blocked`.
+
+## Model choice
+
+`GET /models` reads `MODELS_JSON` and answers `[{ id: 'user-default', name:
+'Default' }]` when it is empty or broken. A chosen `model` is stored on the
+iteration and passed to the pi runner; the report run resolves its model through
+`reportModelFor` instead (see above).
+
+## UI
+
+Screens: new task, task list, task detail, repositories, tags, settings. Every
+screen shares one content width (`max-w-4xl`), routes are History API without a
+hash, and the header holds the «Задачи» / «Репозитории» tabs plus a contextual
+«+».
+
+The task page is composition only (`views/TaskDetail.tsx`): a header card with
+status, repository preparation (`repo-status`), MR links and the artifact
+actions; the iteration island; and per-stateful-concern hooks in
+`views/task-detail/`. A running step shows the live session (one growing
+`text_update` block, not one line per token); a finished one shows the status chip
+and the parsed summary. In staged mode the active `resolve` card gets tabs per
+agent (worker 1..N, stage lead, final lead). Run output and transcripts live
+behind «Развернуть» in one shared modal frame (`components/ModalShell.tsx`), and
+every run kind renders through `components/RunOutcome.tsx` — a new kind is a
+`prefix`, not a fourth renderer.
+
+A finished run is hydrated once per `(runId, updatedAt)`, not on every poll: the
+key lives in `hydrateLaggingRun`, is marked when the fetch starts and released if
+it fails, and is cleared when the panel resets. Measured on an open task page:
+~8.2 MB/min of run JSON became zero, with the 4 s status cadence unchanged and the
+expanded log identical. Workspace preparation repaints the task when it finishes
+(`ready` or `error`), because the transfer creates the task folder before the
+first byte and a single save-triggered refetch used to race it.
+
+The repositories editor is two files — `RepositoriesEditModal.tsx` (frame) and
+`RepositoriesEditor.tsx` (rows) — with pure helpers in `task-detail/format.ts` and
+fixed text in `task-detail/constants.ts`.
+
+Statuses shown by the UI come from `shared/src/status.ts`: `TaskStatus`,
+`StepRunStatus`, `StepReportStatus`.

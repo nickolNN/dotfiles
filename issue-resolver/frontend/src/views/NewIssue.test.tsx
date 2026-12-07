@@ -48,6 +48,7 @@ function savedRepo(
     writeAccess,
     runInstructions: null,
     runInstructionsStatus: RunInstructionsStatus.unknown,
+    testCredentials: null,
     createdAt: '2026-10-12T00:00:00.000Z',
     updatedAt: '2026-10-12T00:00:00.000Z',
   };
@@ -194,6 +195,7 @@ describe('NewIssue', () => {
         base_branch: 'develop',
         create_mr: false,
         bootstrap_enabled: true,
+        dev_server: true,
       },
     ]);
   });
@@ -345,6 +347,7 @@ describe('NewIssue', () => {
           base_branch: 'main',
           create_mr: false,
           bootstrap_enabled: true,
+          dev_server: true,
         },
       ]);
     });
@@ -776,6 +779,7 @@ describe('NewIssue', () => {
           base_branch: 'main',
           create_mr: false,
           bootstrap_enabled: true,
+          dev_server: true,
         },
       ]);
       expect(form.getAll('files')).toHaveLength(1);

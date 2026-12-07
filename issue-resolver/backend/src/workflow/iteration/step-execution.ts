@@ -16,7 +16,7 @@ import type { RepoChangeDigest } from '../../git/service';
 import { issueSessionDir, sessionDisplayName } from '../../pi/session-paths';
 import { iterationTarget, type StepAgentInfo } from '../../pi/session-registry';
 import { stallRecoveries } from '../../pi/stall-recovery';
-import { soloRunExcludeTools } from '../../pi/tool-policy';
+import { soloRunExcludeTools, readOnlyStep, roundStep, stepSkills } from '../../pi/tool-policy';
 import { STEP_SYSTEM_APPEND, buildStepPrompt, type PrTarget } from '../prompts';
 import { runStagedResolve } from '../staged-resolve';
 import {
@@ -51,6 +51,7 @@ export interface StepExecutionRequest {
   refinedExecution: ExecutionPlan | null;
   model?: string;
   thinkingLevel?: string;
+  autonomous?: boolean;
 }
 
 export interface StepExecutionOutcome {
@@ -96,6 +97,7 @@ export async function executeStepAgent(
     attachmentPaths: input.attachmentPaths ?? [],
     pipelineSteps: plan.steps,
     devServerPort: input.devServerPort ?? null,
+    credentials: input.credentials ?? null,
     prTargets: plan.prTargets,
     workerCount: iteration.worker_count ?? undefined,
     stateDigest,
@@ -113,6 +115,10 @@ export async function executeStepAgent(
     timeoutMs: plan.agentTimeoutMs,
     sessionDir: issueSessionDir(issue.id),
     systemAppend: STEP_SYSTEM_APPEND,
+    readOnly: readOnlyStep(step),
+    round: roundStep(step) && !request.autonomous,
+    autonomous: request.autonomous,
+    skills: stepSkills(step),
     sessionName: sessionDisplayName({
       step,
       issueId: issue.id,
@@ -210,7 +216,12 @@ export async function executeStepAgent(
     agentRun = withAgentTimeout(
       deps.pi.run(
         plan.containerName,
-        buildStepPrompt({ step, ...promptContext, refinedPlan: request.refinedPlan }),
+        buildStepPrompt({
+          step,
+          ...promptContext,
+          refinedPlan: request.refinedPlan,
+          autonomous: request.autonomous,
+        }),
         {
           ...soloStepOptions,
           stepRunId: stepRun.id,

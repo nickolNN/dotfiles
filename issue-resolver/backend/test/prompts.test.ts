@@ -18,6 +18,7 @@ const base = {
   reviewContext: null as string | null,
   pipelineSteps: undefined as PipelineStep[] | undefined,
   devServerPort: null as number | null | undefined,
+  credentials: null as string | null | undefined,
   prTargets: undefined as PrTarget[] | undefined,
   workerCount: undefined as number | undefined,
   iterationCount: undefined as number | undefined,
@@ -66,12 +67,12 @@ describe('buildStepPrompt', () => {
     expect(prompt('refine')).not.toContain('Maximum parallel agents');
   });
 
-  it('refine: лимит брифа в промпте = константа движка, а не цифра в тексте', () => {
+  it('refine: бюджет инлайна брифа = константа движка, а не цифра в тексте', () => {
     const text = prompt('refine');
 
     expect(text).not.toContain('{{PLAN_CHAR_LIMIT}}');
     expect(text).toContain(
-      `capped at ${REFINED_PLAN_CHAR_LIMIT.toLocaleString('en-US').replace(/,/g, ' ')} characters`,
+      `inlines the leading ${REFINED_PLAN_CHAR_LIMIT.toLocaleString('en-US').replace(/,/g, ' ')} characters`,
     );
   });
 
@@ -142,6 +143,10 @@ describe('buildStepPrompt', () => {
     expect(text).not.toContain('— create MR:');
   });
 
+  it('системный промпт шага требует codemode до начала работы', () => {
+    expect(STEP_SYSTEM_APPEND).toContain('Prefer `codemode`');
+  });
+
   it('каждый шаг конвейера требует отчёт шага по контрактному пути', () => {
     const steps: PipelineStep[] = ['refine', 'resolve', 'review', 'test', 'pr'];
 
@@ -149,7 +154,49 @@ describe('buildStepPrompt', () => {
       const text = prompt(step, { workingDir: '/workspaces/issue-1' });
       expect(text).toContain('/workspaces/issue-1/.issue-step-result.json');
       expect(text).toContain('Output contract');
+      expect(text).toContain('`codemode` — prefer it over a pile of single calls');
     }
+  });
+
+  it('test: тестовый аккаунт попадает в промпт, без аккаунта — запрет мока', () => {
+    const withAccount = prompt('test', {
+      credentials: 'https://dev.example.com · login · secret',
+    });
+    expect(withAccount).toContain('https://dev.example.com · login · secret');
+    expect(withAccount).toContain('Test account for this repository');
+    expect(withAccount).toContain(
+      'Never copy the password or token into `.issue-step-result.json`',
+    );
+
+    const withoutAccount = prompt('test');
+    expect(withoutAccount).toContain('No test account is configured');
+    expect(withoutAccount).toContain('A mock or stub backend is');
+  });
+
+  it('resolve: тестовый аккаунт доходит до исполнителя, иначе — явное «аккаунта нет»', () => {
+    const withAccount = prompt('resolve', {
+      credentials: 'https://dev.example.com · robot · secret',
+    });
+    expect(withAccount).toContain('Test account for this repository');
+    expect(withAccount).toContain('https://dev.example.com · robot · secret');
+    expect(withAccount).toContain(
+      'Never copy the password or token into `.issue-step-result.json`',
+    );
+
+    expect(prompt('resolve')).toContain('No test account is configured');
+  });
+
+  it('test: браузер водит agent-browser с таймаутом 10 с, а не свой харнесс', () => {
+    const text = prompt('test');
+
+    expect(text).toContain('Drive the real app with `agent-browser`');
+    expect(text).toContain('Do NOT drive the page with raw JavaScript');
+    expect(text).toContain('no `eval` loop');
+    expect(text).toContain('NO prior snapshot');
+    expect(text).toContain('AGENT_BROWSER_DEFAULT_TIMEOUT=10000');
+    expect(text).toContain('not found after 10 s');
+    expect(text).toContain('agent-browser batch');
+    expect(text).toContain('ONE `bash` call');
   });
 
   it('pr: разметка create MR сосуществует с блоком целей (base-ветка не потеряна)', () => {
@@ -286,10 +333,13 @@ describe('buildStepPrompt', () => {
     expect(flat(text)).toContain('two sources that disagree after the next iteration');
   });
 
-  it('refine: бриф уходит исполнителю с потолком 12k, важное — в начале', () => {
+  it('refine: планировщик не жмёт бриф в потолок — движок режет сам и зовёт в файл', () => {
     const text = prompt('refine');
 
-    expect(flat(text)).toContain('capped at 12 000 characters');
+    expect(flat(text)).not.toContain('capped at');
+    expect(flat(text)).not.toContain('check the size');
+    expect(flat(text)).toContain('length is never a rejection');
+    expect(flat(text)).toContain('measuring or trimming it is not your job');
     expect(flat(text)).toContain('Keep the decisions and the split near the top');
   });
 
@@ -329,7 +379,9 @@ describe('buildStepPrompt', () => {
     expect(text).toContain('independent code reviewer');
     expect(text).toContain('source code');
     expect(text).toContain('Read-only git only');
-    expect(text).toContain('You have no execution');
+    expect(text).toContain('Read-only, enforced');
+    expect(text).toContain('rejected before they start');
+    expect(text).toContain('vitest');
     expect(text).toContain('iterations/<n>/.review.md');
     expect(text).toContain('.issue-step-result.json');
     expect(text).not.toContain('You are allowed to run');
@@ -350,9 +402,108 @@ describe('buildStepPrompt', () => {
     const text = prompt('review');
 
     expect(text).toContain('What reading can prove');
-    expect(text).toContain('You have no execution');
+    expect(text).toContain('Read-only, enforced');
     expect(text).toContain('is not yours to file');
     expect(text).toContain('If the repository keeps tests');
+  });
+
+  it('review: две оси — спека, затем стандарты репозитория', () => {
+    const text = prompt('review');
+
+    expect(text).toContain('Two passes, one verdict');
+    expect(text).toContain('**Spec.**');
+    expect(text).toContain('**Standards.**');
+    expect(text).toContain('a beautiful implementation of the wrong behaviour is at least');
+    expect(text).toContain('If the repository has no standards file');
+  });
+
+  it('review: источники стандартов названы, исключения не переоткрываются', () => {
+    const text = prompt('review');
+
+    expect(text).toContain('CODING_STANDARDS.md');
+    expect(text).toContain('CONTRIBUTING.md');
+    expect(text).toContain('REVIEW-EXCEPTIONS.md');
+    expect(text).toContain('Do not file the recorded fact');
+    expect(text).toContain('breaks the reason behind the exception');
+  });
+
+  it('review: смелл-лист есть, но машинно-проверяемое — не находка', () => {
+    const text = prompt('review');
+
+    expect(text).toContain('Not a rule a machine already enforces');
+    expect(text).toContain('Duplicated Code');
+    expect(text).toContain('Refused Bequest');
+    expect(text).toContain('Grade a smell at most `minor`');
+  });
+
+  it('review: стандарты не поднимают severity и не гонят цикл', () => {
+    const text = prompt('review');
+
+    expect(text).toContain('Style never makes a change go back to development');
+    expect(text).toContain('breach with no behavioural');
+    expect(text).toContain('must still leave the verdict');
+    expect(text).toContain('Only a defect whose cost you can put');
+    expect(text).toContain("a skill's taste never raises a finding");
+  });
+
+  it('review: лишний ключ в находке сделал бы каждую блокирующей', () => {
+    const text = prompt('review');
+
+    expect(text).toContain('an extra key on a finding');
+    expect(text).toContain('treats *every* finding');
+  });
+
+  it('стандарты ревью не просачиваются в остальные шаги', () => {
+    const test = prompt('test');
+
+    expect(test).not.toContain('Two passes, one verdict');
+    expect(test).not.toContain('REVIEW-EXCEPTIONS.md');
+    expect(prompt('resolve')).not.toContain('Two passes, one verdict');
+  });
+
+  it('resolve: TDD — правило шага, а не ссылка на скилл', () => {
+    const text = flat(prompt('resolve'));
+
+    expect(text).toContain('Tests are the specification');
+    expect(text).toContain('watch it fail for the reason you expect');
+    expect(text).toContain('a test that was already green before your change');
+    expect(text).toContain('Never weaken, skip or delete an existing assertion');
+    expect(text).toContain('cannot be asserted');
+    expect(text).toContain('fix the scenario in your report');
+  });
+
+  it('TDD не просачивается в проверяющие шаги', () => {
+    expect(flat(prompt('review'))).not.toContain('Tests are the specification');
+    expect(flat(prompt('test'))).not.toContain('Tests are the specification');
+  });
+
+  it('report: сначала чистит память, потом пишет отчёт', () => {
+    const text = flat(prompt('report'));
+
+    expect(text).toContain('compact the shared memory');
+    expect(text).toContain('leave it shorter than you found it');
+    expect(text).toContain('`memory_forget` with a match string');
+    expect(text).toContain('`memory_restore` undoes a mistake');
+    expect(text).toContain('round verdicts');
+    expect(text).toContain('never delete an entry only because it belongs to another repository');
+    expect(text).toContain('N removed, M');
+  });
+
+  it('уборка памяти — обязанность report-шага, а не всех подряд', () => {
+    for (const step of ['resolve', 'review', 'test', 'pr'] as const) {
+      expect(flat(prompt(step)), step).not.toContain('compact the shared memory');
+    }
+  });
+
+  it('чтение кода через линзы: у кого есть, у кого нет', () => {
+    for (const step of ['refine', 'resolve', 'review', 'test'] as const) {
+      const text = flat(prompt(step));
+
+      expect(text, step).toContain('Read code with the lenses, not with grep');
+      expect(text, step).toContain('lens_diagnostics');
+    }
+    expect(flat(prompt('report'))).not.toContain('Read code with the lenses');
+    expect(flat(prompt('pr'))).not.toContain('Read code with the lenses');
   });
 
   it('review: повторный круг не открывает весь change set', () => {
@@ -373,7 +524,7 @@ describe('buildStepPrompt', () => {
     expect(text).toContain('Playwright');
     expect(text.toLowerCase()).toContain('list of defects');
     expect(text.toLowerCase()).toContain('sends the change back to');
-    expect(text).toContain('fail/blocked');
+    expect(text).toContain('pass or fail');
     expect(text).toContain('.issue-step-result.json');
   });
 
@@ -531,6 +682,13 @@ describe('refine execution & staged prompts', () => {
     expect(text).toContain('План из refine');
   });
 
+  it('resolve: Task brief называет plan.md полным брифом, инлайн — только часть', () => {
+    const text = prompt('resolve', { refinedPlan: 'План из refine' });
+
+    expect(text).toContain('`plan.md` at the working-folder root is this brief');
+    expect(flat(text)).toContain('read `plan.md` in full before touching code');
+  });
+
   it('волна: финальный lead принимает FINAL-решение по summary исполнителей', () => {
     const text = buildStagedFinalCoordinatorPrompt(stagedInput, {
       kind: 'wave',
@@ -587,6 +745,29 @@ describe('staged prompts', () => {
     expect(text).toContain('.issue-step-result.json');
   });
 
+  it('staged resolve: аккаунт есть у воркера, координатора, solo и финального lead', () => {
+    const withAccount: StagePromptInput = {
+      ...stagedInput,
+      credentials: 'https://dev.example.com · robot · secret',
+    };
+    const texts = [
+      buildStageWorkerPrompt(withAccount, stage, { index: 0, task: 'frontend' }, 2),
+      buildStageCoordinatorPrompt(withAccount, stage, [
+        { index: 0, summary: 'frontend done' },
+      ]),
+      buildStageSoloPrompt(withAccount, stage),
+      buildStagedFinalCoordinatorPrompt(withAccount, {
+        kind: 'stages',
+        outcomes: [{ stage, outcome: 'stage 1 done' }],
+      }),
+    ];
+
+    for (const text of texts) {
+      expect(text).toContain('Test account for this repository');
+      expect(text).toContain('https://dev.example.com · robot · secret');
+    }
+  });
+
   it('stage worker: stage name, peer-not-lead, own stage-worker file', () => {
     const text = buildStageWorkerPrompt(
       stagedInput,
@@ -604,6 +785,19 @@ describe('staged prompts', () => {
     expect(text).toContain('Commit/push are FORBIDDEN');
     expect(text).toContain('stage coordinator');
     expect(text).toContain('read their outcome files');
+    expect(text).toContain('`codemode` — prefer it over a pile of single calls');
+  });
+
+  it('stage worker: воркер тоже знает, что полный бриф — plan.md', () => {
+    const text = buildStageWorkerPrompt(
+      stagedInput,
+      stage,
+      { index: 1, task: 'backend' },
+      2,
+    );
+
+    expect(text).toContain('План: сделать X, затем Y');
+    expect(text).toContain('`plan.md` at the working-folder root is this brief');
   });
 
   it('волна: исполнитель знает, что координатора этапа нет и интегрирует финальный lead', () => {
@@ -850,7 +1044,7 @@ describe('prompt hygiene — роль видит всё, что нужно им�
     const text = prompt('test');
 
     expect(text).toContain(`${MAX_PIPELINE_ATTEMPTS} development attempts`);
-    expect(text).toContain('needs_input');
+    expect(text).toContain('never waits for a human');
     expect(text).not.toContain('as many times as needed');
     expect(text).not.toContain('{{');
   });

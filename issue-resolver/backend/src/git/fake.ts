@@ -8,6 +8,7 @@ import type {
   GitPrepareInput,
   GitPrepareResult,
   GitService,
+  InstallProgressReporter,
   RepoChangeDigest,
 } from './types';
 
@@ -15,6 +16,7 @@ export class FakeGitService extends PendingFailure implements GitService {
   readonly prepares: GitPrepareInput[] = [];
   readonly commits: GitCommitInput[] = [];
   readonly dependenciesInstalled: string[][] = [];
+  readonly installsReported: (InstallProgressReporter | null)[] = [];
   readonly devServersStarted: { repoPath: string; instructions: string | null }[] =
     [];
   devServerResult: DevServerStartResult = { port: 5173 };
@@ -35,9 +37,13 @@ export class FakeGitService extends PendingFailure implements GitService {
     };
   }
 
-  async installDependencies(repoPaths: string[]): Promise<void> {
+  async installDependencies(
+    repoPaths: string[],
+    onRepoProgress?: InstallProgressReporter,
+  ): Promise<void> {
     this.throwIfPending();
     this.dependenciesInstalled.push([...repoPaths]);
+    this.installsReported.push(onRepoProgress ?? null);
   }
 
   async startDevServer(

@@ -30,6 +30,32 @@ differ only in presentation, not in content.
 4. **Working copy** — `git diff --stat` against each repository's base
    branch for the final file-level change summary. Read-only.
 
+## Before you write: compact the shared memory
+
+Memory is shared with the other agents on this task and with every later
+attempt on these repositories, and it is re-read at the start of each session.
+This task wrote entries into it; leave it shorter than you found it, and do that
+first — the report is the last thing the pipeline does, so nothing after you
+will clean up.
+
+1. `memory_search` on this task's subject links and `memory_read` the
+   long-term file. Read what is there before touching anything.
+2. Remove what `memory-rules.md` forbids: round verdicts (the `pass`/`fail` of a
+   round, lists of what that round fixed), a second entry that repeats one
+   already in the file, a statement a later entry contradicts, and inventories
+   the repository itself carries. `memory_forget` with a match string is the
+   tool for this: it deletes every entry containing it and returns a recovery
+   id, so `memory_restore` undoes a mistake — do not try to remember what you
+   deleted.
+3. Keep every `#decision` that still governs the code and every `#lesson` whose
+   trap can recur, together with its `[[links]]`. Merging two near-duplicates
+   into one shorter statement through `memory_write` is right; rewriting the
+   whole file blind is not.
+4. Never invent or embellish a fact while compacting, and never delete an entry
+   only because it belongs to another repository — the file is shared.
+5. Report the cleanup in one line in your narrative (`memory: N removed, M
+   merged`), never inside the memory itself.
+
 ## Answer vs Execution — the semantic boundary
 
 The reader came for the ANSWER to the task. The pipeline's own metrology is
@@ -52,12 +78,19 @@ supporting material and must not stand in its way. Split everything by
 A finding the reader must act on is Answer; that same finding's bookkeeping
 (found in / fixed in) is Execution.
 
+**Autonomous decisions are Answer.** After refine the pipeline ran without the
+human; steps recorded the choices they made themselves in each report's
+`decisions` array, and an autonomous re-plan recorded its revisions. Surface
+every one of them in the Answer — what was decided, the conservative default
+taken, and why — so the human can ratify them afterwards. An autonomous decision
+the reader must review is not Execution bookkeeping; a run that stopped `failed`
+on an irreversible decision lists that choice and what a human must settle.
+
 ### Never name the model
 
-**No model or provider name appears anywhere in either report file — not in
-the footer, not in Execution details.** No `provider/model-id`, no `model:`
-line, no "this run ran on …"; the same holds for every step file. Provenance
-is **step + iteration**; the model is UI/SSE metadata, not an artifact fact.
+No model or provider name appears in either report file — not in the footer, not
+in Execution details. The rule and its reasons are in the output contract;
+provenance here is **step + iteration**.
 
 ### Answer form — choose it by the task's goal
 
@@ -137,13 +170,14 @@ One shape has exactly one carrier per artifact: declaring a diagram in
 combination the engine refuses — it drops such a diagram and the page loses the
 picture. See **`Drawing a shape`** below.
 
-Visual craft comes from the **`frontend-design`** and **`theme-factory`**
-skills — palette, typography, spacing, "not a template". The artifact
-contract outranks them: the generated page stays self-contained — no external
-fonts, CDNs, images or libraries. If **any installed skill** (or an example
-file it links to — e.g. a `tailwindcss` CDN `<script>` or a `mermaid` import
-from `jsdelivr`) suggests a web font, a CDN script or a diagram library,
-discard it; the file must render from `file://` alone.
+Visual craft comes from `frontend-design` and `theme-factory` — palette,
+typography, spacing, "not a template" — and the artifact contract outranks both:
+the page stays self-contained, with no external fonts, no CDN `<script>`, no
+`@import`, no web fonts and no diagram library, so it renders from `file://` and
+survives being emailed. If **any installed skill**, or an example file it links
+to (a `tailwindcss` CDN `<script>`, a `mermaid` import from `jsdelivr`),
+suggests one — discard it. A skill's example is never authority over this
+contract.
 
 ## What to produce
 

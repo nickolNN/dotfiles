@@ -16,8 +16,10 @@ import { InMemoryStepSessionRegistry } from '../src/pi/session-registry';
 import {
   PiDevOpsAgent,
   RUN_INSTRUCTIONS_FILE,
+  loadDevOpsPrompt,
   renderDevOpsPrompt,
 } from '../src/workflow/devops';
+import { DEVOPS_SYSTEM_APPEND } from '../src/workflow/prompts';
 import type {
   RunInstructionsPort,
   WorkspaceProgress,
@@ -32,31 +34,39 @@ import { spawn } from 'node:child_process';
 const spawnMock = vi.mocked(spawn);
 
 const REPO_URL = 'https://example.com/acme/app.git';
-const repos = [{ repository_url: REPO_URL, base_branch: 'main' }];
+const ROW_ID = 'issue-repository-1';
+const repos = [
+  { id: ROW_ID, repository_url: REPO_URL, base_branch: 'main' },
+];
 
 class FakeRunInstructionsStore implements RunInstructionsPort {
   readonly statuses = new Map<string, RunInstructionsStatus>();
   readonly instructions = new Map<string, string>();
-  readonly saved: { url: string; instructions: string }[] = [];
+  readonly credentials = new Map<string, string>();
+  readonly saved: { issueRepositoryId: string; instructions: string }[] = [];
   readonly failed: string[] = [];
 
-  getStatus(repoUrl: string): RunInstructionsStatus | undefined {
-    return this.statuses.get(repoUrl);
+  getStatus(issueRepositoryId: string): RunInstructionsStatus | undefined {
+    return this.statuses.get(issueRepositoryId);
   }
 
-  getInstructions(repoUrl: string): string | null {
-    return this.instructions.get(repoUrl) ?? null;
+  getInstructions(issueRepositoryId: string): string | null {
+    return this.instructions.get(issueRepositoryId) ?? null;
   }
 
-  saveGenerated(repoUrl: string, instructions: string): void {
-    this.saved.push({ url: repoUrl, instructions });
-    this.instructions.set(repoUrl, instructions);
-    this.statuses.set(repoUrl, RunInstructionsStatus.generated);
+  getCredentials(repoUrl: string): string | null {
+    return this.credentials.get(repoUrl) ?? null;
   }
 
-  saveFailed(repoUrl: string): void {
-    this.failed.push(repoUrl);
-    this.statuses.set(repoUrl, RunInstructionsStatus.failed);
+  saveGenerated(issueRepositoryId: string, instructions: string): void {
+    this.saved.push({ issueRepositoryId, instructions });
+    this.instructions.set(issueRepositoryId, instructions);
+    this.statuses.set(issueRepositoryId, RunInstructionsStatus.generated);
+  }
+
+  saveFailed(issueRepositoryId: string): void {
+    this.failed.push(issueRepositoryId);
+    this.statuses.set(issueRepositoryId, RunInstructionsStatus.failed);
   }
 }
 
@@ -123,7 +133,7 @@ afterEach(async () => {
 describe('prepareWorkspace — анализ run_instructions', () => {
   it('статус не generated: devops вызывается, инструкции и analyzing-прогресс сохранены', async () => {
     const store = new FakeRunInstructionsStore();
-    store.statuses.set(REPO_URL, RunInstructionsStatus.unknown);
+    store.statuses.set(ROW_ID, RunInstructionsStatus.unknown);
     const agent = new FakeDevOpsAgent({
       success: true,
       instructions: '# Run\nnpm ci',
@@ -171,7 +181,7 @@ describe('prepareWorkspace — анализ run_instructions', () => {
       },
     ]);
     expect(store.saved).toEqual([
-      { url: REPO_URL, instructions: '# Run\nnpm ci' },
+      { issueRepositoryId: ROW_ID, instructions: '# Run\nnpm ci' },
     ]);
     expect(progress).toContainEqual({
       step: 'devops',
@@ -189,14 +199,15 @@ describe('prepareWorkspace — анализ run_instructions', () => {
     expect(steps.indexOf('devops')).toBeLessThan(steps.indexOf('installing'));
   });
 
-  it('статус generated: devops не вызывается', async () => {
+  it('статус generated: devops запускается с кэшем в промпте и обновляет инструкции', async () => {
     const store = new FakeRunInstructionsStore();
-    store.statuses.set(REPO_URL, RunInstructionsStatus.generated);
+    store.statuses.set(ROW_ID, RunInstructionsStatus.generated);
+    store.instructions.set(ROW_ID, '# Run\nnpm run dev');
     const agent = new FakeDevOpsAgent({
       success: true,
-      instructions: 'unused',
+      instructions: '# Run\nnpm run dev\n',
     });
-    const progress: WorkspaceProgress[] = [];
+    const seen: Array<string | null | undefined> = [];
     const root = await tempRoot();
 
     await prepareWorkspace(
@@ -204,22 +215,86 @@ describe('prepareWorkspace — анализ run_instructions', () => {
         container: new FakeContainerController(),
         git: new FakeGitService(),
         workspaceRoot: root,
-        devops: () => agent,
+        devops: (params) => {
+          seen.push(params.cachedInstructions);
+          return agent;
+        },
         runInstructions: store,
       },
       { id: 'issue-1' },
       repos,
-      (item) => progress.push(item),
     );
 
-    expect(agent.calls).toHaveLength(0);
-    expect(progress.some((item) => item.step === 'devops')).toBe(false);
-    expect(store.saved).toHaveLength(0);
+    expect(agent.calls).toHaveLength(1);
+    expect(seen).toEqual(['# Run\nnpm run dev']);
+    expect(store.saved).toEqual([
+      { issueRepositoryId: ROW_ID, instructions: '# Run\nnpm run dev\n' },
+    ]);
+  });
+
+  it('первый запуск без кэша: агент не получает инструкций', async () => {
+    const store = new FakeRunInstructionsStore();
+    store.statuses.set(ROW_ID, RunInstructionsStatus.unknown);
+    const agent = new FakeDevOpsAgent({
+      success: true,
+      instructions: '# Run\nnpm run dev',
+    });
+    const seen: Array<string | null | undefined> = [];
+    const root = await tempRoot();
+
+    await prepareWorkspace(
+      {
+        container: new FakeContainerController(),
+        git: new FakeGitService(),
+        workspaceRoot: root,
+        devops: (params) => {
+          seen.push(params.cachedInstructions);
+          return agent;
+        },
+        runInstructions: store,
+      },
+      { id: 'issue-1' },
+      repos,
+    );
+
+    expect(seen).toEqual([null]);
+    expect(store.saved).toEqual([
+      { issueRepositoryId: ROW_ID, instructions: '# Run\nnpm run dev' },
+    ]);
+  });
+
+  it('тестовый аккаунт: devops получает его из настроек репозитория', async () => {
+    const store = new FakeRunInstructionsStore();
+    store.statuses.set(ROW_ID, RunInstructionsStatus.unknown);
+    store.credentials.set(REPO_URL, 'https://dev.example.com · robot · secret');
+    const agent = new FakeDevOpsAgent({
+      success: true,
+      instructions: '# Run\nnpm run dev',
+    });
+    const seen: Array<string | null | undefined> = [];
+    const root = await tempRoot();
+
+    await prepareWorkspace(
+      {
+        container: new FakeContainerController(),
+        git: new FakeGitService(),
+        workspaceRoot: root,
+        devops: (params) => {
+          seen.push(params.credentials);
+          return agent;
+        },
+        runInstructions: store,
+      },
+      { id: 'issue-1' },
+      repos,
+    );
+
+    expect(seen).toEqual(['https://dev.example.com · robot · secret']);
   });
 
   it('фейл анализа: статус failed, прогресс analyzing error', async () => {
     const store = new FakeRunInstructionsStore();
-    store.statuses.set(REPO_URL, RunInstructionsStatus.failed);
+    store.statuses.set(ROW_ID, RunInstructionsStatus.failed);
     const agent = new FakeDevOpsAgent({
       success: false,
       instructions: null,
@@ -241,7 +316,7 @@ describe('prepareWorkspace — анализ run_instructions', () => {
       (item) => progress.push(item),
     );
 
-    expect(store.failed).toEqual([REPO_URL]);
+    expect(store.failed).toEqual([ROW_ID]);
     expect(store.saved).toHaveLength(0);
     expect(progress).toContainEqual({
       step: 'devops',
@@ -253,8 +328,13 @@ describe('prepareWorkspace — анализ run_instructions', () => {
 
   it('фейл install сбрасывает ранее generated инструкции в failed', async () => {
     const store = new FakeRunInstructionsStore();
-    store.statuses.set(REPO_URL, RunInstructionsStatus.generated);
+    store.statuses.set(ROW_ID, RunInstructionsStatus.generated);
+    store.instructions.set(ROW_ID, '## Run\n```bash\nnpm run dev\n```');
     const root = await tempRoot();
+    const agent = new FakeDevOpsAgent({
+      success: true,
+      instructions: '## Run\n```bash\nnpm run dev\n```',
+    });
 
     await expect(
       prepareWorkspace(
@@ -262,9 +342,7 @@ describe('prepareWorkspace — анализ run_instructions', () => {
           container: new FakeContainerController(),
           git: new FailingInstallGitService(),
           workspaceRoot: root,
-          devops: () => {
-            throw new Error('devops must not run for generated');
-          },
+          devops: () => agent,
           runInstructions: store,
         },
         { id: 'issue-1' },
@@ -272,12 +350,12 @@ describe('prepareWorkspace — анализ run_instructions', () => {
       ),
     ).rejects.toThrow('install boom');
 
-    expect(store.failed).toEqual([REPO_URL]);
+    expect(store.failed).toEqual([ROW_ID]);
   });
 
   it('onDevOpsStdout/Stderr получают имя репозитория вместе с выводом', async () => {
     const store = new FakeRunInstructionsStore();
-    store.statuses.set(REPO_URL, RunInstructionsStatus.unknown);
+    store.statuses.set(ROW_ID, RunInstructionsStatus.unknown);
     const agent = new FakeDevOpsAgent({
       success: true,
       instructions: '# Run',
@@ -310,25 +388,29 @@ describe('prepareWorkspace — анализ run_instructions', () => {
 });
 
 describe('prepareWorkspace — запуск dev-сервера', () => {
-  const enabledRepo = [{ repository_url: REPO_URL, base_branch: 'main' }];
+  const enabledRepo = [
+  { id: ROW_ID, repository_url: REPO_URL, base_branch: 'main' },
+];
 
   it('после install поднимает dev-сервер и публикует devPort', async () => {
     const store = new FakeRunInstructionsStore();
-    store.statuses.set(REPO_URL, RunInstructionsStatus.generated);
-    store.instructions.set(REPO_URL, '## Run\n```bash\nnpm run dev\n```');
+    store.statuses.set(ROW_ID, RunInstructionsStatus.generated);
+    store.instructions.set(ROW_ID, '## Run\n```bash\nnpm run dev\n```');
     const git = new FakeGitService();
     const progress: WorkspaceProgress[] = [];
     const root = await tempRoot();
     const repoDir = join(root, 'issue-1', 'app');
+    const agent = new FakeDevOpsAgent({
+      success: true,
+      instructions: '## Run\n```bash\nnpm run dev\n```',
+    });
 
     await prepareWorkspace(
       {
         container: new FakeContainerController(),
         git,
         workspaceRoot: root,
-        devops: () => {
-          throw new Error('devops must not run for generated');
-        },
+        devops: () => agent,
         runInstructions: store,
       },
       { id: 'issue-1' },
@@ -361,7 +443,7 @@ describe('prepareWorkspace — запуск dev-сервера', () => {
 
   it('порт не найден → warning, подготовка всё равно ready', async () => {
     const store = new FakeRunInstructionsStore();
-    store.statuses.set(REPO_URL, RunInstructionsStatus.generated);
+    store.statuses.set(ROW_ID, RunInstructionsStatus.generated);
     const git = new FakeGitService();
     git.devServerResult = { port: null, message: 'порт не найден' };
     const progress: WorkspaceProgress[] = [];
@@ -401,7 +483,7 @@ describe('prepareWorkspace — запуск dev-сервера', () => {
         runInstructions: new FakeRunInstructionsStore(),
       },
       { id: 'issue-1' },
-      [{ repository_url: REPO_URL, base_branch: 'main', bootstrap_enabled: false }],
+      [{ id: ROW_ID, repository_url: REPO_URL, base_branch: 'main', bootstrap_enabled: false }],
       (item) => progress.push(item),
     );
 
@@ -541,6 +623,53 @@ describe('PiDevOpsAgent', () => {
         5101,
       ),
     ).toBe('/a/b @ /a :5101');
+  });
+
+  it('renderDevOpsPrompt отдаёт кэш инструкций или явное «нет»', () => {
+    const template = '## Cached\n{{CACHED_INSTRUCTIONS}}';
+    expect(
+      renderDevOpsPrompt(template, '/a', 'b', 5101, null, null, null, null, '# Run\nnpm ci'),
+    ).toBe('## Cached\n# Run\nnpm ci');
+    expect(
+      renderDevOpsPrompt(template, '/a', 'b', 5101, null, null, null, null, null),
+    ).toContain('no saved instructions yet');
+  });
+
+  it('системный промпт девопса требует codemode', () => {
+    expect(DEVOPS_SYSTEM_APPEND).toContain('Prefer `codemode`');
+  });
+
+  it('промпт девопса несёт общий блок про codemode', () => {
+    const text = loadDevOpsPrompt('/a', 'app', 5100);
+
+    expect(text).toContain('`codemode` — prefer it over a pile of single calls');
+  });
+
+  it('промпт девопса несёт routing-блок своих скиллов', () => {
+    const text = loadDevOpsPrompt('/a', 'app', 5100);
+
+    expect(text).toContain('Skills you have');
+    expect(text).toContain('skill("container-environment")');
+  });
+
+  it('renderDevOpsPrompt отдаёт тестовый аккаунт девопсу', () => {
+    const template = '## Test account\n{{CREDENTIALS}}';
+    const withAccount = renderDevOpsPrompt(
+      template,
+      '/a',
+      'b',
+      5101,
+      null,
+      null,
+      null,
+      null,
+      null,
+      'https://dev · robot · secret',
+    );
+    expect(withAccount).toContain('https://dev · robot · secret');
+    expect(
+      renderDevOpsPrompt(template, '/a', 'b', 5101, null, null, null, null, null, null),
+    ).toContain('None supplied');
   });
 
   it('диапазон entry-портов в промпте = константа аллокатора', () => {

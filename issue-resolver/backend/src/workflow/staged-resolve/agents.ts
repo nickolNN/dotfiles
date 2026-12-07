@@ -14,6 +14,7 @@ import {
 } from '@issue-resolver/shared';
 import type { PiRunner } from '../../pi/runner';
 import { issueSessionDir, sessionDisplayName } from '../../pi/session-paths';
+import { stepSkills } from '../../pi/tool-policy';
 import type { StepAgentInfo } from '../../pi/session-registry';
 import { STEP_SYSTEM_APPEND } from '../prompts';
 import { resolveAgentTimeoutMs, withAgentTimeout } from '../timeout';
@@ -105,6 +106,7 @@ export function runAgent(
     issueId: options.issueId,
     registry: options.registry,
     agent: run.agent,
+    skills: stepSkills(PipelineStep.resolve),
     timeoutMs,
     ...(options.issueId
       ? {

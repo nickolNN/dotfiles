@@ -1,6 +1,8 @@
 import {
+  formatDateTime,
   RunState,
   StepRunStatus,
+  SyntheticDevopsContext,
   type StepRunWithLog,
 } from "@issue-resolver/shared";
 import type { DevopsStatus } from "../../api/client";
@@ -9,6 +11,11 @@ import RunOutcome from "../../components/RunOutcome";
 import RunStatsLine from "../../components/RunStatsLine";
 import { resolveFooter } from "../../components/SessionStatsBar";
 import { formatStepDuration, stepDurationMs } from "./format";
+
+const MARKER_SENTENCES: Record<SyntheticDevopsContext, string> = {
+  [SyntheticDevopsContext.repos_edited]: "Не удалось применить правку репозиториев",
+  [SyntheticDevopsContext.dev_server_restart]: "Не удалось перезапустить dev-сервер",
+};
 
 export interface DevopsPanelProps {
   phase: DevopsStatus["status"];
@@ -36,6 +43,7 @@ export default function DevopsPanel({
     ? [...sessionEventsOf(devopsRunLog), ...devopsEvents]
     : devopsEvents;
   const finishedStats = devopsRunLog?.stats ?? null;
+  const devopsNotice = devopsStatusInfo?.notice ?? null;
 
   return (
     <div
@@ -101,6 +109,24 @@ export default function DevopsPanel({
           className="mt-1 text-xs font-medium text-[#FF0033]"
         >
           {devopsError}
+        </p>
+      )}
+      {devopsNotice && (
+        <p
+          role="status"
+          data-testid="devops-notice"
+          className="mt-1 border-l-2 border-[#FFB000] bg-[#2B1D00]/50 px-2 py-1 text-xs text-[#FFB000]"
+        >
+          <span className="whitespace-pre-wrap break-words">
+            ⚠ {MARKER_SENTENCES[devopsNotice.context]}: {devopsNotice.feedback}
+          </span>
+          <span
+            data-testid="devops-notice-time"
+            title={devopsNotice.at}
+            className="ml-2 text-[#FFB000]/50"
+          >
+            {formatDateTime(devopsNotice.at)}
+          </span>
         </p>
       )}
       {devopsPhase === RunState.running && devopsEvents.length > 0 && (

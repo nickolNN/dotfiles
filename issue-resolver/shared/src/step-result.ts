@@ -4,6 +4,7 @@ import {
   StepReportStatus,
   ScenarioStatus,
   StepFailureReason,
+  isFindingKind,
   isFindingSeverity,
 } from './status';
 import type { SessionStats } from './types/session';
@@ -153,6 +154,7 @@ function findingOf(value: unknown): ParsedFinding | null {
       severity: isFindingSeverity(severity)
         ? severity
         : FindingSeverity.critical,
+      ...(isFindingKind(raw.kind) ? { kind: raw.kind } : {}),
       ...(typeof raw.title === 'string' ? { title: raw.title } : {}),
       ...(typeof raw.description === 'string'
         ? { description: raw.description }
@@ -244,6 +246,13 @@ export function parseStepReport(json: string): StepReport | null {
       : {}),
     ...(Array.isArray(obj.scenarios)
       ? { scenarios: reportItems(obj.scenarios, scenarioOf) }
+      : {}),
+    ...(Array.isArray(obj.decisions)
+      ? {
+          decisions: (obj.decisions as unknown[]).filter(
+            (item): item is string => typeof item === 'string',
+          ),
+        }
       : {}),
     ...(Array.isArray(obj.findings) && findings !== null
       ? { findings: findings.findings }

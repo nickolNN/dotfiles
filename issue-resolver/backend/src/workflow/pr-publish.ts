@@ -97,10 +97,11 @@ export async function publishPrResult(
     try {
       const baseBranch =
         baseBranchByUrl.get(workspace.repoUrl) ?? workspace.branch;
-      const featureBranch = featureBranchName(
-        input.issue.title,
-        input.issue.id,
-      );
+      const featureBranch =
+        workspace.branch.startsWith('feature/') &&
+        workspace.branch !== baseBranch
+          ? workspace.branch
+          : featureBranchName(input.issue.title, input.issue.id);
       const commit = await deps.git.commitAndPush({
         repoPath: workspace.path,
         branchName: featureBranch,

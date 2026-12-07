@@ -99,6 +99,25 @@ describe('repoPrepStatus', () => {
     ).toBe('failed');
   });
 
+  it('ошибка на dev_server тоже failed, а не installed', () => {
+    expect(
+      repoPrepStatus('Hello-World', true, [
+        step('installing', WorkspaceProgressStatus.done),
+        step('dev_server', WorkspaceProgressStatus.error, 'порт занят'),
+      ]),
+    ).toBe('failed');
+  });
+
+  it('error без repo не красит ни одну строку', () => {
+    const orphan: RepoPrepStep = {
+      step: 'cloning',
+      status: WorkspaceProgressStatus.error,
+      message: 'git clone killed',
+    };
+    expect(repoPrepStatus('Hello-World', true, [orphan])).toBe('pending');
+    expect(repoPrepStatus('Other-Repo', true, [orphan])).toBe('pending');
+  });
+
   it('игнорирует шаги чужих репозиториев', () => {
     const foreign: RepoPrepStep = {
       step: 'installing',

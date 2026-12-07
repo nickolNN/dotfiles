@@ -1,4 +1,4 @@
-import { StepRunStatus } from './status';
+import { FindingKind, StepRunStatus } from './status';
 import { blockingFindings } from './step-result';
 import type { StepReport } from './types/step';
 import { PipelineStep } from './types/pipeline';
@@ -6,7 +6,7 @@ import { PipelineStep } from './types/pipeline';
 export const StepTransitionKind = Object.freeze({
   advance: 'advance',
   retry_resolve: 'retry_resolve',
-  needs_input: 'needs_input',
+  replan: 'replan',
   iteration_failed: 'iteration_failed',
 } as const);
 export type StepTransitionKind =
@@ -19,7 +19,7 @@ export type StepTransition =
       iterationCompleted: boolean;
     }
   | { kind: typeof StepTransitionKind.retry_resolve; attempt: number }
-  | { kind: typeof StepTransitionKind.needs_input; reason: 'max_attempts' }
+  | { kind: typeof StepTransitionKind.replan; attempt: number }
   | {
       kind: typeof StepTransitionKind.iteration_failed;
       failedStep: PipelineStep;
@@ -89,13 +89,30 @@ export function nextStepDecision(input: StepTransitionInput): StepTransition {
     };
   }
 
-  if (blockingFindings(report).length === 0) {
+  const blocking = blockingFindings(report);
+  if (blocking.length === 0) {
     return advanceFrom(steps, currentStep);
+  }
+
+  if (blocking.some((finding) => finding.kind === FindingKind.decision)) {
+    return {
+      kind: StepTransitionKind.iteration_failed,
+      failedStep: currentStep,
+    };
   }
 
   const nextAttempt = attempt + 1;
   if (nextAttempt > maxAttempts) {
-    return { kind: StepTransitionKind.needs_input, reason: 'max_attempts' };
+    return {
+      kind: StepTransitionKind.iteration_failed,
+      failedStep: currentStep,
+    };
+  }
+  if (
+    blocking.some((finding) => finding.kind === FindingKind.plan) &&
+    steps.includes(PipelineStep.refine)
+  ) {
+    return { kind: StepTransitionKind.replan, attempt: nextAttempt };
   }
   return { kind: StepTransitionKind.retry_resolve, attempt: nextAttempt };
 }

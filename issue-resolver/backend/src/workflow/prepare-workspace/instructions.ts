@@ -7,9 +7,24 @@ import {
   WorkspaceProgressStatus,
   extractRepoNameFromUrl,
 } from '@issue-resolver/shared';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { RUN_INSTRUCTIONS_FILE } from '../devops';
 import { workspaceContainerDirFor } from '../../workspace/paths';
 import type { BootstrapGate, RepoWorkspaces } from './bootstrap';
-import type { PrepareContext } from './types';
+import type { PrepareContext, RunInstructionsPort } from './types';
+
+function instructionsAreCached(
+  runInstructions: RunInstructionsPort,
+  issueRepositoryId: string,
+  workspacePath: string,
+): boolean {
+  return (
+    runInstructions.getStatus(issueRepositoryId) ===
+      RunInstructionsStatus.generated &&
+    existsSync(join(workspacePath, RUN_INSTRUCTIONS_FILE))
+  );
+}
 
 export async function prepareRunInstructions(
   ctx: PrepareContext,
@@ -18,7 +33,7 @@ export async function prepareRunInstructions(
   onProgress?: WorkspaceProgressReporter,
 ): Promise<string[]> {
   const { deps, issueId, workspaceHostDir, spec } = ctx;
-  const generatedRepos: string[] = [];
+  const generatedRows: string[] = [];
   const runInstructions = deps.runInstructions;
   onProgress?.({
     step: WorkspaceProgressStep.checking_instructions,
@@ -30,6 +45,12 @@ export async function prepareRunInstructions(
       : workspaceContainerDirFor(issueId);
     for (const workspace of prepared) {
       const repoName = extractRepoNameFromUrl(workspace.repoUrl);
+      const issueRepositoryId = ctx.issueRepositoryIdFor(workspace);
+      if (issueRepositoryId === null) {
+        console.warn(
+          `run instructions not cached: no issue repository row for ${repoName}`,
+        );
+      }
       if (!isBootstrapEnabled(workspace)) {
         onProgress?.({
           step: PipelineStep.devops,
@@ -40,10 +61,14 @@ export async function prepareRunInstructions(
         continue;
       }
       if (
-        runInstructions.getStatus(workspace.repoUrl) ===
-        RunInstructionsStatus.generated
+        issueRepositoryId !== null &&
+        instructionsAreCached(
+          runInstructions,
+          issueRepositoryId,
+          workspace.path,
+        )
       ) {
-        generatedRepos.push(workspace.repoUrl);
+        generatedRows.push(issueRepositoryId);
         onProgress?.({
           step: WorkspaceProgressStep.checking_instructions,
           repo: repoName,
@@ -71,6 +96,11 @@ export async function prepareRunInstructions(
         stepRunId: devopsId,
         registry: deps.control,
         tagInstructions: deps.tagInstructions,
+        cachedInstructions:
+          issueRepositoryId === null
+            ? null
+            : runInstructions.getInstructions(issueRepositoryId),
+        credentials: runInstructions.getCredentials?.(workspace.repoUrl) ?? null,
         reposNames: deps.reposNames,
         reposRequireDevServer: deps.reposRequireDevServer,
         reposInstructions: deps.reposInstructions,
@@ -88,8 +118,10 @@ export async function prepareRunInstructions(
         deps.devServerPort,
       );
       if (result.success && result.instructions) {
-        runInstructions.saveGenerated(workspace.repoUrl, result.instructions);
-        generatedRepos.push(workspace.repoUrl);
+        if (issueRepositoryId !== null) {
+          runInstructions.saveGenerated(issueRepositoryId, result.instructions);
+          generatedRows.push(issueRepositoryId);
+        }
         console.log(
           `run instructions for ${repoName}:\n${result.instructions}`,
         );
@@ -100,7 +132,9 @@ export async function prepareRunInstructions(
           message: 'Инструкции сохранены',
         });
       } else {
-        runInstructions.saveFailed(workspace.repoUrl);
+        if (issueRepositoryId !== null) {
+          runInstructions.saveFailed(issueRepositoryId);
+        }
         onProgress?.({
           step: PipelineStep.devops,
           repo: repoName,
@@ -114,5 +148,5 @@ export async function prepareRunInstructions(
     step: WorkspaceProgressStep.checking_instructions,
     status: WorkspaceProgressStatus.done,
   });
-  return generatedRepos;
+  return generatedRows;
 }

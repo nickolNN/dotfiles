@@ -10,6 +10,7 @@ import { refinePipelineAwareness, resolveDownstreamAwareness } from './downstrea
 import {
   attachmentsBlock,
   DEPENDENCIES_PREPARED,
+  credentialsBlock,
   devServerBlock,
   grouped,
   outputContract,
@@ -25,6 +26,7 @@ import {
   type PrTarget,
 } from './fragments';
 import { prSkillBlock, readPrompt, render } from './loader';
+import { skillRouting } from './skill-routing';
 
 export interface StepPromptInput {
   step: PipelineStep;
@@ -41,6 +43,7 @@ export interface StepPromptInput {
   previousOutcome?: string | null;
   pipelineSteps?: PipelineStep[];
   devServerPort?: number | null;
+  credentials?: string | null;
   prTargets?: PrTarget[];
   workerCount?: number;
   stateDigest?: RepoChangeDigest[];
@@ -48,6 +51,7 @@ export interface StepPromptInput {
   iterationNarrativesDir?: string;
   workingDir?: string;
   attempt?: number;
+  autonomous?: boolean;
 }
 
 function attemptLimitBlock(): string {
@@ -56,8 +60,8 @@ function attemptLimitBlock(): string {
     'development. `minor`, `low` and `info` findings are recorded and the pipeline',
     'moves on. The iteration gets',
     `${MAX_PIPELINE_ATTEMPTS} development attempts in total; while blocking findings`,
-    'remain and the budget is used up, the run stops and asks the human',
-    '(`needs_input`) instead of starting another cycle. Report the honest verdict',
+    'remain and the budget is used up, the run stops as `failed` with a diagnosis',
+    'instead of starting another cycle — it never waits for a human. Report the honest verdict',
     'even on the last attempt — exhausting the budget is the system\'s problem,',
     'not a reason to inflate a severity or to soften one.',
   ].join('\n');
@@ -139,6 +143,38 @@ function iterationNarrativesBlock(iterationCount: number): string {
 
 type StepBodyBuilder = (input: StepPromptInput) => string;
 
+function refineAutonomousBlock(): string {
+  return [
+    '## AUTONOMOUS RE-PLAN — no human is available',
+    '',
+    'This refine runs without the user: they planned the task and walked away.',
+    'The `round` and `question` tools are DISABLED — do not try to ask anything.',
+    'Skip section 2 (Interview) entirely. A downstream step hit a plan-level',
+    'blocker (the approach itself is wrong, not the code); the blocking findings',
+    'are in the feedback below. Your job:',
+    '',
+    '1. Read the existing `plan.md` and the blocking findings.',
+    '2. Revise `plan.md` yourself to resolve the blocker. Keep the decisions the',
+    '   human already settled unless the blocker forces a change; where a new',
+    '   decision is needed, take the conservative, reversible option.',
+    '3. Record every decision you make in the `decisions` array of',
+    '   `.issue-step-result.json`, so the human can review them afterwards.',
+    '4. Re-decide the `execution` shape if the revision changes it, and rewrite',
+    '   `plan.md` — decisions and the split near the top, no size trimming.',
+    '',
+    'Do not park for input and do not report `blocked` — there is no one to answer.',
+    'Produce the revised plan and a `pass` verdict.',
+  ].join('\n');
+}
+
+/** Fragments a step reads on top of its body: the severity ladder is not resolve's job. */
+const STEP_FRAGMENTS: Partial<Record<PipelineStep, string[]>> = {
+  [PipelineStep.refine]: ['lens.md'],
+  [PipelineStep.resolve]: ['lens.md', 'resolve-tdd.md'],
+  [PipelineStep.review]: ['lens.md', 'severity.md', 'review-standards.md'],
+  [PipelineStep.test]: ['lens.md', 'severity.md'],
+};
+
 const STEP_BODIES: Record<PipelineStep, StepBodyBuilder> = {
   refine: (input) => {
     const cap = maxExecutorsFor(input.workerCount);
@@ -156,6 +192,7 @@ const STEP_BODIES: Record<PipelineStep, StepBodyBuilder> = {
         input.repoPaths.length > 0
           ? `Work in the repository working paths above.\n${DEPENDENCIES_PREPARED}`
           : '',
+      CREDENTIALS: credentialsBlock(input.credentials),
       DOWNSTREAM_AWARENESS: resolveDownstreamAwareness(input.pipelineSteps).join('\n'),
     }),
 
@@ -170,6 +207,7 @@ const STEP_BODIES: Record<PipelineStep, StepBodyBuilder> = {
   test: (input) =>
     render(readPrompt('step-test.md'), {
       DEV_SERVER: devServerBlock(input.devServerPort),
+      CREDENTIALS: credentialsBlock(input.credentials),
       ATTEMPT_LIMIT: attemptLimitBlock(),
       VERIFICATION_MODE: verificationModeBlock(input.attempt),
     }),
@@ -193,6 +231,9 @@ const STEP_BODIES: Record<PipelineStep, StepBodyBuilder> = {
 export function buildStepPrompt(input: StepPromptInput): string {
   const lines: string[] = [
     `Pipeline step: ${input.step}.`,
+    ...(input.step === PipelineStep.refine && input.autonomous
+      ? ['', refineAutonomousBlock()]
+      : []),
     ...pipelineLine(input.pipelineSteps),
     '',
     taskContext(input),
@@ -214,11 +255,14 @@ export function buildStepPrompt(input: StepPromptInput): string {
   const plan = input.step === PipelineStep.refine ? '' : refinedPlanBlock(input.refinedPlan);
   if (plan) lines.push('', plan);
 
+  const routing = skillRouting(input.step);
+  if (routing !== null) lines.push('', routing);
+
   lines.push('', STEP_BODIES[input.step](input));
 
   const previousOutcome = previousOutcomeBlock(input.previousOutcome);
   if (previousOutcome) lines.push('', previousOutcome);
 
   lines.push('', outputContract(input.workingDir));
-  return withSharedFragments(lines.join('\n'));
+  return withSharedFragments(lines.join('\n'), STEP_FRAGMENTS[input.step] ?? []);
 }

@@ -169,6 +169,26 @@ describe('parseStepReport', () => {
     ]);
   });
 
+  it('parses finding kind and filters the decisions array to strings', () => {
+    const parsed = parseStepReport(
+      JSON.stringify({
+        status: 'fail',
+        summary: 'plan-level blocker',
+        findings: [
+          { severity: 'critical', kind: 'plan', title: 'wrong approach' },
+          { severity: 'major', title: 'bug' },
+          { severity: 'critical', kind: 'nonsense', title: 'unknown kind' },
+        ],
+        decisions: ['kept the retry limit', 42, null],
+      }),
+    );
+
+    expect(parsed?.findings?.[0].kind).toBe('plan');
+    expect(parsed?.findings?.[1].kind).toBeUndefined();
+    expect(parsed?.findings?.[2].kind).toBeUndefined();
+    expect(parsed?.decisions).toEqual(['kept the retry limit']);
+  });
+
   it('keeps both real-world forms of findings and scenarios', () => {
     const parsed = parseStepReport(
       JSON.stringify({

@@ -6,10 +6,12 @@ import type { SessionEvent, SessionStats, ThinkingLevel } from '@issue-resolver/
 import type { PiRunner } from '../pi/runner';
 import { PORT_RANGE_LABEL } from '../port-allocator';
 import { issueSessionDir, sessionDisplayName } from '../pi/session-paths';
-import { soloRunExcludeTools } from '../pi/tool-policy';
+import { soloRunExcludeTools, stepSkills } from '../pi/tool-policy';
 import { DEVOPS_SYSTEM_APPEND, withSharedFragments } from './prompts';
+import { skillRouting } from './prompts/skill-routing';
 import { messageOf } from '../util/errors';
 import { renderPlaceholders } from '../prompt-render';
+import { stripPromptHeader } from '../workflow/prompts/loader';
 import { readTextFileOrNullAsync } from '../util/files';
 
 export const DEFAULT_DEVOPS_PROMPT_PATH = join(
@@ -46,6 +48,8 @@ export interface PiDevOpsAgentOptions {
   stepRunId?: string;
   registry?: import('../pi/session-registry').StepSessionRegistry;
   tagInstructions?: string | null;
+  cachedInstructions?: string | null;
+  credentials?: string | null;
   reposNames?: string | null;
   reposRequireDevServer?: string | null;
   reposInstructions?: string | null;
@@ -67,6 +71,8 @@ export function renderDevOpsPrompt(
   reposNames?: string | null,
   reposRequireDevServer?: string | null,
   reposInstructions?: string | null,
+  cachedInstructions?: string | null,
+  credentials?: string | null,
 ): string {
   const buildReposInstructions = (
     raw: string | null | undefined,
@@ -86,6 +92,16 @@ export function renderDevOpsPrompt(
     REPOS_NAMES: reposNames ?? '',
     REPOS_REQUIRE_DEV_SERVER: reposRequireDevServer ?? '',
     REPOS_INSTRUCTIONS: buildReposInstructions(reposInstructions),
+    CACHED_INSTRUCTIONS: cachedInstructions?.trim()
+      ? cachedInstructions.trim()
+      : 'None: this repository has no saved instructions yet.',
+    CREDENTIALS: credentials?.trim()
+      ? [
+          '```',
+          credentials.trim(),
+          '```',
+        ].join('\n')
+      : 'None supplied. Record in `## Auth` whether the app can be verified without a login.',
   });
 }
 
@@ -98,20 +114,24 @@ export function loadDevOpsPrompt(
   reposNames?: string | null,
   reposRequireDevServer?: string | null,
   reposInstructions?: string | null,
+  cachedInstructions?: string | null,
+  credentials?: string | null,
 ): string {
-  const template = readFileSync(promptPath, 'utf-8');
-  return withSharedFragments(
-    renderDevOpsPrompt(
-      template,
-      repoDir,
-      repoName,
-      devServerPort,
-      tagInstructions,
-      reposNames,
-      reposRequireDevServer,
-      reposInstructions,
-    ),
+  const template = stripPromptHeader(readFileSync(promptPath, 'utf-8'));
+  const body = renderDevOpsPrompt(
+    template,
+    repoDir,
+    repoName,
+    devServerPort,
+    tagInstructions,
+    reposNames,
+    reposRequireDevServer,
+    reposInstructions,
+    cachedInstructions,
+    credentials,
   );
+  const routing = skillRouting(PipelineStep.devops);
+  return withSharedFragments(routing ? `${body}\n\n${routing}` : body);
 }
 
 
@@ -154,6 +174,8 @@ export class PiDevOpsAgent implements DevOpsAgent {
         this.options.reposNames,
         this.options.reposRequireDevServer,
         this.options.reposInstructions,
+        this.options.cachedInstructions,
+        this.options.credentials,
       );
       const result = await this.options.pi.run(
         this.options.containerName,
@@ -168,6 +190,7 @@ export class PiDevOpsAgent implements DevOpsAgent {
           stepRunId: this.options.stepRunId,
           registry: this.options.registry,
           excludeTools: soloRunExcludeTools(),
+          skills: stepSkills(PipelineStep.devops),
           systemAppend: DEVOPS_SYSTEM_APPEND,
           ...(this.options.issueId
             ? {

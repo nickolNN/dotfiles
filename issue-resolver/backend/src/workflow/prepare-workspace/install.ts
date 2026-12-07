@@ -9,7 +9,7 @@ import type { PrepareContext } from './types';
 export async function installAndServe(
   ctx: PrepareContext,
   prepared: RepoWorkspaces,
-  generatedRepos: string[],
+  generatedRows: string[],
   isBootstrapEnabled: BootstrapGate,
   onProgress?: WorkspaceProgressReporter,
 ): Promise<void> {
@@ -35,8 +35,8 @@ export async function installAndServe(
     try {
       await deps.git.installDependencies([workspace.path]);
     } catch (error) {
-      for (const repoUrl of generatedRepos) {
-        runInstructions?.saveFailed(repoUrl);
+      for (const issueRepositoryId of generatedRows) {
+        runInstructions?.saveFailed(issueRepositoryId);
       }
       onProgress?.({
         step: WorkspaceProgressStep.installing,
@@ -61,8 +61,11 @@ export async function installAndServe(
       repo: repoName,
       status: WorkspaceProgressStatus.running,
     });
+    const issueRepositoryId = ctx.issueRepositoryIdFor(workspace);
     const instructionsText =
-      runInstructions?.getInstructions(workspace.repoUrl) ?? null;
+      issueRepositoryId === null || !runInstructions
+        ? null
+        : runInstructions.getInstructions(issueRepositoryId);
     let devStart: DevServerStartResult;
     try {
       devStart = await deps.git.startDevServer(workspace.path, instructionsText);

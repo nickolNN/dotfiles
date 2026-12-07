@@ -1,4 +1,5 @@
 import { StepRunStatus } from '@issue-resolver/shared';
+import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 
 import { eq } from 'drizzle-orm';
@@ -268,6 +269,56 @@ describe('reconcileInterruptedRuns', () => {
     expect(
       db.select().from(issues).where(eq(issues.id, issueId)).get()?.status,
     ).toBe('pending');
+  });
+
+  it('мёртвый dev_server_pid обнуляется вместе с портом', () => {
+    const db = createDb(':memory:');
+    const issueId = insertIssue(db, 'completed');
+    db.update(issues)
+      .set({ dev_server_pid: 2 ** 30, dev_server_port: 5199 })
+      .where(eq(issues.id, issueId))
+      .run();
+
+    reconcileInterruptedRuns(db);
+
+    const row = db.select().from(issues).where(eq(issues.id, issueId)).get();
+    expect(row?.dev_server_pid).toBeNull();
+    expect(row?.dev_server_port).toBeNull();
+  });
+
+  it('живой dev_server_pid переживает reconcile нетронутым', () => {
+    const db = createDb(':memory:');
+    const issueId = insertIssue(db, 'completed');
+    const child = spawn('/bin/sh', ['-c', 'read _'], {
+      stdio: ['pipe', 'ignore', 'ignore'],
+    });
+
+    try {
+      db.update(issues)
+        .set({ dev_server_pid: child.pid ?? 0, dev_server_port: 5199 })
+        .where(eq(issues.id, issueId))
+        .run();
+
+      reconcileInterruptedRuns(db);
+
+      const row = db.select().from(issues).where(eq(issues.id, issueId)).get();
+      expect(row?.dev_server_pid).toBe(child.pid);
+      expect(row?.dev_server_port).toBe(5199);
+    } finally {
+      child.kill('SIGKILL');
+    }
+  });
+
+  it('задача без dev-сервера не получает лишних записей', () => {
+    const db = createDb(':memory:');
+    const issueId = insertIssue(db, 'completed');
+
+    reconcileInterruptedRuns(db);
+
+    const row = db.select().from(issues).where(eq(issues.id, issueId)).get();
+    expect(row?.dev_server_pid).toBeNull();
+    expect(row?.dev_server_port).toBeNull();
+    expect(row?.updated_at).toBe(NOW);
   });
 
   it('completed-задача без pending-итераций не трогается', () => {

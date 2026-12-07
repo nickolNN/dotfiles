@@ -8,12 +8,26 @@
 #
 # Matching, in order:
 #   1. provider baseUrl equal to a catalog provider's baseUrl  -> that catalog only
+#      (a retired host listed in LEGACY_BASE_URLS counts as that provider)
 #   2. per-model ALIASES entry (`ours=catalog-model`, optional
 #      `ours=catalog-provider/catalog-model`)
 #   3. model id / name match across all catalogs, only when every catalog entry
 #      for that id agrees on reasoning + thinkingLevelMap
 # Anything else is reported as unmapped and left untouched — a wrong map sends an
 # effort value the provider rejects, so silence beats guessing.
+#
+# A model that is live on the gateway but missing from every catalog is added by
+# hand, from the gateway's own answers:
+#   GET  <baseUrl>/models  -> every model id on the plan. Only chat ids belong in
+#     models.json; media ids (wan*, qwen-image*, qwen-audio*) need another api.
+#   POST <baseUrl>/chat/completions with a bogus reasoning_effort -> the 400 body
+#     names the effort values that model validates. Confirm every level you enable
+#     with a real request (200 plus reasoning_tokens > 0): the enum is parameter
+#     validation, not proof that thinking runs. A rejected enable_thinking:false
+#     means thinking cannot be switched off, so map `off` to null.
+#
+# When a catalog lists no build of the model, alias it to the catalog that does
+# (see provider1/glm-5.4 -> zai/glm-5.4 below) so this script keeps it honest.
 #
 # Only `reasoning` and `thinkingLevelMap` are written; no other field is touched.
 #
@@ -29,8 +43,16 @@ from collections import OrderedDict
 LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
 
 # Custom model id -> catalog model id (or catalog-provider/model-id).
+# A hit here wins over the baseUrl rule, so an entry that is no longer needed
+# hides better matches and leaves the model reported as unmapped.
 ALIASES = {
     # "deepseek-v4-pro-0831": "deepseek-v4-pro-0813",
+    # glm-5.4 is live on the token-plan gateway but no qwen-token-plan* catalog
+    # lists it yet. The zai catalog has the same build, and the gateway accepts
+    # exactly its map: low/high/max answer 200, xhigh and enable_thinking:false
+    # are rejected ("'reasoning_effort' must be one of: 'low', 'high', 'max'"),
+    # so thinking cannot be switched off for this model.
+    "glm-5.4": "zai/glm-5.4",
 }
 
 # "provider/model-id" -> thinkingLevelMap entries to force after the catalog
@@ -43,6 +65,18 @@ OVERRIDES = {
     # and only for the base id). V4-generation models stay catalog-only.
     "provider1/deepseek-v4.1-flash": {"xhigh": "xhigh"},
     "provider1/deepseek-v4.1-flash-1017": {"xhigh": "xhigh"},
+}
+
+# Retired gateway hosts -> catalog provider that serves the same plans. pi's
+# catalogs follow only the current hostnames, so a provider still pointed at a
+# retired host loses rule 1 (baseUrl match) and falls back to matching by model
+# id across every catalog — which can map a same-id model from an unrelated
+# provider, or strip a level the old gateway still accepts. provider1 itself
+# now points at the current host; this entry keeps rule 1 working for copies
+# still on a retired one (the old hosts keep serving the same plans).
+LEGACY_BASE_URLS = {
+    "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1":
+        "qwen-token-plan-individual",
 }
 
 CATALOG_ROOTS = [
@@ -65,8 +99,19 @@ def catalog_dir():
     candidates = []
     pi = shutil.which("pi")
     if pi:
-        pkg = os.path.dirname(os.path.dirname(os.path.realpath(pi)))
-        candidates.append(os.path.join(os.path.dirname(pkg), "pi-ai", "dist", "providers", "data"))
+        # The `pi` entrypoint has moved between releases (bin/pi.js once,
+        # dist/bundle/cli.js now), so derive nothing from its depth: walk every
+        # ancestor of the real script and try both install layouts — pi-ai
+        # nested in node_modules (npm) and as a sibling under @earendil-works.
+        here = os.path.dirname(os.path.realpath(pi))
+        while True:
+            for rel in (("node_modules", "@earendil-works"), ("@earendil-works",)):
+                candidates.append(os.path.join(here, *rel,
+                                               "pi-ai", "dist", "providers", "data"))
+            parent = os.path.dirname(here)
+            if parent == here:
+                break
+            here = parent
     candidates += [os.path.join(root, "@earendil-works", "pi-ai", "dist", "providers", "data")
                    for root in CATALOG_ROOTS]
     for path in candidates:
@@ -126,11 +171,15 @@ def resolve(scope, provider_id, provider, model):
         prov, _, mid = alias.rpartition("/") if "/" in alias else (None, "", alias)
         hits = [(p, m) for p, ms in scope.items() if prov in (None, p)
                 for m in ms if m.get("id") == mid]
-        if len(hits) == 1:
+        if hits and len({shape(m) for _, m in hits}) == 1:
             return hits[0]
         return None
 
     same_provider = by_base_url(scope, provider.get("baseUrl"))
+    if not same_provider:
+        legacy = LEGACY_BASE_URLS.get(norm_base(provider.get("baseUrl")))
+        if legacy in scope:
+            same_provider = {legacy: scope[legacy]}
     hits = [(p, m) for p, ms in same_provider.items() for m in ms
             if m.get("id") == model["id"]]
     if hits and len({shape(m) for _, m in hits}) == 1:
@@ -165,7 +214,12 @@ def main(argv):
                     unmapped += 1
                     print(f"  ?  {provider_id}/{model['id']}: no catalog match")
                     continue
-                hit = ("override", {"reasoning": model.get("reasoning")})
+                # No catalog entry: keep the map in the file and let the
+                # OVERRIDES below pin only the levels they name.
+                hit = ("override", {
+                    "reasoning": model.get("reasoning"),
+                    "thinkingLevelMap": model.get("thinkingLevelMap"),
+                })
             catalog_provider, ref = hit
             before = shape(model)
             new_map = OrderedDict(ref.get("thinkingLevelMap") or {})

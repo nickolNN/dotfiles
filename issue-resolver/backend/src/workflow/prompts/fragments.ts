@@ -2,7 +2,7 @@ import { join } from 'node:path';
 
 import type { PipelineStep } from '@issue-resolver/shared';
 import type { RepoChangeDigest } from '../../git/service';
-import { readPrompt } from './loader';
+import { readPrompt, render } from './loader';
 
 export interface PrTarget {
   path: string;
@@ -91,6 +91,30 @@ export function reposBlock(
   return lines.join('\n');
 }
 
+export function credentialsBlock(credentials?: string | null): string {
+  if (!credentials?.trim()) {
+    return [
+      'No test account is configured for this repository. A mock or stub backend is',
+      'allowed when it is the only way to reach the UI under test — it is not',
+      'equivalent to the real stand, so say in `summary` that the run used one and',
+      'name the scenarios that depend on it. Only findings that also hold on the',
+      'real stand may be `major` or `critical`; the rest belong in `low`/`info`',
+      'with the mock named as the reason. If the change cannot be judged any other',
+      'way, the verdict is `blocked` with the missing-login reason.',
+    ].join('\n');
+  }
+  return [
+    'Test account for this repository (use it to log in for real):',
+    '',
+    '```',
+    credentials.trim(),
+    '```',
+    '',
+    'Never copy the password or token into `.issue-step-result.json`, the narrative,',
+    'a screenshot or the report.',
+  ].join('\n');
+}
+
 export function devServerBlock(devServerPort?: number | null): string {
   if (devServerPort === undefined || devServerPort === null) {
     return [
@@ -146,9 +170,15 @@ export function attachmentsBlock(paths?: string[]): string {
 }
 
 export function refinedPlanBlock(plan?: string | null): string {
-  return plan
-    ? `Task brief (from the refine step — the size, the split, and the decisions behind them; follow it, do not re-plan from scratch):\n${plan}`
-    : '';
+  if (!plan) return '';
+  return [
+    'Task brief (from the refine step — the size, the split, and the decisions behind them; follow it, do not re-plan from scratch):',
+    '`plan.md` at the working-folder root is this brief; below is the part the engine',
+    'inlined. If the text ends with a note about the cut, read `plan.md` in full before',
+    'touching code — the sections it names are not in your prompt.',
+    '',
+    plan,
+  ].join('\n');
 }
 
 export function previousOutcomeBlock(outcome?: string | null): string {
@@ -187,20 +217,33 @@ export function grouped(value: number): string {
 
 const SHARED_FRAGMENTS = ['step-scope.md', 'capabilities.md', 'memory-rules.md'];
 
-export function withSharedFragments(prompt: string): string {
+export function withSharedFragments(
+  prompt: string,
+  extra: readonly string[] = [],
+  values: Record<string, string> = {},
+): string {
   return [
     prompt,
+    ...extra.map((name) => render(readPrompt(name), values).trim()),
     ...SHARED_FRAGMENTS.map((name) => readPrompt(name).trim()),
   ].join('\n\n');
 }
+
+const CODEMODE_DIRECTIVE = [
+  'Prefer `codemode` over a pile of single calls: one script that calls the other',
+  'tools does the work of twenty turns of `bash`. The plain tool stays right for',
+  'a single call.',
+].join(' ');
 
 export const STEP_SYSTEM_APPEND = [
   'The deliverable of this run is `.issue-step-result.json` in the working folder.',
   'A summary in chat is not a deliverable: do not substitute prose for that file,',
   'and do not paste the plan, the report, or the diff into chat instead of writing it.',
+  CODEMODE_DIRECTIVE,
 ].join(' ');
 
 export const DEVOPS_SYSTEM_APPEND = [
   'The deliverable of this run is `RUN_INSTRUCTIONS.md` in the repository working',
   'copy. A summary in chat is not a deliverable: write the file the engine reads.',
+  CODEMODE_DIRECTIVE,
 ].join(' ');

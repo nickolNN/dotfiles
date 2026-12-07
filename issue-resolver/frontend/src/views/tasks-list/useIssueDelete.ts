@@ -13,6 +13,11 @@ interface IssueDelete {
   removeIssue: (issueId: string) => Promise<void>;
 }
 
+const DB_REMOVED_PHASES: ReadonlySet<IssueDeletingPhase> = new Set([
+  IssueDeletingPhase.removing_container,
+  IssueDeletingPhase.removing_workspace,
+]);
+
 export function useIssueDelete(
   onRemoved: (issueId: string) => void,
 ): IssueDelete {
@@ -71,14 +76,8 @@ export function useIssueDelete(
     [clearTimeoutFor],
   );
 
-  const removeIssue = useCallback(
-    async (issueId: string) => {
-      if (!window.confirm('Удалить задачу и всю её рабочую папку?')) return;
-
-      setError(null);
-      setTimeoutNotice(null);
-      setDeletingIds((current) => new Set(current).add(issueId));
-
+  const armTimeout = useCallback(
+    (issueId: string) => {
       clearTimeoutFor(issueId);
       timeoutsRef.current.set(
         issueId,
@@ -88,6 +87,19 @@ export function useIssueDelete(
           setTimeoutNotice(DELETE_TIMEOUT_MESSAGE);
         }, DELETE_TIMEOUT_MS),
       );
+    },
+    [clearDeleting, clearTimeoutFor],
+  );
+
+  const removeIssue = useCallback(
+    async (issueId: string) => {
+      if (!window.confirm('Удалить задачу и всю её рабочую папку?')) return;
+
+      setError(null);
+      setTimeoutNotice(null);
+      setDeletingIds((current) => new Set(current).add(issueId));
+
+      armTimeout(issueId);
 
       if (!streamsRef.current.has(issueId)) {
         const unsubscribe = subscribeToIssueEvents(issueId, {
@@ -102,6 +114,11 @@ export function useIssueDelete(
               ...current,
               [payload.issueId]: payload.phase,
             }));
+            if (DB_REMOVED_PHASES.has(payload.phase)) {
+              clearTimeoutFor(payload.issueId);
+              return;
+            }
+            armTimeout(payload.issueId);
           },
           onIssueDeleted: (payload) => {
             stopStream(payload.issueId);
@@ -120,7 +137,7 @@ export function useIssueDelete(
         setError(messageOf(caught));
       }
     },
-    [clearDeleting, clearTimeoutFor, onRemoved, stopStream],
+    [armTimeout, clearDeleting, clearTimeoutFor, onRemoved, stopStream],
   );
 
   return {

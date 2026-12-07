@@ -1,8 +1,20 @@
 import type { SessionEvent } from '../../api/session-events';
 import type { AnalyzedEvents, SessionInfo, ToolResultInfo } from './types';
 
+type RetryStartEvent = Extract<SessionEvent, { type: 'retry_start' }>;
+
+function carriesOnlyRetryOrigin(event: RetryStartEvent): boolean {
+  return (
+    event.attempt === null &&
+    event.maxAttempts === null &&
+    event.delayMs === null &&
+    event.errorMessage === null
+  );
+}
+
 export function analyzeEvents(events: SessionEvent[]): AnalyzedEvents {
   const visible: SessionEvent[] = [];
+  const openRetryIndex = new Map<string, number>();
   const partialByCallId = new Map<string, string>();
   const resultByCallId = new Map<string, ToolResultInfo>();
   const answersByQuestionId = new Map<string, string>();
@@ -88,6 +100,29 @@ export function analyzeEvents(events: SessionEvent[]): AnalyzedEvents {
       case 'thinking':
         visible.push(event);
         liveThinking = null;
+        break;
+      case 'retry_start': {
+        const index = openRetryIndex.get(event.kind);
+        const open = index === undefined ? undefined : visible[index];
+        if (
+          index !== undefined &&
+          open?.type === 'retry_start' &&
+          carriesOnlyRetryOrigin(event)
+        ) {
+          visible[index] = {
+            ...open,
+            source: event.source ?? open.source,
+            reason: event.reason ?? open.reason,
+          };
+        } else {
+          openRetryIndex.set(event.kind, visible.length);
+          visible.push(event);
+        }
+        break;
+      }
+      case 'retry_end':
+        openRetryIndex.delete(event.kind);
+        visible.push(event);
         break;
       case 'answer_model':
         visible.push(event);

@@ -35,7 +35,7 @@ See the `Dockerfile` for the full list and the reasoning behind each layer.
 | `check-remote-skills.sh` | warn when the image lacks remote skills the Dockerfile declares (run by spawn/attach; never fails) |
 | `container-name.sh` | per-directory container naming (per-folder isolation) |
 | `port-forward.sh` | ad-hoc host→container port forwarding (no restart) |
-| `stop-all.sh` | stop/remove every `dotfiles-agent` container (incl. forwards) |
+| `stop-all.sh` | stop/remove every `dotfiles-agent` container (incl. forwards); `--prune-deps` also drops the `node_modules` volumes |
 | `install-aliases.sh` | install `agent-*` zsh aliases (idempotent) |
 | `host-notify/install.sh` | install macOS notification bridge (LaunchAgent) |
 | `docker-compose.yml` | declarative alternative to the shell scripts |
@@ -59,6 +59,7 @@ corporate CA certificates there to have the image trust internal HTTPS; see
 agent-spawn            # pi agent in a room named after $PWD
 agent-attach           # bash shell in the same container
 agent-stop             # teardown every dotfiles-agent container
+agent-stop --prune-deps # …and throw away the installed node_modules trees
 ```
 
 Each script derives the container name from the folder path, so the same folder
@@ -69,9 +70,20 @@ one another's containers.
 — override with `--room NAME`. Rooms are selected through the `PI_AGENT_ROOM`
 env var; see [Agent rooms](#agent-rooms-per-task).
 
-`attach.sh` extras: `--build` (force rebuild), `--no-install` (skip the auto
-`bun install`/`npm install` when `package.json` is present), and `-- CMD` to run
-a specific command (`attach.sh -- pi` is equivalent to `spawn-pi-agent.sh`).
+`attach.sh` extras: `--build` (force rebuild) and `-- CMD` to run a specific
+command (`attach.sh -- pi` is equivalent to `spawn-pi-agent.sh`).
+
+### A launch never kills a running container
+
+Port map, network mode, `AGENT_DOCKER_ARGS` and the mount set are all fixed at
+`docker run` time, so changing one means destroying the container — and a
+running container holds live agent sessions. So a launch that finds a mismatch
+**reports it and exits** instead; pass `--recreate` (both scripts) to accept the
+destruction, or stop the agents first. With no container running, mismatched
+config is reconciled silently, and a stopped container is migrated on the next
+launch. `--recreate` on its own is the deliberate "give me a fresh container"
+escape hatch (after an image rebuild, or to migrate a container created with the
+tmpfs `node_modules` mount).
 
 ## Agent rooms (per-task)
 
@@ -107,7 +119,8 @@ Pass `-p` to `agent-spawn` / `agent-attach`:
 ```bash
 agent-attach -p 3000:3000               # host 3000 → container 3000
 agent-spawn  -p 8080:4173 -p 3000:3000  # multi / asymmetric (host:container)
-agent-attach -p 9090:3000               # changed map → container recreated
+agent-attach -p 9090:3000               # changed map → exits if the container runs
+agent-attach -p 9090:3000 --recreate    # …and recreates it once you accept that
 ```
 
 Rules:
@@ -117,8 +130,11 @@ Rules:
   the container's live `docker inspect` mapping and recreates **only on
   mismatch**. Re-running with no `-p` leaves existing ports untouched, so a bare
   `agent-attach` never clobbers a container that already has ports.
-- recreation is cheap and safe: workspace + sessions + memory are volumes;
-  skills are re-synced from the repo on every launch
+- **never silently destructive**: on mismatch while the container is running the
+  script prints what differs and exits — see
+  [A launch never kills a running container](#a-launch-never-kills-a-running-container)
+- recreation is cheap and safe: workspace + sessions + memory + `node_modules`
+  are volumes; skills are re-synced from the repo on every launch
 
 ### 2. Ad-hoc forwards — `agent-fwd`
 
@@ -208,10 +224,11 @@ only one of the two stores got the certificate.
 ### `AGENT_DOCKER_ARGS` — per-machine flags without a rebuild
 
 `attach.sh` and `spawn-pi-agent.sh` pass this variable straight to `docker run`
-when they **create** a container. Changing it recreates the container (the
-value is stored as a label and diffed on each launch, like ports and network
-mode), which kills any agent running inside — so set it before spawning, not
-while work is in flight. Arguments are word-split, so none may contain spaces.
+when they **create** a container. Changing it needs a recreate (the value is
+stored as a label and diffed on each launch, like ports and network mode), so a
+running container makes the launch **exit** until you pass `--recreate`. Set it
+before spawning anyway: an agent already running inside cannot pick up new DNS
+or proxy settings. Arguments are word-split, so none may contain spaces.
 
 | Situation | Flags |
 | --------- | ----- |
@@ -234,19 +251,35 @@ By default the container mounts the host folder read-write, which means
 host and container — the container could modify or corrupt host dependencies.
 
 To prevent this, `agent-spawn` and `agent-attach` **shadow `node_modules`** with
-a tmpfs (in-memory). The host's `node_modules` is hidden from the container;
-the tmpfs starts empty and vanishes when the container stops. It's mounted
-owned by the agent user (host uid/gid, which the image is aligned to via
-`AGENT_UID`/`AGENT_GID`), so installs can write to it — Docker's tmpfs default
-is root-owned, which would make `bun install` fail with `EACCES`.
+a **named volume per folder** (`agent-node-modules-<container>`), mounted with
+`volume-nocopy` so Docker does not seed it from the host tree. A fresh volume is
+root-owned, so the scripts `chown` it to the host uid/gid right after creating
+the container — otherwise installs fail with `EACCES`. The volume outlives the
+container, so recreating one to change ports or flags costs no reinstall; it is
+removed only by `agent-stop --prune-deps`.
 
-On first attach, if `package.json` exists and the container's `node_modules` is
-empty, `bun install` (or `npm install`) runs automatically. Stopping the
-container discards it — the next launch installs fresh.
+Nothing is installed for you: run `bun install` (or `npm install`) yourself when
+a repo needs dependencies. To keep a carried-over tree from going stale
+silently, every launch compares the workspace `package-lock.json` hash against a
+marker in the volume and warns (never auto-installs) when the tree is empty or
+older than the lock. Repos that vendor their own toolchain (the issue-resolver
+pins its own `package.json` per subproject) are unaffected.
 
-Note: Docker needs the tmpfs target to exist and will create an **empty**
+Note: Docker needs the mount target to exist and will create an **empty**
 `node_modules` directory on the host if it's missing. It's always empty (the
-tmpfs lives above it) and is gitignored in practice, so it's harmless.
+volume lives above it) and is gitignored in practice, so it's harmless.
+
+### Why not a tmpfs
+
+A tmpfs (`--tmpfs /home/agent/workspace/node_modules`) was tried first and is
+wrong here for two reasons. It makes every container recreate throw away a full
+install — turning a routine `-p` change into a minutes-long `npm ci` — and it
+cannot be detected after the fact: `docker inspect` reports `bind` and `volume`
+mounts in `.Mounts` but **not** mounts created with `--tmpfs` (those live in
+`.HostConfig.Tmpfs`), so a reconcile check reading `.Mounts` sees "no mount" on a
+container that has one and destroys it on every single launch. `docker-compose.yml`
+carries the same volume (nocopy long syntax) and needs the one-time `chown`
+documented there.
 
 ### Extending the shadow list
 
@@ -312,6 +345,30 @@ Notes:
 Skills reach the container from two sources, merged in
 `/home/agent/.agents/skills`; the pi-lens package adds four more of its own.
 
+### The `skill` tool
+
+Pi has no skill tool: it advertises skills as name + description + file path and
+says "read it when the task matches". Measured over 451 recorded sessions, 16 %
+opened a skill file, and in 61 % of those the human had named the skill — the
+description alone almost never won. `pi/extensions/skill-tool.ts` adds the
+missing tool: `skill({ id })` returns that skill's instructions, accepts an id
+the user named, carries the skill's directory so relative references resolve,
+and does not paste a skill twice. Its description enumerates what a step is
+allowed to call.
+
+- `PI_SKILL_ALLOW=clean-code:tdd` limits the advertised set and is the same list
+the issue-resolver passes as `--skill` (`skillAllowList` in its `rpc-spawn.ts`);
+the variable set but empty means **no** skills, unset means all discovered ones.
+While the variable is set the extension also **blocks** a tool call whose
+arguments name `…/skills/<id>/` for an id that is not on the list — otherwise
+the allowlist would be advisory, and a step that wanted a skill it was not
+given could just `read` its `SKILL.md` (one did, via `sed -n`).
+- `PI_SKILL_ROOTS=/a/skills:/b/skills` adds discovery roots on top of
+  `~/.pi/agent/skills`, `~/.agents/skills`, `~/.claude/skills`, the pi-lens
+  package and the project's `.pi/skills` / `.agents/skills`.
+- Baked in from `pi/extensions/` like every other extension, so an existing
+  image needs `build.sh`; a host session picks it up on `/reload`.
+
 - **Remote skills** are cloned into the image at build time and baked in.
 - **Repo skills** in `agent-skills/` are also baked in by the Dockerfile, and —
   because the image is only rebuilt on demand — `agent-spawn` / `agent-attach`
@@ -338,8 +395,10 @@ fatal.
 
 | Skill | Purpose |
 | ----- | ------- |
+| `artifact-style` | How to shape a deliverable for a human — glyph, self-contained, no model names; overrides design skills |
 | `container-environment` | What this container is; what to suggest about the runtime |
 | `coordinator` | Coordinator role in a hand-assembled room — dispatch, verify, integrate (не для шагов issue-resolver: там роль выдаёт движок) |
+| `issue-resolver-ops` | Runtime ops for the issue-resolver backend — live DB, stuck step, which prompt reached an agent |
 | `refine` | Тонкий адаптер над remote-скиллом `grilling` (метод — там) плюс план для шага `refine` в issue-resolver (на него ссылается `issue-resolver/prompts/step-refine.md`) |
 
 ### Remote skills (cloned at build time)
@@ -495,11 +554,18 @@ its old mount set and would keep memory inside the throwaway layer.
 
 ## Design notes
 
-- **Recreation is the first-class "change" operation.** Docker fixes port
-  mappings, capabilities, and the network namespace at create time. Because all
-  durable state is in volumes, recreating a container to change ports is cheap —
-  the scripts already self-heal stale mounts this way, so the port diff reuses
-  that pattern.
+- **Recreation is the first-class "change" operation, but opt-in.** Docker
+  fixes port mappings, capabilities, and the network namespace at create time,
+  so recreation is how any of those change. Because all durable state —
+  workspace, sessions, memory, and now `node_modules` — is in volumes, the
+  recreate itself loses nothing but the processes, which is exactly why it must
+  not happen to a container that is running: the scripts refuse and ask for
+  `--recreate`.
+- **Mount reconciliation uses a label, not `.Mounts`.** `.Mounts` does not list
+  tmpfs mounts created with `--tmpfs`, so a check built on it can only loop:
+  recreate, relaunch, "still not a volume", recreate again — killing every agent
+  in the folder on each launch. `agent.node-modules` is stamped at create time
+  and read back, the same way `agent.docker-args-hash` works.
 - **The sidecar is for throwaway forwards.** `--network container:X -p …`
   publishes a host port into a running container's existing netns without
   touching it, which is exactly right for "peek at the dev server now".

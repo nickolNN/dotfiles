@@ -1,6 +1,7 @@
 import {
   IssueRunKind,
   RunState,
+  type DevopsNotice,
   type RunStatusPayload,
   type StepRunWithLog,
 } from '@issue-resolver/shared';
@@ -9,6 +10,7 @@ import { readStepRun } from './run-state';
 
 export interface DevopsStatus extends RunStatusPayload {
   status: RunState;
+  notice?: DevopsNotice;
 }
 
 function devopsUrl(issueId: string): string {

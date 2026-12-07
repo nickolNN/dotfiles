@@ -95,10 +95,10 @@ describe('nextStepDecision — retry_resolve on failed review/test', () => {
     });
   });
 
-  it('raises needs_input once attempt + 1 exceeds maxAttempts', () => {
+  it('fails terminally once attempt + 1 exceeds maxAttempts — never parks', () => {
     expect(decide(['resolve', 'test'], 'test', 'failed', 3, 3)).toEqual({
-      kind: 'needs_input',
-      reason: 'max_attempts',
+      kind: 'iteration_failed',
+      failedStep: 'test',
     });
   });
 
@@ -108,7 +108,7 @@ describe('nextStepDecision — retry_resolve on failed review/test', () => {
     ).toEqual({ kind: 'retry_resolve', attempt: MAX_PIPELINE_ATTEMPTS });
     expect(
       decide(['resolve', 'test'], 'test', 'failed', MAX_PIPELINE_ATTEMPTS),
-    ).toEqual({ kind: 'needs_input', reason: 'max_attempts' });
+    ).toEqual({ kind: 'iteration_failed', failedStep: 'test' });
   });
 });
 
@@ -152,13 +152,13 @@ describe('nextStepDecision — severity decides the return', () => {
     expect(decideReport(report)).toEqual({ kind: 'retry_resolve', attempt: 2 });
   });
 
-  it('asks the human when blocking findings outlive the attempt budget', () => {
+  it('fails terminally when blocking findings outlive the attempt budget', () => {
     expect(
       decideReport(failReport([{ severity: 'critical', title: 'crash' }]), {
         attempt: 3,
         maxAttempts: 3,
       }),
-    ).toEqual({ kind: 'needs_input', reason: 'max_attempts' });
+    ).toEqual({ kind: 'iteration_failed', failedStep: 'review' });
   });
 
   it('advances a pass even when it carries a major finding', () => {
@@ -172,6 +172,61 @@ describe('nextStepDecision — severity decides the return', () => {
         { result: 'success' },
       ),
     ).toEqual({ kind: 'advance', nextStep: 'pr', iterationCompleted: false });
+  });
+});
+
+describe('nextStepDecision — finding kind routes the blocker', () => {
+  const withRefine = { steps: ['refine', 'resolve', 'review'] as PipelineStep[] };
+
+  it('a plan-level blocker replans (autonomous refine), not another resolve cycle', () => {
+    expect(
+      decideReport(
+        failReport([{ severity: 'critical', kind: 'plan', title: 'wrong approach' }]),
+        withRefine,
+      ),
+    ).toEqual({ kind: 'replan', attempt: 2 });
+  });
+
+  it('a plan blocker without a refine step falls back to retry_resolve', () => {
+    expect(
+      decideReport(failReport([{ severity: 'major', kind: 'plan', title: 'wrong approach' }])),
+    ).toEqual({ kind: 'retry_resolve', attempt: 2 });
+  });
+
+  it('an irreversible decision blocker fails terminally — never asks, never retries', () => {
+    expect(
+      decideReport(
+        failReport([{ severity: 'critical', kind: 'decision', title: 'which branch to overwrite' }]),
+        withRefine,
+      ),
+    ).toEqual({ kind: 'iteration_failed', failedStep: 'review' });
+  });
+
+  it('a decision blocker wins over a plan blocker (terminal, not replan)', () => {
+    expect(
+      decideReport(
+        failReport([
+          { severity: 'critical', kind: 'plan', title: 'wrong approach' },
+          { severity: 'critical', kind: 'decision', title: 'irreversible choice' },
+        ]),
+        withRefine,
+      ),
+    ).toEqual({ kind: 'iteration_failed', failedStep: 'review' });
+  });
+
+  it('a defect blocker still retries resolve', () => {
+    expect(
+      decideReport(failReport([{ severity: 'major', kind: 'defect', title: 'bug' }]), withRefine),
+    ).toEqual({ kind: 'retry_resolve', attempt: 2 });
+  });
+
+  it('a replan is bounded by the attempt budget', () => {
+    expect(
+      decideReport(
+        failReport([{ severity: 'critical', kind: 'plan', title: 'wrong approach' }]),
+        { ...withRefine, attempt: 3, maxAttempts: 3 },
+      ),
+    ).toEqual({ kind: 'iteration_failed', failedStep: 'review' });
   });
 });
 

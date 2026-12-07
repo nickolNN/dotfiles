@@ -7,14 +7,15 @@ import {
   extractRepoNameFromUrl,
 } from '@issue-resolver/shared';
 import type { SessionStats } from '@issue-resolver/shared';
-import { getTag } from '../db/tags.repo';
+import { getTag } from '../repositories/tags.repo';
+import { listIssueRepositories } from '../repositories/issue-repositories.repo';
 import { issues } from '../db/schema';
 import {
   appendStepRunEvent,
   createStepRun,
   listStepRunsByIssue,
   updateStepRun,
-} from '../db/step-runs.repo';
+} from '../repositories/step-runs.repo';
 import type { Db } from '../db/client';
 import { capSessionEvents } from '../pi/session-events-cap';
 import { startAgentSession } from '../pi/agent-session';
@@ -22,11 +23,13 @@ import type { AgentSession } from '../pi/agent-session';
 import type { StepSessionRegistry } from '../pi/session-registry';
 import type { SseHub } from '../sse/hub';
 import { stepStatusEvent } from './sse-events';
+import { messageOf } from '../util/errors';
 import { persistStepRunResult } from './step-run-persist';
 import { createActiveRuns } from '../util/active-runs';
 import type { DevopsModelSettings } from './run-deps';
 
 export interface DevOpsRunRepos {
+  id: string;
   repository_url: string;
   bootstrap_enabled?: boolean;
 }
@@ -36,6 +39,18 @@ export interface DevOpsContext {
   reposNames: string | null;
   reposRequireDevServer: string | null;
   reposInstructions: string | null;
+}
+
+export function devServerEntryRepoUrl(db: Db, issueId: string): string | null {
+  return (
+    listIssueRepositories(db, issueId).find((repository) => repository.dev_server)
+      ?.repository_url ?? null
+  );
+}
+
+export function devServerEntryRepoName(db: Db, issueId: string): string | null {
+  const repositoryUrl = devServerEntryRepoUrl(db, issueId);
+  return repositoryUrl === null ? null : extractRepoNameFromUrl(repositoryUrl);
 }
 
 export function collectDevOpsContext(
@@ -49,6 +64,7 @@ export function collectDevOpsContext(
     .where(eq(issues.id, issueId))
     .get();
   const tag = issueRow?.tag_id ? getTag(db, issueRow.tag_id) : undefined;
+  const entryRepoName = devServerEntryRepoName(db, issueId);
 
   if (tag) {
     return {
@@ -57,11 +73,7 @@ export function collectDevOpsContext(
         tag.repositories
           .map((tr) => extractRepoNameFromUrl(tr.repository.url))
           .join(', ') || null,
-      reposRequireDevServer:
-        tag.repositories
-          .filter((tr) => tr.bootstrap_enabled)
-          .map((tr) => extractRepoNameFromUrl(tr.repository.url))
-          .join(', ') || null,
+      reposRequireDevServer: entryRepoName,
       reposInstructions: tag.repositories
         .map((tr) => {
           const name = extractRepoNameFromUrl(tr.repository.url);
@@ -78,11 +90,7 @@ export function collectDevOpsContext(
       repositories
         .map((r) => extractRepoNameFromUrl(r.repository_url))
         .join(', ') || null,
-    reposRequireDevServer:
-      repositories
-        .filter((r) => r.bootstrap_enabled !== false)
-        .map((r) => extractRepoNameFromUrl(r.repository_url))
-        .join(', ') || null,
+    reposRequireDevServer: entryRepoName,
     reposInstructions: null,
   };
 }
@@ -126,39 +134,47 @@ export async function startDevopsSession(
   });
   await updateStepRun(db, stepRun.id, { status: StepRunStatus.running });
 
-  const session = startAgentSession(
-    {
-      sse: deps.sse,
-      control: deps.control,
-      store: {
-        appendStepRunEvent: (id, event) =>
-          appendStepRunEvent(db, id, event),
-        updateStepRun: (id, patch) => updateStepRun(db, id, patch),
+  try {
+    const session = startAgentSession(
+      {
+        sse: deps.sse,
+        control: deps.control,
+        store: {
+          appendStepRunEvent: (id, event) =>
+            appendStepRunEvent(db, id, event),
+          updateStepRun: (id, patch) => updateStepRun(db, id, patch),
+        },
       },
-    },
-    {
-      issueId: input.issueId,
-      ...(input.iterationId ? { iterationId: input.iterationId } : {}),
+      {
+        issueId: input.issueId,
+        ...(input.iterationId ? { iterationId: input.iterationId } : {}),
+        sessionId: input.sessionId,
+        persistStepRunId: stepRun.id,
+        heartbeatMs: DEVOPS_RUN_HEARTBEAT_MS,
+      },
+    );
+
+    deps.sse.publish(
+      stepStatusEvent(input.issueId, input.sessionId, StepRunStatus.running, {
+        step: PipelineStep.devops,
+        model: deps.devopsModel ?? null,
+      }),
+    );
+
+    activeDevopsRuns.add(input.issueId);
+    return {
+      stepRunId: stepRun.id,
       sessionId: input.sessionId,
-      persistStepRunId: stepRun.id,
-      heartbeatMs: DEVOPS_RUN_HEARTBEAT_MS,
-    },
-  );
-
-  deps.sse.publish(
-    stepStatusEvent(input.issueId, input.sessionId, StepRunStatus.running, {
-      step: PipelineStep.devops,
-      model: deps.devopsModel ?? null,
-    }),
-  );
-
-  activeDevopsRuns.add(input.issueId);
-  return {
-    stepRunId: stepRun.id,
-    sessionId: input.sessionId,
-    startedAt: Date.now(),
-    session,
-  };
+      startedAt: Date.now(),
+      session,
+    };
+  } catch (error) {
+    await updateStepRun(db, stepRun.id, {
+      status: StepRunStatus.failed,
+      feedback: messageOf(error),
+    }).catch(() => undefined);
+    throw error;
+  }
 }
 
 export async function finishDevopsSession(

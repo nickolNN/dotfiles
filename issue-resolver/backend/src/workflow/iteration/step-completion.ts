@@ -43,6 +43,7 @@ export async function resolveStepReport(input: {
   workspaceHostDir: string;
   reportsBefore: StepReportMtimes;
   result: StepExecutionResult;
+  autonomous?: boolean;
 }): Promise<StepReportResolution> {
   const { deps, issueId, iterationId, step, stepRunId } = input;
   const source = await readStepReportFile(
@@ -66,7 +67,17 @@ export async function resolveStepReport(input: {
     aborted: input.result.aborted,
   });
   const failureReport = failureReportOverride(outcome, rawReport);
-  const report: StepReport | null = failureReport ?? rawReport;
+  let report: StepReport | null = failureReport ?? rawReport;
+  let status = outcome.status;
+  if (
+    (step !== PipelineStep.refine || input.autonomous) &&
+    status === StepRunStatus.needs_input
+  ) {
+    status = StepRunStatus.failed;
+    if (report !== null) {
+      report = { ...report, status: StepReportStatus.fail };
+    }
+  }
   if (failureReport !== null) {
     console.error(`workflow: step '${step}' (${stepRunId}): ${outcome.failure}`);
     deps.sse.publish(
@@ -78,7 +89,7 @@ export async function resolveStepReport(input: {
       ),
     );
   }
-  return { report, status: outcome.status };
+  return { report, status };
 }
 
 export interface StepCompletionInput {

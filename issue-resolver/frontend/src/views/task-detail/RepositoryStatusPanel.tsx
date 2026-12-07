@@ -7,7 +7,8 @@ interface RepositoryRow {
   repository: IssueRepository;
   fullName: string;
   status: RepoPrepStatus;
-  devPort: number | undefined;
+  devServer: boolean;
+  devServerPort: number | undefined;
 }
 
 interface MrLink {
@@ -23,6 +24,9 @@ interface RepositoryStatusPanelProps {
   stoppingDevServers: boolean;
   error: string | null;
   message: string | null;
+  onEdit: () => void;
+  editDisabled: boolean;
+  editHint: string;
   actions: {
     onFetchReview: (iteration: Iteration) => void;
     onStopDevServers: () => void;
@@ -38,6 +42,9 @@ export default function RepositoryStatusPanel({
   stoppingDevServers,
   error,
   message,
+  onEdit: handleEdit,
+  editDisabled,
+  editHint,
   actions,
 }: RepositoryStatusPanelProps) {
   const {
@@ -45,17 +52,46 @@ export default function RepositoryStatusPanel({
     onStopDevServers: handleStopDevServers,
     onCopyDevPort: copyDevServerPort,
   } = actions;
+  const devServerRow = rows.find(
+    (row) => row.devServer && row.devServerPort !== undefined,
+  );
   return (
     <div
       data-testid="repo-status"
       className="mt-3 border border-[#008F11] bg-[#002B00]/30 px-3 py-2"
     >
-      <h4 className="mb-1 text-xs uppercase tracking-wider text-[#00FF41]/60">
-        Репозитории
-      </h4>
+      <div className="mb-1 flex flex-wrap items-center gap-2">
+        <h4 className="text-xs uppercase tracking-wider text-[#00FF41]/60">
+          Репозитории
+        </h4>
+        <button
+          type="button"
+          data-testid="edit-repositories"
+          disabled={editDisabled}
+          title={editHint}
+          aria-label="Редактировать репозитории"
+          onClick={handleEdit}
+          className="border border-[#008F11] px-2 py-0.5 text-[10px] text-[#00FF41] hover:bg-[#003B00] disabled:cursor-not-allowed disabled:opacity-40 transition-base"
+        >
+          Редактировать
+        </button>
+        {devServerRow && (
+          <button
+            type="button"
+            data-testid="panel-stop-dev"
+            disabled={stoppingDevServers}
+            onClick={() => void handleStopDevServers()}
+            title="Остановить dev-сервер задачи"
+            aria-label="Остановить dev-сервер задачи"
+            className="text-[#FF0033] hover:text-[#FF5555] disabled:opacity-40 transition-base"
+          >
+            <StopIcon className="h-3 w-3" />
+          </button>
+        )}
+      </div>
       <ul className="space-y-1">
         {rows.map(
-          ({ repository, fullName, status, devPort }) => (
+          ({ repository, fullName, status, devServer, devServerPort }) => (
             <li
               key={repository.id}
               data-testid="repo-status-row"
@@ -81,32 +117,20 @@ export default function RepositoryStatusPanel({
               <span className="text-[#00FF41]/50">
                 {REPO_PREP_LABELS[status]}
               </span>
-              {status === RepoPrepStatus.ready && devPort !== undefined && (
-                <span className="inline-flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    data-testid="repo-dev-port"
-                    title={`Скопировать порт ${devPort}`}
-                    aria-label={`Скопировать порт dev-сервера ${devPort}`}
-                    onClick={() =>
-                      void copyDevServerPort(devPort)
-                    }
-                    className="text-[#00B4FF] hover:text-[#00FF41] transition-base"
-                  >
-                    Dev: localhost:{devPort}
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="repo-stop-dev"
-                    disabled={stoppingDevServers}
-                    onClick={() => void handleStopDevServers()}
-                    title="Остановить dev-серверы"
-                    aria-label="Остановить dev-серверы"
-                    className="text-[#FF0033] hover:text-[#FF5555] disabled:opacity-40 transition-base"
-                  >
-                    <StopIcon className="h-3 w-3" />
-                  </button>
-                </span>
+              {status === RepoPrepStatus.ready && devServer &&
+                devServerPort !== undefined && (
+                <button
+                  type="button"
+                  data-testid="repo-dev-port"
+                  title={`Скопировать порт ${devServerPort}`}
+                  aria-label={`Скопировать порт dev-сервера ${devServerPort}`}
+                  onClick={() =>
+                    void copyDevServerPort(devServerPort)
+                  }
+                  className="text-[#00B4FF] hover:text-[#00FF41] transition-base"
+                >
+                  Dev: localhost:{devServerPort}
+                </button>
               )}
               {repository.create_mr &&
                 (() => {

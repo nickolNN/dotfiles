@@ -4,12 +4,14 @@ set -euo pipefail
 # ── Usage ────────────────────────────────────────────────────────
 usage() {
   cat <<EOF
-Usage: spawn-pi-agent.sh [-p HOST:GUEST]... [--network-host] [--room NAME] [FOLDER]
+Usage: spawn-pi-agent.sh [-p HOST:GUEST]... [--network-host] [--room NAME] [--recreate] [FOLDER]
 
   FOLDER       Path to derive room name from (default: \$PWD)
   -p HOST:GUEST  Publish host:container port (bare PORT ≡ PORT:PORT). Repeatable.
   --network-host  Use host network (all container ports exposed, no -p needed).
   --room NAME  Override room name (default: folder basename).
+  --recreate  Destroy and recreate the container now, even without a detected
+              change. The only way a launch kills agents running inside.
 
   Env: AGENT_DOCKER_ARGS="…"  raw extra `docker run` arguments, applied when
        the container is created (--dns, --add-host, -e HTTP_PROXY=…,
@@ -28,6 +30,7 @@ IMAGE="dotfiles-agent"
 # ── Parse args ───────────────────────────────────────────────────
 USER_PORTS=()
 NETWORK_HOST=false
+RECREATE=false
 ROOM_OVERRIDE=""
 FOLDER=""
 while [ $# -gt 0 ]; do
@@ -38,6 +41,10 @@ while [ $# -gt 0 ]; do
     ;;
   --network-host)
     NETWORK_HOST=true
+    shift
+    ;;
+  --recreate)
+    RECREATE=true
     shift
     ;;
   -r | --room)
@@ -140,6 +147,64 @@ docker_args_match() {
   [ "$(current_docker_args_hash "${CONTAINER}")" = "$(docker_args_hash)" ]
 }
 
+# node_modules is a durable named volume (see create_container). Which mount a
+# container got is fixed at create time, but `docker inspect` does not list
+# `--tmpfs` mounts in .Mounts at all — a check that reads the mount back can
+# only ever answer "no" and then destroys the container on every launch. So the
+# scripts stamp a label, and a container that already has the volume counts as
+# durable by its mount type too (older containers, no label yet).
+node_modules_durable() {
+  local mnt label
+  mnt="$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/home/agent/workspace/node_modules"}}{{.Type}}{{end}}{{end}}' "$1" 2>/dev/null)"
+  label="$(docker inspect -f '{{ index .Config.Labels "agent.node-modules" }}' "$1" 2>/dev/null | tr -d '[:space:]')"
+  [ "${mnt}" = "volume" ] || [ "${label}" = "volume" ]
+}
+
+# A running container holds live agent sessions doing real work, so no launch
+# may destroy one implicitly. Reconciling ports/network/args needs a recreate;
+# that is allowed only when nothing runs inside, or with --recreate.
+require_recreate_ok() {
+  local reason="$1"
+  [ "${RECREATE}" = true ] && return 0
+  if [ "$(docker inspect -f '{{.State.Running}}' "${CONTAINER}" 2>/dev/null)" = "true" ]; then
+    echo "ERROR: ${reason}, but that means recreating ${CONTAINER} — and it is" >&2
+    echo "       RUNNING, so every agent inside would be killed." >&2
+    echo "       Accept it: re-run with --recreate. Or leave it as is." >&2
+    exit 1
+  fi
+  return 0
+}
+
+# ── node_modules staleness guard ─────────────────────────────────
+# A persisted-but-stale tree is worse than an empty one: installs look
+# successful while running old code. npm does not record the source lock's
+# hash in node_modules/.package-lock.json, so keep our own marker on the
+# volume and combine it with an mtime check:
+#   marker + lock newer than the installed tree  -> stale, warn loudly
+#   empty volume / no marker                     -> warn (unless fresh install)
+node_modules_guard() {
+  docker exec "${CONTAINER}" bash -c '
+    nm=/home/agent/workspace/node_modules
+    lock=/home/agent/workspace/package-lock.json
+    [ -f "$lock" ] || exit 0
+    [ -d "$nm" ] || exit 0
+    h_new=$(sha256sum "$lock" | cut -d" " -f1)
+    marker="$nm/.dotfiles-agent-lock-hash"
+    h_old=$(cat "$marker" 2>/dev/null || true)
+    if [ ! -f "$nm/.package-lock.json" ]; then
+      if [ -n "$(ls -A "$nm" 2>/dev/null)" ]; then
+        echo "⚠ node_modules has content but no .package-lock.json — run: npm ci"
+      else
+        echo "⚠ node_modules volume is EMPTY — run: npm ci"
+      fi
+    elif [ -n "$h_old" ] && [ "$h_new" != "$h_old" ] && \
+         [ "$lock" -nt "$nm/.package-lock.json" ]; then
+      echo "⚠ package-lock.json changed since node_modules was installed — run: npm ci"
+    fi
+    echo "$h_new" > "$marker" 2>/dev/null || true
+  ' || true
+}
+
 # ── Build image if needed ────────────────────────────────────────
 if ! docker image inspect "${IMAGE}" >/dev/null 2>&1; then
   echo "→ Building ${IMAGE} image..."
@@ -158,18 +223,19 @@ create_container() {
 
   local MOUNTS=(-v "${FOLDER}:/home/agent/workspace")
 
-  # Shadow the host's node_modules with a PERSISTENT named volume keyed by
-  # the derived container name. Two reasons the host copy must stay hidden:
-  # it may hold macOS-built native modules (node-gyp) that break on Linux,
-  # and virtiofs IO is ~10-22x slower than the VM's ext4 for small files.
-  # volume-nocopy is essential: without it Docker would seed the fresh
-  # volume from the virtiofs content — copying the macOS tree into Linux.
-  # A fresh nocopy volume comes up root-owned, so chown it via a root exec
-  # (cheap: only when the uid actually mismatches).
+  # Shadow the host's node_modules with a PERSISTENT named volume keyed by the
+  # container name. The host copy must stay hidden: it may hold macOS-built
+  # native modules (node-gyp) that break on Linux, and virtiofs IO is ~10-22x
+  # slower than the VM's ext4 for small files. volume-nocopy is essential —
+  # without it Docker seeds the volume from the virtiofs content, i.e. copies
+  # the macOS tree into Linux. Durable on purpose: a recreate to change ports
+  # must not cost a full reinstall (node_modules_guard warns about staleness).
+  # A fresh nocopy volume comes up root-owned, so chown it after create.
   MOUNTS+=(--mount "type=volume,source=agent-node-modules-${CONTAINER},target=/home/agent/workspace/node_modules,volume-nocopy=true")
 
-  # Other host-only dirs stay on tmpfs (throwaway by design).
-  # Extend via AGENT_SHADOW_DIRS: space-separated workspace-relative names.
+  # Build output stays on tmpfs (throwaway by design). AGENT_SHADOW_DIRS:
+  # space-separated workspace-relative names; the mount is agent-owned, else
+  # installs hit EACCES.
   for dir in ${AGENT_SHADOW_DIRS:-}; do
     [ -n "$dir" ] || continue
     MOUNTS+=(--tmpfs "/home/agent/workspace/${dir}:exec,uid=$(id -u),gid=$(id -g),mode=755")
@@ -200,6 +266,7 @@ create_container() {
   # Record what was applied so the next launch can tell unchanged from
   # "the host changed its mind". An empty value is fine and means "nothing".
   NET_ARGS+=(--label "agent.docker-args-hash=$(docker_args_hash)")
+  NET_ARGS+=(--label "agent.node-modules=volume")
 
   docker run -d --name "${CONTAINER}" \
     --init \
@@ -217,54 +284,43 @@ create_container() {
     "[ \"\$(stat -c %u /home/agent/workspace/node_modules)\" = \"$(id -u)\" ] || chown -R $(id -u):$(id -g) /home/agent/workspace/node_modules"
 }
 
-# ── node_modules staleness guard ─────────────────────────────────
-# A persisted-but-stale node_modules is worse than an empty one: installs
-# look successful while running old code. npm does not record the source
-# lock's hash in node_modules/.package-lock.json, so keep our own marker
-# file on the volume and combine it with an mtime check:
-#   marker + lock newer than the installed tree  -> stale, warn loudly
-#   empty volume / no marker                    -> warn (unless fresh install)
-node_modules_guard() {
-  docker exec "${CONTAINER}" bash -c '
-    nm=/home/agent/workspace/node_modules
-    lock=/home/agent/workspace/package-lock.json
-    [ -f "$lock" ] || exit 0
-    [ -d "$nm" ] || exit 0
-    h_new=$(sha256sum "$lock" | cut -d" " -f1)
-    marker="$nm/.dotfiles-agent-lock-hash"
-    h_old=$(cat "$marker" 2>/dev/null || true)
-    if [ ! -f "$nm/.package-lock.json" ]; then
-      if [ -n "$(ls -A "$nm" 2>/dev/null)" ]; then
-        echo "⚠ node_modules has content but no .package-lock.json — run: npm ci"
-      else
-        echo "⚠ node_modules volume is EMPTY — run: npm ci"
-      fi
-    elif [ -n "$h_old" ] && [ "$h_new" != "$h_old" ] && \
-         [ "$lock" -nt "$nm/.package-lock.json" ]; then
-      echo "⚠ package-lock.json changed since node_modules was installed — run: npm ci"
-    fi
-    echo "$h_new" > "$marker" 2>/dev/null || true
-  ' || true
-}
-
 STATE="$(docker inspect -f '{{.State.Status}}' "${CONTAINER}" 2>/dev/null || true)"
 
 if [ -z "${STATE}" ]; then
   create_container
+elif [ "${RECREATE}" = true ]; then
+  echo "→ --recreate — destroying ${CONTAINER} (agents inside are killed)..."
+  docker rm -f "${CONTAINER}" >/dev/null 2>&1 || true
+  create_container
 elif [ ${#USER_PORTS[@]} -gt 0 ] && ! ports_match; then
+  require_recreate_ok "Port map changed (${USER_PORTS[*]})"
   echo "→ Port map changed (${USER_PORTS[*]}) — recreating ${CONTAINER}..."
   docker rm -f "${CONTAINER}" >/dev/null 2>&1 || true
   create_container
 elif ! network_match; then
   cur_net="$(current_network "${CONTAINER}")"
-  echo "→ Network mode changed (${cur_net} → host) — recreating ${CONTAINER}..."
+  want_net=$([ "${NETWORK_HOST}" = true ] && echo host || echo bridge)
+  require_recreate_ok "Network mode differs (${cur_net} → ${want_net})"
+  echo "→ Network mode changed (${cur_net} → ${want_net}) — recreating ${CONTAINER}..."
   docker rm -f "${CONTAINER}" >/dev/null 2>&1 || true
   create_container
 elif ! docker_args_match; then
+  require_recreate_ok "AGENT_DOCKER_ARGS changed (${AGENT_DOCKER_ARGS:-<unset>})"
   echo "→ AGENT_DOCKER_ARGS changed (${AGENT_DOCKER_ARGS:-<unset>}) — recreating ${CONTAINER}..."
-  echo "   ⚠ Any agent running in this container is killed by the recreate."
   docker rm -f "${CONTAINER}" >/dev/null 2>&1 || true
   create_container
+elif ! node_modules_durable "${CONTAINER}"; then
+  # Migrate a tmpfs container to the durable volume. Nothing is lost either
+  # way (the tree is disposable today), so a running container is only
+  # warned about rather than destroyed.
+  if [ "${STATE}" = "running" ]; then
+    echo "⚠ ${CONTAINER} still has node_modules on a tmpfs: a future recreate"
+    echo "  drops the installed deps. Migrate with: spawn --recreate"
+  else
+    echo "→ Migrating ${CONTAINER} onto the durable node_modules volume..."
+    docker rm -f "${CONTAINER}" >/dev/null 2>&1 || true
+    create_container
+  fi
 elif [ "${STATE}" != "running" ]; then
   echo "→ Starting container ${CONTAINER}..."
   # A `docker start` failure means the container was created with a stale
@@ -277,6 +333,8 @@ elif [ "${STATE}" != "running" ]; then
     create_container
   fi
 fi
+
+node_modules_guard
 
 # ── Sync local skills into the container ─────────────────────────
 # Skills ship baked into the image, but a skill added/edited in the repo

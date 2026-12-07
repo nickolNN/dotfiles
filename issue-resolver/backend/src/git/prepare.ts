@@ -1,7 +1,10 @@
-import { existsSync } from 'node:fs';
-import { mkdir } from 'node:fs/promises';
+import { existsSync, readdirSync } from 'node:fs';
+import { mkdir, rm } from 'node:fs/promises';
 import path from 'node:path';
-import { WorkspaceProgressStatus } from '@issue-resolver/shared';
+import {
+  SESSION_HEARTBEAT_MS,
+  WorkspaceProgressStatus,
+} from '@issue-resolver/shared';
 import type { GitContext } from './exec';
 import { gitCachePath, repoName, rmIndexLock } from './paths';
 import type { GitPrepareInput, GitPrepareResult } from './types';
@@ -20,39 +23,64 @@ export async function prepareRepos(
     input.onRepoProgress?.(repoUrl, WorkspaceProgressStatus.running);
 
     const repoPath = path.join(input.workspacePath, repoName(repoUrl));
+    const targetWasEmpty =
+      !existsSync(repoPath) || readdirSync(repoPath).length === 0;
 
-    if (existsSync(path.join(repoPath, '.git'))) {
+    const heartbeat = setInterval(() => {
+      input.onRepoProgress?.(repoUrl, WorkspaceProgressStatus.running);
+    }, SESSION_HEARTBEAT_MS);
+    heartbeat.unref?.();
+
+    try {
+      if (existsSync(path.join(repoPath, '.git'))) {
+        repoWorkspaces.push({ repoUrl, path: repoPath, branch: baseBranch });
+        input.onRepoProgress?.(repoUrl, WorkspaceProgressStatus.done);
+        continue;
+      }
+
+      const cachePath = gitCachePath(originalsRoot, repoUrl);
+
+      if (!existsSync(cachePath)) {
+        await mkdir(originalsRoot, { recursive: true });
+        await ctx.transfer(['clone', '--bare', repoUrl, cachePath]);
+      } else {
+        await ctx
+          .transfer([
+            '-C',
+            cachePath,
+            'fetch',
+            '--prune',
+            'origin',
+            '+refs/heads/*:refs/heads/*',
+          ])
+          .catch(() => undefined);
+      }
+
+      await ctx.transfer(['clone', '--branch', baseBranch, cachePath, repoPath]);
+      await ctx.git(['-C', repoPath, 'remote', 'set-url', 'origin', repoUrl]);
+      await ctx.git(['-C', repoPath, 'config', 'core.longpaths', 'true']);
+      await rmIndexLock(repoPath);
+      await ctx.transfer([
+        '-C',
+        repoPath,
+        'pull',
+        '--ff-only',
+        'origin',
+        baseBranch,
+      ]);
+
       repoWorkspaces.push({ repoUrl, path: repoPath, branch: baseBranch });
       input.onRepoProgress?.(repoUrl, WorkspaceProgressStatus.done);
-      continue;
+    } catch (error) {
+      if (targetWasEmpty) {
+        await rm(repoPath, { recursive: true, force: true }).catch(
+          () => undefined,
+        );
+      }
+      throw error;
+    } finally {
+      clearInterval(heartbeat);
     }
-
-    const cachePath = gitCachePath(originalsRoot, repoUrl);
-
-    if (!existsSync(cachePath)) {
-      await mkdir(originalsRoot, { recursive: true });
-      await ctx.git(['clone', '--bare', repoUrl, cachePath]);
-    } else {
-      await ctx
-        .git([
-          '-C',
-          cachePath,
-          'fetch',
-          '--prune',
-          'origin',
-          '+refs/heads/*:refs/heads/*',
-        ])
-        .catch(() => undefined);
-    }
-
-    await ctx.git(['clone', '--branch', baseBranch, cachePath, repoPath]);
-    await ctx.git(['-C', repoPath, 'remote', 'set-url', 'origin', repoUrl]);
-    await ctx.git(['-C', repoPath, 'config', 'core.longpaths', 'true']);
-    await rmIndexLock(repoPath);
-    await ctx.git(['-C', repoPath, 'pull', '--ff-only', 'origin', baseBranch]);
-
-    repoWorkspaces.push({ repoUrl, path: repoPath, branch: baseBranch });
-    input.onRepoProgress?.(repoUrl, WorkspaceProgressStatus.done);
   }
 
   return { repoWorkspaces };

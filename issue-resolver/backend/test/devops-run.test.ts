@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { spawn } from 'node:child_process';
+import { allocateDevPort, releaseIssueDevPorts } from '../src/port-allocator';
 import {
   chmodSync,
   existsSync,
@@ -13,30 +15,52 @@ import { join } from 'node:path';
 import { createServer } from 'node:http';
 import type { SessionEvent, SSEEvent } from '@issue-resolver/shared';
 import { SessionAddress } from '@issue-resolver/shared';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import type { Db } from '../src/db/client';
 import { createDb } from '../src/db/client';
 import { issues, repositories } from '../src/db/schema';
+import { issueRepositories } from '../src/db/schema';
 import {
   getLatestStepRunForIssue,
   getStepRunWithLog,
   listStepRunsByIssue,
-} from '../src/db/step-runs.repo';
+} from '../src/repositories/step-runs.repo';
 import type { DevOpsAgent, DevOpsResult } from '../src/workflow/devops';
 import { RUN_INSTRUCTIONS_FILE } from '../src/workflow/devops';
 import type { DevOpsFactory } from '../src/workflow/engine';
 import type { SseHub } from '../src/sse/hub';
-import { insertTag } from '../src/db/tags.repo';
-import { resetPortAllocator } from '../src/port-allocator';
+import { insertTag } from '../src/repositories/tags.repo';
+import {
+  isDevPortFree,
+  resetPortAllocator,
+} from '../src/port-allocator';
+import {
+  drainChildren,
+  drainListeners,
+  freePortsInWindow,
+  killGroup,
+  killRecordedDevServers,
+  portsFreeAtStart,
+  portsStillBusy,
+  trackChild,
+  trackListener,
+} from './fixtures/dev-process-cleanup';
+import { seedForeignPortClaim } from './fixtures/dev-port-claims';
 import {
   collectDevOpsContext,
   isDevopsRunActive,
   runDevopsAgent,
   startRepoDevServer,
 } from '../src/workflow/run-iteration.service';
+import {
+  isProcessAlive,
+  readOwnedDevServerPid,
+  stopDevServerProcess,
+} from '../src/workflow/dev-server';
 
 const REPO_URL = 'https://example.com/acme/app.git';
+const LIB_URL = 'https://example.com/acme/lib.git';
 const NOW = '2026-06-01T00:00:00.000Z';
 
 class RecordingSseHub implements SseHub {
@@ -67,11 +91,49 @@ function tempRoot(): string {
 
 const roots: string[] = [];
 
-afterEach(() => {
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+afterEach(async () => {
+  await drainChildren();
+  await drainListeners();
+  killRecordedDevServers(roots);
+  resetPortAllocator();
+  expect(await portsStillBusy()).toEqual([]);
+  for (const root of roots.splice(0)) {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
-function seedIssue(db: Db, root: string, patch?: Partial<typeof issues.$inferInsert>) {
+function seedRepositoryRow(
+  db: Db,
+  issueId: string,
+  row: {
+    repository_url?: string;
+    bootstrap_enabled?: boolean;
+    dev_server?: boolean;
+  } = {},
+): string {
+  const rowId = randomUUID();
+  db.insert(issueRepositories)
+    .values({
+      id: rowId,
+      issue_id: issueId,
+      repository_url: row.repository_url ?? REPO_URL,
+      branch_name: 'main',
+      create_mr: false,
+      bootstrap_enabled: row.bootstrap_enabled ?? true,
+      dev_server: row.dev_server ?? false,
+      created_at: NOW,
+      updated_at: NOW,
+    })
+    .run();
+  return rowId;
+}
+
+function seedIssue(
+  db: Db,
+  root: string,
+  patch?: Partial<typeof issues.$inferInsert>,
+  selection?: { bootstrap_enabled?: boolean; dev_server?: boolean },
+) {
   const issueId = randomUUID();
   db.insert(issues)
     .values({
@@ -97,12 +159,17 @@ function seedIssue(db: Db, root: string, patch?: Partial<typeof issues.$inferIns
       updated_at: NOW,
     })
     .run();
-  return { issueId, repoDir: join(root, issueId, 'app') };
+  const repoRowId = seedRepositoryRow(db, issueId, selection ?? { dev_server: true });
+  return { issueId, repoDir: join(root, issueId, 'app'), repoRowId };
 }
 
 function makeClonedRepo(repoDir: string): void {
   mkdirSync(join(repoDir, '.git'), { recursive: true });
 }
+
+beforeAll(async () => {
+  portsFreeAtStart.push(...(await freePortsInWindow()));
+});
 
 type AgentBehaviour = (
   repoName: string,
@@ -115,12 +182,18 @@ type AgentBehaviour = (
 
 function trackingFactory(behaviour: AgentBehaviour): {
   factory: DevOpsFactory;
-  calls: Array<{ repoName: string; devServerPort?: number; stepRunId?: string }>;
+  calls: Array<{
+    repoName: string;
+    devServerPort?: number;
+    stepRunId?: string;
+    credentials?: string | null;
+  }>;
 } {
   const calls: Array<{
     repoName: string;
     devServerPort?: number;
     stepRunId?: string;
+    credentials?: string | null;
   }> = [];
   const factory: DevOpsFactory = (params) => {
     const agent: DevOpsAgent = {
@@ -129,6 +202,7 @@ function trackingFactory(behaviour: AgentBehaviour): {
           repoName,
           ...(devServerPort !== undefined ? { devServerPort } : {}),
           ...(params.stepRunId ? { stepRunId: params.stepRunId } : {}),
+          credentials: params.credentials,
         });
         return behaviour(repoName, {
           stdout: (chunk) => params.onStdout?.(chunk),
@@ -155,6 +229,7 @@ function buildDeps(
     workspaceRoot: root,
     local: true,
     devopsModel: 'gpt-test',
+    devServerStartupMs: 300,
   };
 }
 
@@ -163,7 +238,7 @@ describe('runDevopsAgent — прогон DevOps на уровне задачи'
     const db = createDb(':memory:');
     const root = tempRoot();
     const sse = new RecordingSseHub();
-    const { issueId, repoDir } = seedIssue(db, root);
+    const { issueId, repoDir, repoRowId } = seedIssue(db, root);
     makeClonedRepo(repoDir);
     const { factory } = trackingFactory(() => ({
       success: true,
@@ -173,7 +248,7 @@ describe('runDevopsAgent — прогон DevOps на уровне задачи'
 
     await runDevopsAgent(buildDeps(db, root, factory, sse), {
       issueId,
-      repositories: [{ repository_url: REPO_URL }],
+      repositories: [{ id: repoRowId, repository_url: REPO_URL }],
     });
 
     const run = await getLatestStepRunForIssue(db, issueId, 'devops');
@@ -184,11 +259,35 @@ describe('runDevopsAgent — прогон DevOps на уровне задачи'
     expect(isDevopsRunActive(issueId)).toBe(false);
   });
 
+  it('тестовый аккаунт репозитория уезжает в devops-агент', async () => {
+    const db = createDb(':memory:');
+    const root = tempRoot();
+    const sse = new RecordingSseHub();
+    const { issueId, repoDir, repoRowId } = seedIssue(db, root);
+    makeClonedRepo(repoDir);
+    db.update(repositories)
+      .set({ test_credentials: 'https://dev.example.com · robot · secret' })
+      .where(eq(repositories.url, REPO_URL))
+      .run();
+    const { factory, calls } = trackingFactory(() => ({
+      success: true,
+      instructions: '# Install\nnpm ci',
+      stats: null,
+    }));
+
+    await runDevopsAgent(buildDeps(db, root, factory, sse), {
+      issueId,
+      repositories: [{ id: repoRowId, repository_url: REPO_URL }],
+    });
+
+    expect(calls[0]?.credentials).toBe('https://dev.example.com · robot · secret');
+  });
+
   it('пишет реальный stdout/stderr и события сессии в step_output', async () => {
     const db = createDb(':memory:');
     const root = tempRoot();
     const sse = new RecordingSseHub();
-    const { issueId, repoDir } = seedIssue(db, root);
+    const { issueId, repoDir, repoRowId } = seedIssue(db, root);
     makeClonedRepo(repoDir);
     const { factory } = trackingFactory((repoName, emit) => {
       emit.stdout(`npm ci ${repoName}`);
@@ -199,7 +298,7 @@ describe('runDevopsAgent — прогон DevOps на уровне задачи'
 
     await runDevopsAgent(buildDeps(db, root, factory, sse), {
       issueId,
-      repositories: [{ repository_url: REPO_URL }],
+      repositories: [{ id: repoRowId, repository_url: REPO_URL }],
     });
 
     const run = await getLatestStepRunForIssue(db, issueId, 'devops');
@@ -214,7 +313,7 @@ describe('runDevopsAgent — прогон DevOps на уровне задачи'
     const db = createDb(':memory:');
     const root = tempRoot();
     const sse = new RecordingSseHub();
-    const { issueId, repoDir } = seedIssue(db, root);
+    const { issueId, repoDir, repoRowId } = seedIssue(db, root);
     makeClonedRepo(repoDir);
     const { factory } = trackingFactory(() => ({
       success: true,
@@ -224,7 +323,7 @@ describe('runDevopsAgent — прогон DevOps на уровне задачи'
 
     await runDevopsAgent(buildDeps(db, root, factory, sse), {
       issueId,
-      repositories: [{ repository_url: REPO_URL }],
+      repositories: [{ id: repoRowId, repository_url: REPO_URL }],
     });
 
     const repo = db
@@ -240,7 +339,7 @@ describe('runDevopsAgent — прогон DevOps на уровне задачи'
     const db = createDb(':memory:');
     const root = tempRoot();
     const sse = new RecordingSseHub();
-    const { issueId, repoDir } = seedIssue(db, root);
+    const { issueId, repoDir, repoRowId } = seedIssue(db, root);
     makeClonedRepo(repoDir);
     writeFileSync(join(repoDir, RUN_INSTRUCTIONS_FILE), '# stale');
     writeFileSync(join(repoDir, 'DEV_SERVER.sh'), '#!/bin/sh\nstale');
@@ -251,7 +350,7 @@ describe('runDevopsAgent — прогон DevOps на уровне задачи'
 
     await runDevopsAgent(buildDeps(db, root, factory, sse), {
       issueId,
-      repositories: [{ repository_url: REPO_URL }],
+      repositories: [{ id: repoRowId, repository_url: REPO_URL }],
     });
 
     expect(existsSync(join(repoDir, RUN_INSTRUCTIONS_FILE))).toBe(false);
@@ -262,7 +361,7 @@ describe('runDevopsAgent — прогон DevOps на уровне задачи'
     const db = createDb(':memory:');
     const root = tempRoot();
     const sse = new RecordingSseHub();
-    const { issueId, repoDir } = seedIssue(db, root);
+    const { issueId, repoDir, repoRowId } = seedIssue(db, root);
     makeClonedRepo(repoDir);
     const { factory } = trackingFactory(() => ({
       success: false,
@@ -273,7 +372,7 @@ describe('runDevopsAgent — прогон DevOps на уровне задачи'
 
     await runDevopsAgent(buildDeps(db, root, factory, sse), {
       issueId,
-      repositories: [{ repository_url: REPO_URL }],
+      repositories: [{ id: repoRowId, repository_url: REPO_URL }],
     });
 
     const run = await getLatestStepRunForIssue(db, issueId, 'devops');
@@ -291,7 +390,7 @@ describe('runDevopsAgent — прогон DevOps на уровне задачи'
     const db = createDb(':memory:');
     const root = tempRoot();
     const sse = new RecordingSseHub();
-    const { issueId } = seedIssue(db, root);
+    const { issueId, repoRowId } = seedIssue(db, root);
     const { factory, calls } = trackingFactory(() => ({
       success: true,
       instructions: 'x',
@@ -300,7 +399,7 @@ describe('runDevopsAgent — прогон DevOps на уровне задачи'
 
     await runDevopsAgent(buildDeps(db, root, factory, sse), {
       issueId,
-      repositories: [{ repository_url: REPO_URL }],
+      repositories: [{ id: repoRowId, repository_url: REPO_URL }],
     });
 
     expect(calls).toHaveLength(0);
@@ -313,7 +412,7 @@ describe('runDevopsAgent — прогон DevOps на уровне задачи'
     const db = createDb(':memory:');
     const root = tempRoot();
     const sse = new RecordingSseHub();
-    const { issueId, repoDir } = seedIssue(db, root);
+    const { issueId, repoDir, repoRowId } = seedIssue(db, root);
     makeClonedRepo(repoDir);
     const { factory, calls } = trackingFactory(() => ({
       success: true,
@@ -323,7 +422,7 @@ describe('runDevopsAgent — прогон DevOps на уровне задачи'
 
     await runDevopsAgent(buildDeps(db, root, factory, sse), {
       issueId,
-      repositories: [{ repository_url: REPO_URL, bootstrap_enabled: false }],
+      repositories: [{ id: repoRowId, repository_url: REPO_URL, bootstrap_enabled: false }],
     });
 
     expect(calls).toHaveLength(0);
@@ -336,7 +435,7 @@ describe('runDevopsAgent — прогон DevOps на уровне задачи'
     const db = createDb(':memory:');
     const root = tempRoot();
     const sse = new RecordingSseHub();
-    const { issueId, repoDir } = seedIssue(db, root, { dev_server_port: 5199 });
+    const { issueId, repoDir, repoRowId } = seedIssue(db, root, { dev_server_port: 5199 });
     makeClonedRepo(repoDir);
     const { factory, calls } = trackingFactory(() => ({
       success: true,
@@ -346,7 +445,7 @@ describe('runDevopsAgent — прогон DevOps на уровне задачи'
 
     await runDevopsAgent(buildDeps(db, root, factory, sse), {
       issueId,
-      repositories: [{ repository_url: REPO_URL }],
+      repositories: [{ id: repoRowId, repository_url: REPO_URL }],
     });
 
     const sessionId = SessionAddress.forIssueRun(issueId, 'devops').toString();
@@ -358,7 +457,7 @@ describe('runDevopsAgent — прогон DevOps на уровне задачи'
     const db = createDb(':memory:');
     const root = tempRoot();
     const sse = new RecordingSseHub();
-    const { issueId, repoDir } = seedIssue(db, root);
+    const { issueId, repoDir, repoRowId } = seedIssue(db, root);
     makeClonedRepo(repoDir);
     const { factory } = trackingFactory((_repoName, emit) => {
       emit.stdout('npm ci');
@@ -367,7 +466,7 @@ describe('runDevopsAgent — прогон DevOps на уровне задачи'
 
     await runDevopsAgent(buildDeps(db, root, factory, sse), {
       issueId,
-      repositories: [{ repository_url: REPO_URL }],
+      repositories: [{ id: repoRowId, repository_url: REPO_URL }],
     });
 
     const sessionId = SessionAddress.forIssueRun(issueId, 'devops').toString();
@@ -391,7 +490,7 @@ describe('runDevopsAgent — прогон DevOps на уровне задачи'
     const db = createDb(':memory:');
     const root = tempRoot();
     const sse = new RecordingSseHub();
-    const { issueId, repoDir } = seedIssue(db, root);
+    const { issueId, repoDir, repoRowId } = seedIssue(db, root);
     makeClonedRepo(repoDir);
     let release: () => void = () => {};
     const gate = new Promise<void>((resolve) => {
@@ -406,7 +505,7 @@ describe('runDevopsAgent — прогон DevOps на уровне задачи'
 
     const first = runDevopsAgent(deps, {
       issueId,
-      repositories: [{ repository_url: REPO_URL }],
+      repositories: [{ id: repoRowId, repository_url: REPO_URL }],
     });
     while (calls.length === 0) {
       await new Promise((resolve) => setTimeout(resolve, 1));
@@ -415,7 +514,7 @@ describe('runDevopsAgent — прогон DevOps на уровне задачи'
 
     await runDevopsAgent(deps, {
       issueId,
-      repositories: [{ repository_url: REPO_URL }],
+      repositories: [{ id: repoRowId, repository_url: REPO_URL }],
       trigger: 'manual',
     });
 
@@ -430,7 +529,7 @@ describe('runDevopsAgent — прогон DevOps на уровне задачи'
     const db = createDb(':memory:');
     const root = tempRoot();
     const sse = new RecordingSseHub();
-    const { issueId, repoDir } = seedIssue(db, root);
+    const { issueId, repoDir, repoRowId } = seedIssue(db, root);
     makeClonedRepo(repoDir);
     const { factory } = trackingFactory(() => ({
       success: true,
@@ -441,11 +540,11 @@ describe('runDevopsAgent — прогон DevOps на уровне задачи'
 
     await runDevopsAgent(deps, {
       issueId,
-      repositories: [{ repository_url: REPO_URL }],
+      repositories: [{ id: repoRowId, repository_url: REPO_URL }],
     });
     await runDevopsAgent(deps, {
       issueId,
-      repositories: [{ repository_url: REPO_URL }],
+      repositories: [{ id: repoRowId, repository_url: REPO_URL }],
     });
 
     const runs = await listStepRunsByIssue(db, issueId);
@@ -462,7 +561,7 @@ describe('devops прогон — сохраняемый отчёт для UI', 
     const db = createDb(':memory:');
     const root = tempRoot();
     const sse = new RecordingSseHub();
-    const { issueId, repoDir } = seedIssue(db, root);
+    const { issueId, repoDir, repoRowId } = seedIssue(db, root);
     makeClonedRepo(repoDir);
     const { factory } = trackingFactory(() => ({
       success: true,
@@ -472,14 +571,14 @@ describe('devops прогон — сохраняемый отчёт для UI', 
 
     await runDevopsAgent(buildDeps(db, root, factory, sse), {
       issueId,
-      repositories: [{ repository_url: REPO_URL }],
+      repositories: [{ id: repoRowId, repository_url: REPO_URL }],
     });
 
     const run = await getLatestStepRunForIssue(db, issueId, 'devops');
     const withLog = await getStepRunWithLog(db, run?.id ?? '');
     expect(JSON.parse(withLog?.report ?? '{}')).toMatchObject({
       status: 'pass',
-      summary: 'DevOps: 1/1 репозиториев',
+      summary: 'DevOps: 1/1 репозиториев; dev-сервер не запущен: нет app/DEV_SERVER.sh',
     });
   });
 
@@ -487,7 +586,7 @@ describe('devops прогон — сохраняемый отчёт для UI', 
     const db = createDb(':memory:');
     const root = tempRoot();
     const sse = new RecordingSseHub();
-    const { issueId, repoDir } = seedIssue(db, root);
+    const { issueId, repoDir, repoRowId } = seedIssue(db, root);
     makeClonedRepo(repoDir);
     const { factory } = trackingFactory(() => ({
       success: false,
@@ -498,7 +597,7 @@ describe('devops прогон — сохраняемый отчёт для UI', 
 
     await runDevopsAgent(buildDeps(db, root, factory, sse), {
       issueId,
-      repositories: [{ repository_url: REPO_URL }],
+      repositories: [{ id: repoRowId, repository_url: REPO_URL }],
     });
 
     expect(isDevopsRunActive(issueId)).toBe(false);
@@ -508,13 +607,17 @@ describe('devops прогон — сохраняемый отчёт для UI', 
     const db = createDb(':memory:');
     const root = tempRoot();
     const sse = new RecordingSseHub();
-    const { issueId } = seedIssue(db, root);
+    const { issueId, repoRowId } = seedIssue(db, root);
     db.update(repositories)
       .set({
         url: 'https://b.yadro.com/projects/KOS/repos/metromost_web/browse',
         clone_url: 'https://b.yadro.com/scm/kos/metromost_web.git',
       })
       .where(eq(repositories.url, REPO_URL))
+      .run();
+    db.update(issueRepositories)
+      .set({ repository_url: 'https://b.yadro.com/scm/kos/metromost_web.git' })
+      .where(eq(issueRepositories.id, repoRowId))
       .run();
     makeClonedRepo(join(root, issueId, 'metromost_web'));
     const { factory } = trackingFactory(() => ({
@@ -526,7 +629,7 @@ describe('devops прогон — сохраняемый отчёт для UI', 
     await runDevopsAgent(buildDeps(db, root, factory, sse), {
       issueId,
       repositories: [
-        { repository_url: 'https://b.yadro.com/scm/kos/metromost_web.git' },
+        { id: repoRowId, repository_url: 'https://b.yadro.com/scm/kos/metromost_web.git' },
       ],
     });
 
@@ -543,7 +646,7 @@ describe('devops прогон — сохраняемый отчёт для UI', 
     const db = createDb(':memory:');
     const root = tempRoot();
     const sse = new RecordingSseHub();
-    const { issueId } = seedIssue(db, root);
+    const { issueId, repoRowId } = seedIssue(db, root);
     db.update(repositories)
       .set({
         url: 'https://b.yadro.com/projects/KOS/repos/metromost_web/browse',
@@ -552,6 +655,10 @@ describe('devops прогон — сохраняемый отчёт для UI', 
         run_instructions_status: 'generated',
       })
       .where(eq(repositories.url, REPO_URL))
+      .run();
+    db.update(issueRepositories)
+      .set({ repository_url: 'https://b.yadro.com/scm/kos/metromost_web.git' })
+      .where(eq(issueRepositories.id, repoRowId))
       .run();
     makeClonedRepo(join(root, issueId, 'metromost_web'));
     const { factory } = trackingFactory(() => ({
@@ -564,7 +671,7 @@ describe('devops прогон — сохраняемый отчёт для UI', 
     await runDevopsAgent(buildDeps(db, root, factory, sse), {
       issueId,
       repositories: [
-        { repository_url: 'https://b.yadro.com/scm/kos/metromost_web.git' },
+        { id: repoRowId, repository_url: 'https://b.yadro.com/scm/kos/metromost_web.git' },
       ],
     });
 
@@ -598,16 +705,49 @@ describe('collectDevOpsContext — имена репозиториев из ре
       name: 'metromost',
       repositories: [{ repository_id: repoId, bootstrap_enabled: true }],
     });
-    const { issueId } = seedIssue(db, root, { tag_id: tag.id });
+    const { issueId } = seedIssue(db, root, { tag_id: tag.id }, {
+      dev_server: false,
+    });
+    const metromostRowId = seedRepositoryRow(db, issueId, {
+      repository_url: 'https://b.yadro.com/scm/kos/metromost_web.git',
+      dev_server: true,
+    });
 
     const context = collectDevOpsContext(db, issueId, [
-      { repository_url: 'https://b.yadro.com/scm/kos/metromost_web.git' },
+      { id: metromostRowId, repository_url: 'https://b.yadro.com/scm/kos/metromost_web.git' },
     ]);
 
     expect(context.reposNames).toBe('metromost_web');
     expect(context.reposRequireDevServer).toBe('metromost_web');
     expect(context.reposInstructions).toContain('### metromost_web');
     expect(context.reposInstructions).toContain('pnpm ci');
+  });
+
+  it('в reposRequireDevServer кладёт флаг dev_server, а не bootstrap', () => {
+    const db = createDb(':memory:');
+    const root = tempRoot();
+    const { issueId, repoRowId } = seedIssue(db, root, undefined, { dev_server: false });
+    const libRowId = seedRepositoryRow(db, issueId, { repository_url: LIB_URL, dev_server: true });
+
+    const context = collectDevOpsContext(db, issueId, [
+      { id: repoRowId, repository_url: REPO_URL },
+      { id: libRowId, repository_url: LIB_URL },
+    ]);
+
+    expect(context.reposNames).toBe('app, lib');
+    expect(context.reposRequireDevServer).toBe('lib');
+  });
+
+  it('молчит про dev-сервер, когда ни одна строка не помечена', () => {
+    const db = createDb(':memory:');
+    const root = tempRoot();
+    const { issueId, repoRowId } = seedIssue(db, root, undefined, { dev_server: false });
+
+    const context = collectDevOpsContext(db, issueId, [
+      { id: repoRowId, repository_url: REPO_URL },
+    ]);
+
+    expect(context.reposRequireDevServer).toBeNull();
   });
 });
 
@@ -620,7 +760,7 @@ describe('entry-порт владеет система, а не агент', () 
     const db = createDb(':memory:');
     const root = tempRoot();
     const sse = new RecordingSseHub();
-    const { issueId, repoDir } = seedIssue(db, root);
+    const { issueId, repoDir, repoRowId } = seedIssue(db, root);
     makeClonedRepo(repoDir);
     const { factory, calls } = trackingFactory(() => ({
       success: true,
@@ -630,7 +770,7 @@ describe('entry-порт владеет система, а не агент', () 
 
     await runDevopsAgent(buildDeps(db, root, factory, sse), {
       issueId,
-      repositories: [{ repository_url: REPO_URL }],
+      repositories: [{ id: repoRowId, repository_url: REPO_URL }],
     });
 
     const port = calls[0]?.devServerPort;
@@ -648,7 +788,7 @@ describe('entry-порт владеет система, а не агент', () 
     const db = createDb(':memory:');
     const root = tempRoot();
     const sse = new RecordingSseHub();
-    const { issueId, repoDir } = seedIssue(db, root);
+    const { issueId, repoDir, repoRowId } = seedIssue(db, root);
     makeClonedRepo(repoDir);
     const { factory, calls } = trackingFactory(() => ({
       success: false,
@@ -659,7 +799,7 @@ describe('entry-порт владеет система, а не агент', () 
 
     await runDevopsAgent(buildDeps(db, root, factory, sse), {
       issueId,
-      repositories: [{ repository_url: REPO_URL }],
+      repositories: [{ id: repoRowId, repository_url: REPO_URL }],
     });
 
     expect(calls[0]?.devServerPort).toBeDefined();
@@ -705,6 +845,168 @@ describe('startRepoDevServer передаёт системе выделенны�
   });
 });
 
+describe('точка входа dev-сервера', () => {
+  afterEach(() => {
+    resetPortAllocator();
+  });
+
+  function scriptWritingMarker(repoDir: string): void {
+    const scriptPath = join(repoDir, 'DEV_SERVER.sh');
+    writeFileSync(
+      scriptPath,
+      `#!/bin/sh\ntouch "${join(repoDir, 'started.txt')}"\nexit 0\n`,
+    );
+    chmodSync(scriptPath, 0o755);
+  }
+
+  it('стартует скрипт строки с dev_server, а не первого bootstrap-репозитория', async () => {
+    const db = createDb(':memory:');
+    const root = tempRoot();
+    const sse = new RecordingSseHub();
+    const { issueId, repoDir, repoRowId } = seedIssue(db, root, undefined, {
+      dev_server: false,
+    });
+    const libRowId = seedRepositoryRow(db, issueId, { repository_url: LIB_URL, dev_server: true });
+    const libDir = join(root, issueId, 'lib');
+    makeClonedRepo(repoDir);
+    makeClonedRepo(libDir);
+    const { factory } = trackingFactory((repoName) => {
+      scriptWritingMarker(repoName === 'lib' ? libDir : repoDir);
+      return { success: true, instructions: '# Run', stats: null };
+    });
+
+    await runDevopsAgent(buildDeps(db, root, factory, sse), {
+      issueId,
+      repositories: [
+        { id: repoRowId, repository_url: REPO_URL },
+        { id: libRowId, repository_url: LIB_URL },
+      ],
+    });
+
+    expect(existsSync(join(libDir, 'started.txt'))).toBe(true);
+    expect(existsSync(join(repoDir, 'started.txt'))).toBe(false);
+  });
+
+  it('не стартует ничего без помеченной строки и называет причину', async () => {
+    const db = createDb(':memory:');
+    const root = tempRoot();
+    const sse = new RecordingSseHub();
+    const { issueId, repoDir, repoRowId } = seedIssue(db, root, undefined, {
+      dev_server: false,
+    });
+    makeClonedRepo(repoDir);
+    const { factory } = trackingFactory(() => {
+      scriptWritingMarker(repoDir);
+      return { success: true, instructions: '# Run', stats: null };
+    });
+
+    await runDevopsAgent(buildDeps(db, root, factory, sse), {
+      issueId,
+      repositories: [{ id: repoRowId, repository_url: REPO_URL }],
+    });
+
+    expect(existsSync(join(repoDir, 'started.txt'))).toBe(false);
+    const run = await getLatestStepRunForIssue(db, issueId, 'devops');
+    expect(run?.status).toBe('success');
+    expect(run?.feedback).toContain('нет репозитория-точки входа');
+    expect(
+      db.select().from(issues).where(eq(issues.id, issueId)).get()?.dev_server_pid,
+    ).toBeNull();
+  });
+
+  it('не стартует точку входа, исключённую из сборки', async () => {
+    const db = createDb(':memory:');
+    const root = tempRoot();
+    const sse = new RecordingSseHub();
+    const { issueId, repoDir, repoRowId } = seedIssue(db, root, undefined, {
+      bootstrap_enabled: false,
+      dev_server: true,
+    });
+    const libDir = join(root, issueId, 'lib');
+    const libRowId = seedRepositoryRow(db, issueId, { repository_url: LIB_URL });
+    makeClonedRepo(repoDir);
+    makeClonedRepo(libDir);
+    const { factory } = trackingFactory(() => {
+      scriptWritingMarker(libDir);
+      return { success: true, instructions: '# Run', stats: null };
+    });
+
+    await runDevopsAgent(buildDeps(db, root, factory, sse), {
+      issueId,
+      repositories: [
+        { id: repoRowId, repository_url: REPO_URL, bootstrap_enabled: false },
+        { id: libRowId, repository_url: LIB_URL },
+      ],
+    });
+
+    expect(existsSync(join(libDir, 'started.txt'))).toBe(false);
+    const run = await getLatestStepRunForIssue(db, issueId, 'devops');
+    expect(run?.status).toBe('success');
+    expect(run?.feedback).toContain('app не участвовала в этом прогоне');
+  });
+
+  it('точка входа вне прогона не портит отчёт, когда её порт отвечает', async () => {
+    const db = createDb(':memory:');
+    const root = tempRoot();
+    const sse = new RecordingSseHub();
+    const { issueId, repoDir, repoRowId } = seedIssue(db, root, undefined, {
+      bootstrap_enabled: false,
+      dev_server: true,
+    });
+    const libDir = join(root, issueId, 'lib');
+    const libRowId = seedRepositoryRow(db, issueId, { repository_url: LIB_URL });
+    makeClonedRepo(repoDir);
+    makeClonedRepo(libDir);
+    const port = await allocateDevPort(issueId, []);
+    const child = trackChild(
+      spawn(
+      process.execPath,
+      [
+        '-e',
+        `require('node:http')
+          .createServer((_request, response) => response.end('ok'))
+          .listen(${port}, '127.0.0.1');`,
+      ],
+      { cwd: libDir, stdio: 'ignore', detached: false },
+      ),
+    );
+    child.unref();
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    db.update(issues)
+      .set({ dev_server_port: port, dev_server_pid: child.pid })
+      .where(eq(issues.id, issueId))
+      .run();
+    const { factory } = trackingFactory(() => ({
+      success: true,
+      instructions: '# Run',
+      stats: null,
+    }));
+
+    try {
+      await runDevopsAgent(buildDeps(db, root, factory, sse), {
+        issueId,
+        repositories: [
+          { id: repoRowId, repository_url: REPO_URL, bootstrap_enabled: false },
+          { id: libRowId, repository_url: LIB_URL },
+        ],
+      });
+
+      const run = await getLatestStepRunForIssue(db, issueId, 'devops');
+      expect(run?.status).toBe('success');
+      expect(run?.feedback).toBeNull();
+    const storedPort = db
+      .select({ port: issues.dev_server_port })
+      .from(issues)
+      .where(eq(issues.id, issueId))
+      .get()?.port;
+    expect(storedPort).toBe(port);
+    } finally {
+      if (child.pid !== undefined) process.kill(child.pid, 'SIGKILL');
+      releaseIssueDevPorts(issueId);
+    }
+  });
+});
+
 describe('учёт dev-сервера после прогона DevOps', () => {
   it('startRepoDevServer оставляет pid в .dev-server.pid и снимает его без скрипта', () => {
     const root = tempRoot();
@@ -735,17 +1037,25 @@ describe('учёт dev-сервера после прогона DevOps', () => {
     const db = createDb(':memory:');
     const root = tempRoot();
     const sse = new RecordingSseHub();
-    const { issueId, repoDir } = seedIssue(db, root);
+    const { issueId, repoDir, repoRowId } = seedIssue(db, root);
     makeClonedRepo(repoDir);
-    const server = createServer((_request, response) => response.end('ok'));
+    const server = trackListener(createServer((_request, response) => response.end('ok')));
     let port = 0;
+    let agentPid = 0;
 
     const factory: DevOpsFactory = () => ({
       async runDevOps(_workspaceDir, _repoUrl, _repoName, devServerPort) {
         port = devServerPort ?? 0;
         writeFileSync(join(repoDir, 'DEV_SERVER.sh'), '#!/bin/sh\nexec sleep 30\n');
         chmodSync(join(repoDir, 'DEV_SERVER.sh'), 0o755);
-        writeFileSync(join(repoDir, '.dev-server.pid'), `${process.pid}\n`);
+        const child = trackChild(spawn('sleep', ['30'], {
+          cwd: repoDir,
+          detached: true,
+          stdio: 'ignore',
+        }));
+        child.unref();
+        agentPid = child.pid ?? 0;
+        writeFileSync(join(repoDir, '.dev-server.pid'), `${agentPid}\n`);
         await new Promise<void>((resolve) =>
           server.listen(port, '127.0.0.1', () => resolve()),
         );
@@ -756,33 +1066,40 @@ describe('учёт dev-сервера после прогона DevOps', () => {
     try {
       await runDevopsAgent(buildDeps(db, root, factory, sse), {
         issueId,
-        repositories: [{ repository_url: REPO_URL }],
+        repositories: [{ id: repoRowId, repository_url: REPO_URL }],
       });
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
+      killGroup(agentPid);
     }
 
     const run = await getLatestStepRunForIssue(db, issueId, 'devops');
     expect(run?.status).toBe('success');
+    const withLog = await getStepRunWithLog(db, run?.id ?? '');
+    expect(JSON.parse(withLog?.report ?? '{}')).toMatchObject({
+      summary: 'DevOps: 1/1 репозиториев',
+    });
     const issue = db.select().from(issues).where(eq(issues.id, issueId)).get();
     expect(issue?.dev_server_port).toBe(port);
-    expect(issue?.dev_server_pid).toBe(process.pid);
+    expect(issue?.dev_server_pid).toBe(agentPid);
+    expect(agentPid).toBeGreaterThan(0);
   });
 
   it('помечает репозиторий failed, если скрипт есть, а порт не отвечает', async () => {
     const db = createDb(':memory:');
     const root = tempRoot();
     const sse = new RecordingSseHub();
-    const { issueId, repoDir } = seedIssue(db, root);
+    const { issueId, repoDir, repoRowId } = seedIssue(db, root);
     makeClonedRepo(repoDir);
     const { factory } = trackingFactory(() => {
       writeFileSync(join(repoDir, 'DEV_SERVER.sh'), '#!/bin/sh\nexit 1\n');
+      chmodSync(join(repoDir, 'DEV_SERVER.sh'), 0o755);
       return { success: true, instructions: '# Run', stats: null };
     });
 
     await runDevopsAgent(buildDeps(db, root, factory, sse), {
       issueId,
-      repositories: [{ repository_url: REPO_URL }],
+      repositories: [{ id: repoRowId, repository_url: REPO_URL }],
     });
 
     const run = await getLatestStepRunForIssue(db, issueId, 'devops');
@@ -790,5 +1107,277 @@ describe('учёт dev-сервера после прогона DevOps', () => {
     expect(run?.feedback).toContain('dev server не отвечает');
     const issue = db.select().from(issues).where(eq(issues.id, issueId)).get();
     expect(issue?.dev_server_pid).toBeNull();
+  });
+});
+
+describe('чужой процесс не получает pid-файл задачи', () => {
+  it('readOwnedDevServerPid игнорирует pid процесса из другой директории', () => {
+    const root = tempRoot();
+    const repoDir = join(root, 'app');
+    mkdirSync(repoDir, { recursive: true });
+    const foreign = trackChild(spawn('sleep', ['30'], { stdio: 'ignore' }));
+    try {
+      writeFileSync(join(repoDir, '.dev-server.pid'), `${foreign.pid}\n`);
+      expect(readOwnedDevServerPid(root, 'app')).toBeNull();
+    } finally {
+      killGroup(foreign.pid ?? 0);
+    }
+  });
+
+  it('readOwnedDevServerPid принимает pid процесса, запущенного из репозитория', async () => {
+    const root = tempRoot();
+    const repoDir = join(root, 'app');
+    mkdirSync(repoDir, { recursive: true });
+    const own = trackChild(
+      spawn('sleep', ['30'], {
+        cwd: repoDir,
+        detached: true,
+        stdio: 'ignore',
+      }),
+    );
+    own.unref();
+    const pid = own.pid ?? 0;
+    try {
+      writeFileSync(join(repoDir, '.dev-server.pid'), `${pid}\n`);
+      const deadline = Date.now() + 2000;
+      while (!existsSync(`/proc/${pid}/cwd`) && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      expect(pid).toBeGreaterThan(0);
+      expect(readOwnedDevServerPid(root, 'app')).toBe(pid);
+    } finally {
+      killGroup(pid);
+    }
+  });
+
+  it('stopDevServerProcess не убивает процесс, чья cwd вне рабочей папки', async () => {
+    const root = tempRoot();
+    const repoDir = join(root, 'app');
+    mkdirSync(repoDir, { recursive: true });
+    const foreign = trackChild(spawn('sleep', ['30'], { stdio: 'ignore' }));
+    const pid = foreign.pid ?? 0;
+    await stopDevServerProcess(pid, repoDir);
+    expect(isProcessAlive(pid)).toBe(true);
+    killGroup(pid);
+  });
+});
+
+describe('занятый порт задачи', () => {
+  afterEach(() => {
+    resetPortAllocator();
+  });
+
+  it('выделяет новый порт, если сохранённый держит чужой процесс', async () => {
+    const db = createDb(':memory:');
+    const root = tempRoot();
+    const sse = new RecordingSseHub();
+    const foreign = trackListener(
+      createServer((_request, response) => response.end('foreign')),
+    );
+    await new Promise<void>((resolve) =>
+      foreign.listen(0, '127.0.0.1', () => resolve()),
+    );
+    const occupied = (foreign.address() as { port: number }).port;
+    const { issueId, repoDir, repoRowId } = seedIssue(db, root, {
+      dev_server_port: occupied,
+      dev_server_pid: null,
+    });
+    makeClonedRepo(repoDir);
+    const { factory, calls } = trackingFactory(() => ({
+      success: true,
+      instructions: '# Run\nnpm start',
+      stats: null,
+    }));
+
+    try {
+      await runDevopsAgent(buildDeps(db, root, factory, sse), {
+        issueId,
+        repositories: [{ id: repoRowId, repository_url: REPO_URL }],
+      });
+    } finally {
+      await new Promise<void>((resolve) => foreign.close(() => resolve()));
+    }
+
+    const allocated = calls[0]?.devServerPort;
+    expect(allocated).toBeDefined();
+    expect(allocated).not.toBe(occupied);
+    expect(allocated).toBeGreaterThanOrEqual(5100);
+    expect(allocated).toBeLessThanOrEqual(5299);
+    expect(
+      db
+        .select({ port: issues.dev_server_port })
+        .from(issues)
+        .where(eq(issues.id, issueId))
+        .get()?.port,
+    ).toBe(allocated);
+  });
+});
+
+describe('порты, заявленные другими задачами в БД', () => {
+  it('прогон обходит порт, записанный у другой задачи и ещё не связанный', async () => {
+    const db = createDb(':memory:');
+    const root = tempRoot();
+    const sse = new RecordingSseHub();
+    const free = await freePortsInWindow();
+
+    expect(free.length).toBeGreaterThanOrEqual(2);
+    const claimed = free[0];
+
+    expect(await isDevPortFree(claimed)).toBe(true);
+    seedForeignPortClaim(db, claimed, 'Claimed port');
+
+    const { issueId, repoDir, repoRowId } = seedIssue(db, root);
+    makeClonedRepo(repoDir);
+    const { factory, calls } = trackingFactory(() => ({
+      success: true,
+      instructions: '# Run\nnpm start',
+      stats: null,
+    }));
+
+    await runDevopsAgent(buildDeps(db, root, factory, sse), {
+      issueId,
+      repositories: [{ id: repoRowId, repository_url: REPO_URL }],
+    });
+
+    const allocated = calls[0]?.devServerPort;
+
+    expect(allocated).toBeDefined();
+    expect(allocated).not.toBe(claimed);
+    expect(allocated).toBeGreaterThan(claimed);
+    expect(
+      db
+        .select({ port: issues.dev_server_port })
+        .from(issues)
+        .where(eq(issues.id, issueId))
+        .get()?.port,
+    ).toBe(allocated);
+    expect(await isDevPortFree(claimed)).toBe(true);
+
+    releaseIssueDevPorts(issueId);
+  });
+
+  it('исключение после выдачи порта снимает пару, и порт возвращается в пул', async () => {
+    const db = createDb(':memory:');
+    const root = tempRoot();
+    const sse = new RecordingSseHub();
+    const { issueId, repoDir, repoRowId } = seedIssue(db, root);
+    makeClonedRepo(repoDir);
+    const { factory, calls } = trackingFactory(() => {
+      throw new Error('pi runner упал после записи порта');
+    });
+
+    await runDevopsAgent(buildDeps(db, root, factory, sse), {
+      issueId,
+      repositories: [{ id: repoRowId, repository_url: REPO_URL }],
+    });
+
+    const allocated = calls[0]?.devServerPort;
+
+    expect(calls).toHaveLength(1);
+    expect(allocated).toBeDefined();
+    const row = db
+      .select({
+        port: issues.dev_server_port,
+        pid: issues.dev_server_pid,
+      })
+      .from(issues)
+      .where(eq(issues.id, issueId))
+      .get();
+
+    expect(row?.port).toBeNull();
+    expect(row?.pid).toBeNull();
+    expect(await allocateDevPort('after-throw', [])).toBe(allocated);
+
+    releaseIssueDevPorts('after-throw');
+  });
+
+  it('исключение после записи pid оставляет пару: живой dev-сервер не теряет владельца', async () => {
+    const db = createDb(':memory:');
+    const root = tempRoot();
+    const sse = new RecordingSseHub();
+    const { issueId, repoDir, repoRowId } = seedIssue(db, root);
+    makeClonedRepo(repoDir);
+    const livePid = process.pid;
+    const { factory, calls } = trackingFactory(() => {
+      db.update(issues)
+        .set({ dev_server_pid: livePid })
+        .where(eq(issues.id, issueId))
+        .run();
+      throw new Error('точка входа запустилась, агент упал после этого');
+    });
+
+    await runDevopsAgent(buildDeps(db, root, factory, sse), {
+      issueId,
+      repositories: [{ id: repoRowId, repository_url: REPO_URL }],
+    });
+
+    const row = db
+      .select({
+        port: issues.dev_server_port,
+        pid: issues.dev_server_pid,
+      })
+      .from(issues)
+      .where(eq(issues.id, issueId))
+      .get();
+
+    expect(row?.pid).toBe(livePid);
+    expect(row?.port).toBe(calls[0]?.devServerPort);
+
+    releaseIssueDevPorts(issueId);
+  });
+
+  it('нулевой итог после записи pid оставляет пару: живой dev-сервер не теряет владельца', async () => {
+    const db = createDb(':memory:');
+    const root = tempRoot();
+    const sse = new RecordingSseHub();
+    const { issueId, repoDir, repoRowId } = seedIssue(db, root);
+    makeClonedRepo(repoDir);
+    const livePid = process.pid;
+    const { factory, calls } = trackingFactory(() => {
+      db.update(issues)
+        .set({ dev_server_pid: livePid })
+        .where(eq(issues.id, issueId))
+        .run();
+      return {
+        success: false,
+        instructions: null,
+        error: 'точка входа запустилась, сборка не удалась',
+        stats: null,
+      };
+    });
+
+    await runDevopsAgent(buildDeps(db, root, factory, sse), {
+      issueId,
+      repositories: [{ id: repoRowId, repository_url: REPO_URL }],
+    });
+
+    const row = db
+      .select({
+        port: issues.dev_server_port,
+        pid: issues.dev_server_pid,
+      })
+      .from(issues)
+      .where(eq(issues.id, issueId))
+      .get();
+
+    expect(row?.pid).toBe(livePid);
+    expect(row?.port).toBe(calls[0]?.devServerPort);
+
+    releaseIssueDevPorts(issueId);
+  });
+});
+
+describe('изоляция портов внутри файла', () => {
+  it('файл не оставляет занятых портов, и освобождённая выдача возвращается в пул', async () => {
+    const stillFree: number[] = [];
+    for (const port of portsFreeAtStart) {
+      if (await isDevPortFree(port)) stillFree.push(port);
+    }
+    expect(stillFree).toEqual(portsFreeAtStart);
+
+    const first = await allocateDevPort('isolation-pin-first', []);
+    releaseIssueDevPorts('isolation-pin-first');
+    expect(await allocateDevPort('isolation-pin-second', [])).toBe(first);
+    releaseIssueDevPorts('isolation-pin-second');
   });
 });

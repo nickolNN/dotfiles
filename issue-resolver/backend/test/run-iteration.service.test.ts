@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,11 +9,18 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../src/app';
 import type { Db } from '../src/db/client';
 import { createDb } from '../src/db/client';
-import { issues, iterations, repositories as repositoriesTable, stepOutputs, stepRuns } from '../src/db/schema';
+import {
+  issueRepositories,
+  issues,
+  iterations,
+  repositories as repositoriesTable,
+  stepOutputs,
+  stepRuns,
+} from '../src/db/schema';
 import {
   createStepOutput,
   createStepRun,
-} from '../src/db/step-runs.repo';
+} from '../src/repositories/step-runs.repo';
 import { FakeContainerController } from '../src/docker/controller';
 import {
   FakeGitService,
@@ -29,6 +37,9 @@ import {
   type IterationRunDeps,
 } from '../src/workflow/run-iteration.service';
 import { FakeDevOpsAgent } from './fixtures/fake-devops';
+import { seedForeignPortClaim } from './fixtures/dev-port-claims';
+import { freePortsInWindow } from './fixtures/dev-process-cleanup';
+import { releaseIssueDevPorts } from '../src/port-allocator';
 import { StepReportStatus, TaskStatus, RunInstructionsStatus } from '@issue-resolver/shared';
 
 const NOW = '2026-06-01T00:00:00.000Z';
@@ -149,7 +160,12 @@ function makeDeps(): {
 }
 
 const repositories = [
-  { repository_url: 'https://example.com/app.git', base_branch: 'main' },
+  {
+    id: 'repo-row-1',
+    repository_url: 'https://example.com/app.git',
+    base_branch: 'main',
+    dev_server: true,
+  },
 ];
 
 describe('runIssueIteration — прямой вызов', () => {
@@ -331,6 +347,39 @@ describe('runIssueIteration — прямой вызов', () => {
     rmSync(wsRoot, { recursive: true, force: true });
   });
 
+  it('readOnly включается только для review-шага', async () => {
+    const db = createDb(':memory:');
+    const { issueId, iteration } = seedIteration(db, ['resolve', 'review']);
+    const { deps, pi } = makeDeps();
+    pi.enqueue(pass('resolve'));
+    pi.enqueue(pass('review'));
+
+    await runIssueIteration(db, deps, {
+      issue: {
+        id: issueId,
+        title: 'Read-only review',
+        pipelineSteps: ['resolve', 'review'],
+      },
+      iteration: {
+        id: iteration.id,
+        issueId,
+        number: iteration.number,
+        context: iteration.context,
+        steps: ['resolve', 'review'],
+      },
+      repositories,
+      repoWorkspaces: [],
+    });
+
+    const stepCalls = pi.calls.filter(
+      (call) => call.options?.iterationId !== undefined,
+    );
+    expect(stepCalls).toHaveLength(2);
+    expect(stepCalls[0]?.options?.readOnly).toBe(false);
+    expect(stepCalls[1]?.options?.readOnly).toBe(true);
+    expect(stepCalls[1]?.prompt).toContain('Read-only, enforced');
+  });
+
   it('провал resolve → failed и статусы в БД failed', async () => {
     const db = createDb(':memory:');
     const { issueId, iteration } = seedIteration(db, ['resolve']);
@@ -393,6 +442,67 @@ describe('runIssueIteration — прямой вызов', () => {
         db.select().from(issues).where(eq(issues.id, issueId)).get()?.status,
       ).toBe('failed');
       expect(pi.calls).toHaveLength(0);
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  it('prepareIssueWorkspace: падение prepare снимает пару dev_server с задачи', async () => {
+    const db = createDb(':memory:');
+    const { issueId, iteration } = seedIteration(db, ['resolve']);
+    const { deps, git } = makeDeps();
+    deps.workspaceRoot = mkdtempSync(join(tmpdir(), 'issue-resolver-'));
+    const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1e6)'], {
+      stdio: 'ignore',
+    });
+    db.update(issues)
+      .set({ dev_server_port: 5198, dev_server_pid: child.pid ?? null })
+      .where(eq(issues.id, issueId))
+      .run();
+    git.failNextWith(new Error('clone refused'));
+    const errorSpy = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+
+    try {
+      await expect(
+        prepareIssueWorkspace(db, deps, {
+          issueId,
+          iterationId: iteration.id,
+          repositories,
+        }),
+      ).rejects.toThrow('clone refused');
+
+      const row = db.select().from(issues).where(eq(issues.id, issueId)).get();
+      expect(row?.dev_server_port).toBeNull();
+      expect(row?.dev_server_pid).toBeNull();
+    } finally {
+      errorSpy.mockRestore();
+      child.kill('SIGKILL');
+    }
+  });
+
+  it('prepareIssueWorkspace: старт точки входа без DEV_SERVER.sh обнуляет пару', async () => {
+    const db = createDb(':memory:');
+    const { issueId, iteration } = seedIteration(db, ['resolve']);
+    const { deps } = makeDeps();
+    deps.workspaceRoot = mkdtempSync(join(tmpdir(), 'issue-resolver-'));
+    deps.devopsFactory = () =>
+      new FakeDevOpsAgent({ success: true, instructions: '# Run' });
+    db.update(issues)
+      .set({ dev_server_port: 5197, dev_server_pid: 12_345 })
+      .where(eq(issues.id, issueId))
+      .run();
+    const errorSpy = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+
+    try {
+      await prepareIssueWorkspace(db, deps, { issueId, iterationId: iteration.id, repositories });
+
+      const row = db.select().from(issues).where(eq(issues.id, issueId)).get();
+      expect(row?.dev_server_port).toBeNull();
+      expect(row?.dev_server_pid).toBeNull();
     } finally {
       errorSpy.mockRestore();
     }
@@ -725,6 +835,7 @@ describe('runIssueIteration — снапшот результата итерац
 
       const bitbucketRepos = [
         {
+          id: 'repo-row-bitbucket',
           repository_url: 'https://b.yadro.com/scm/kos/some-repo.git',
           base_branch: 'main',
           create_mr: true,
@@ -1067,6 +1178,52 @@ describe('runIssueIteration — разовая подготовка рабоче
       errorSpy.mockRestore();
     }
   });
+
+  it('подготовка обходит порт, заявленный другой задачей и ещё не связанный', async () => {
+    const db = createDb(':memory:');
+    const { issueId, iteration } = seedIteration(db, ['resolve']);
+    const { deps } = makeDeps();
+    const root = tempRoot();
+    deps.workspaceRoot = root;
+    deps.local = true;
+    const ports: Array<number | undefined> = [];
+    deps.devopsFactory = () => ({
+      async runDevOps(
+        _workspaceDir: string,
+        _repoUrl: string,
+        _repoName: string,
+        devServerPort?: number,
+      ) {
+        ports.push(devServerPort);
+        return { success: true, instructions: '# Run' };
+      },
+    });
+
+    const free = await freePortsInWindow();
+
+    expect(free.length).toBeGreaterThan(0);
+    const claimed = free[0];
+    seedForeignPortClaim(db, claimed);
+    const errorSpy = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+
+    try {
+      await prepareIssueWorkspace(db, deps, {
+        issueId,
+        iterationId: iteration.id,
+        repositories,
+      });
+    } finally {
+      errorSpy.mockRestore();
+      releaseIssueDevPorts(issueId);
+    }
+
+    expect(ports).toHaveLength(1);
+    expect(ports[0]).toBeDefined();
+    expect(ports[0]).not.toBe(claimed);
+    expect(ports[0]).toBeGreaterThan(claimed);
+  });
 });
 class ThrowingStepStatusHub extends InMemorySseHub {
   publish(event: SSEEvent): void {
@@ -1307,19 +1464,43 @@ describe('runIssueIteration — run_instructions через анализатор
     db: Db,
     url: string,
     status: 'unknown' | 'generated' | 'failed',
+    instructions: string | null = null,
   ): void => {
     db.insert(repositoriesTable)
       .values({
         id: randomUUID(),
         url,
         connection_status: 'ok',
-        run_instructions: null,
+        run_instructions: instructions,
         run_instructions_status: status,
         created_at: NOW,
         updated_at: NOW,
       })
       .run();
   };
+
+  const seedIssueRepository = (db: Db, issueId: string): void => {
+    db.insert(issueRepositories)
+      .values({
+        id: repositories[0].id,
+        issue_id: issueId,
+        repository_url: repositories[0].repository_url,
+        branch_name: repositories[0].base_branch,
+        create_mr: false,
+        bootstrap_enabled: true,
+        dev_server: true,
+        created_at: NOW,
+        updated_at: NOW,
+      })
+      .run();
+  };
+
+  const taskRowOf = (db: Db) =>
+    db
+      .select()
+      .from(issueRepositories)
+      .where(eq(issueRepositories.id, repositories[0].id))
+      .get();
 
   const repoRow = (db: Db, url: string) =>
     db
@@ -1356,6 +1537,7 @@ describe('runIssueIteration — run_instructions через анализатор
     const { deps, pi, sse } = makeDeps();
     deps.workspaceRoot = tempRoot();
     seedRepository(db, repositories[0].repository_url, RunInstructionsStatus.unknown);
+    seedIssueRepository(db, issueId);
     const agent = new FakeDevOpsAgent({
       success: true,
       instructions: '# Run\nnpm ci',
@@ -1383,6 +1565,9 @@ describe('runIssueIteration — run_instructions через анализатор
       repoUrl: repositories[0].repository_url,
       repoName: 'app',
     });
+    const task = taskRowOf(db);
+    expect(task?.run_instructions).toBe('# Run\nnpm ci');
+    expect(task?.run_instructions_status).toBe('generated');
     const row = repoRow(db, repositories[0].repository_url);
     expect(row?.run_instructions_status).toBe('generated');
     expect(row?.run_instructions).toBe('# Run\nnpm ci');
@@ -1394,14 +1579,24 @@ describe('runIssueIteration — run_instructions через анализатор
     });
   });
 
-  it('status generated: devops не вызывается, инструкции не трогаются', async () => {
+  it('status generated: devops получает кэш и обновляет инструкции', async () => {
     const db = createDb(':memory:');
     const { issueId, iteration } = seedIteration(db, ['resolve']);
     const { deps, pi } = makeDeps();
     deps.workspaceRoot = tempRoot();
-    seedRepository(db, repositories[0].repository_url, RunInstructionsStatus.generated);
+    seedRepository(
+      db,
+      repositories[0].repository_url,
+      RunInstructionsStatus.generated,
+      '# Старый кэш',
+    );
+    seedIssueRepository(db, issueId);
     const agent = new FakeDevOpsAgent({ success: true, instructions: 'new' });
-    deps.devopsFactory = () => agent;
+    const seenCached: Array<string | null | undefined> = [];
+    deps.devopsFactory = (params) => {
+      seenCached.push(params.cachedInstructions);
+      return agent;
+    };
     pi.enqueue(pass('resolve'));
 
     const repoWorkspaces = await prepareIssueWorkspace(db, deps, {
@@ -1416,10 +1611,12 @@ describe('runIssueIteration — run_instructions через анализатор
     );
 
     expect(result).toEqual({ iterationStatus: 'completed', needsInput: false });
-    expect(agent.calls).toHaveLength(0);
+    expect(agent.calls).toHaveLength(1);
+    expect(seenCached).toEqual(['# Старый кэш']);
+    expect(taskRowOf(db)?.run_instructions).toBe('new');
     const row = repoRow(db, repositories[0].repository_url);
     expect(row?.run_instructions_status).toBe('generated');
-    expect(row?.run_instructions).toBeNull();
+    expect(row?.run_instructions).toBe('new');
   });
 
   it('фейл анализа: статус failed, инструкция очищена', async () => {
@@ -1428,6 +1625,7 @@ describe('runIssueIteration — run_instructions через анализатор
     const { deps, pi, sse } = makeDeps();
     deps.workspaceRoot = tempRoot();
     seedRepository(db, repositories[0].repository_url, RunInstructionsStatus.unknown);
+    seedIssueRepository(db, issueId);
     const agent = new FakeDevOpsAgent({
       success: false,
       instructions: null,
@@ -1451,6 +1649,8 @@ describe('runIssueIteration — run_instructions через анализатор
     );
 
     expect(result).toEqual({ iterationStatus: 'completed', needsInput: false });
+    expect(taskRowOf(db)?.run_instructions).toBeNull();
+    expect(taskRowOf(db)?.run_instructions_status).toBe('failed');
     const row = repoRow(db, repositories[0].repository_url);
     expect(row?.run_instructions_status).toBe('failed');
     expect(row?.run_instructions).toBeNull();
@@ -1585,6 +1785,36 @@ describe('runIssueIteration — run_instructions через анализатор
     );
 
     expect(seen).toEqual([123_456]);
+  });
+
+  it('test-шаг получает тестовый аккаунт репозитория в промпте', async () => {
+    const db = createDb(':memory:');
+    const { issueId, iteration } = seedIteration(db, ['test']);
+    const { deps, pi } = makeDeps();
+    deps.workspaceRoot = tempRoot();
+    seedRepository(db, repositories[0].repository_url, RunInstructionsStatus.generated);
+    db.update(repositoriesTable)
+      .set({ test_credentials: 'https://dev.example.com · robot · secret42' })
+      .where(eq(repositoriesTable.url, repositories[0].repository_url))
+      .run();
+    pi.enqueue(pass('test'));
+
+    const repoWorkspaces = [
+      {
+        repoUrl: repositories[0].repository_url,
+        path: join(String(deps.workspaceRoot), issueId, 'app'),
+        branch: 'main',
+      },
+    ];
+    const base = runInput(issueId, iteration, repoWorkspaces);
+    await runIssueIteration(db, deps, {
+      ...base,
+      issue: { ...base.issue, pipelineSteps: ['test'] },
+    });
+
+    const prompts = pi.calls.map((call) => call.prompt).join('\n');
+    expect(prompts).toContain('https://dev.example.com · robot · secret42');
+    expect(prompts).toContain('Test account for this repository');
   });
 });
 

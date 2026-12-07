@@ -46,6 +46,10 @@ export function showsIssueStats(issue: Issue): boolean {
   return issue.status !== TaskStatus.pending;
 }
 
+export function withDevServersStopped(issue: Issue): Issue {
+  return { ...issue, dev_server_port: null, dev_server_pid: null };
+}
+
 export function repoReadiness(repo: SavedRepo | undefined): RepoReadiness {
   if (repo === undefined) return RepoReadiness.waiting;
   if (repo.connectionStatus === RepoConnectionStatus.error)

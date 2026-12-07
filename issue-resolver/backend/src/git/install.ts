@@ -1,8 +1,13 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
+import {
+  SESSION_HEARTBEAT_MS,
+  WorkspaceProgressStatus,
+} from '@issue-resolver/shared';
 import type { GitContext } from './exec';
 import { gitTimeoutMs } from './timeouts';
 import { messageOf } from '../util/errors';
+import type { InstallProgressReporter } from './types';
 
 export interface InstallCommand {
   file: string;
@@ -37,6 +42,7 @@ export function detectInstallCommand(repoPath: string): InstallCommand | null {
 export async function installDependencies(
   ctx: GitContext,
   repoPaths: string[],
+  onRepoProgress?: InstallProgressReporter,
 ): Promise<void> {
   for (const repoPath of repoPaths) {
     const command = detectInstallCommand(repoPath);
@@ -49,6 +55,11 @@ export async function installDependencies(
     ) {
       continue;
     }
+    onRepoProgress?.(repoPath, WorkspaceProgressStatus.running);
+    const heartbeat = setInterval(() => {
+      onRepoProgress?.(repoPath, WorkspaceProgressStatus.running);
+    }, SESSION_HEARTBEAT_MS);
+    heartbeat.unref?.();
     try {
       await ctx.exec(command.file, command.args, {
         cwd: repoPath,
@@ -61,6 +72,8 @@ export async function installDependencies(
       throw new Error(
         `dependency install failed (${command.file} ${command.args.join(' ')}) in ${repoPath}: ${message}`,
       );
+    } finally {
+      clearInterval(heartbeat);
     }
   }
 }

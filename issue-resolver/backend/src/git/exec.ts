@@ -30,17 +30,21 @@ export function maskCredentialArgs(args: string[]): string[] {
   );
 }
 
+export const GIT_TIMEOUT_ENV = 'GIT_TIMEOUT_MS';
+export const GIT_CLONE_TIMEOUT_ENV = 'GIT_CLONE_TIMEOUT_MS';
+
 export function describeGitError(
   error: unknown,
   timeoutMs: number,
   args: string[],
+  timeoutEnv: string = GIT_TIMEOUT_ENV,
 ): Error {
   const detail = error as { killed?: boolean; signal?: string | null } | null;
   if (detail?.killed) {
     return new Error(
       `git ${maskCredentialArgs(args).join(' ')} timed out after ${timeoutMs}ms` +
         (detail.signal ? ` (signal ${detail.signal})` : '') +
-        ` — увеличить таймаут: GIT_TIMEOUT_MS`,
+        ` — увеличить таймаут: ${timeoutEnv}`,
     );
   }
   return error instanceof Error ? error : new Error(String(error));
@@ -54,28 +58,41 @@ export function isNothingToCommitError(error: unknown): boolean {
 export interface GitContext {
   exec: GitExecFile;
   timeoutMs: number;
+  transferTimeoutMs: number;
   git(args: string[], cwd?: string): Promise<string>;
+  transfer(args: string[], cwd?: string): Promise<string>;
 }
 
 export function createGitContext(
   exec: GitExecFile,
   timeoutMs: number,
+  transferTimeoutMs: number = timeoutMs,
 ): GitContext {
+  const run = async (
+    args: string[],
+    cwd: string | undefined,
+    limitMs: number,
+    timeoutEnv: string,
+  ): Promise<string> => {
+    try {
+      const { stdout } = await exec('git', args, {
+        cwd,
+        maxBuffer: 16 * 1024 * 1024,
+        windowsHide: true,
+        timeout: limitMs,
+      });
+      return stdout;
+    } catch (error) {
+      throw describeGitError(error, limitMs, args, timeoutEnv);
+    }
+  };
+
   return {
     exec,
     timeoutMs,
-    async git(args: string[], cwd?: string): Promise<string> {
-      try {
-        const { stdout } = await exec('git', args, {
-          cwd,
-          maxBuffer: 16 * 1024 * 1024,
-          windowsHide: true,
-          timeout: timeoutMs,
-        });
-        return stdout;
-      } catch (error) {
-        throw describeGitError(error, timeoutMs, args);
-      }
-    },
+    transferTimeoutMs,
+    git: (args, cwd) => run(args, cwd, timeoutMs, GIT_TIMEOUT_ENV),
+    transfer: (args, cwd) =>
+      run(args, cwd, transferTimeoutMs, GIT_CLONE_TIMEOUT_ENV),
   };
 }

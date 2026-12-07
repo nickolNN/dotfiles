@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import {
   TaskStatus,
   WorkspaceProgressStatus,
+  WorkspaceProgressStep,
   extractRepoNameFromUrl,
 } from "@issue-resolver/shared";
 import { devServerPortOf } from "../../api/client";
@@ -57,33 +58,55 @@ export function useIssueDerived({
     workspaceProgress !== null
       ? workspaceProgress.steps.some(
           (step) =>
-            step.step === "ready" &&
+            step.step === WorkspaceProgressStep.ready &&
             step.status === WorkspaceProgressStatus.done,
         )
       : state.status === AsyncStateStatus.ready &&
         state.data.issue.status !== TaskStatus.pending &&
         state.data.issue.status !== TaskStatus.preparing;
 
-  const repoRows: RepositoryPanelProps["rows"] =
+  const repositoryBase =
     state.status === AsyncStateStatus.ready
-      ? state.data.issue.repositories.map((repository) => ({
-          repository,
-          fullName: repoFullNameFromUrl(repository.repository_url),
-          status: repoPrepStatus(
-            extractRepoNameFromUrl(repository.repository_url),
-            repository.bootstrap_enabled,
-            workspaceProgress?.steps ?? [],
-            workspaceReady,
-          ),
-          devPort:
-            repoDevPort(
-              extractRepoNameFromUrl(repository.repository_url),
-              workspaceProgress?.steps ?? [],
-            ) ??
-            devServerPortOf(state.data.issue) ??
-            undefined,
-        }))
+      ? state.data.issue.repositories.map((repository) => {
+          const repoName = extractRepoNameFromUrl(repository.repository_url);
+          const steps = workspaceProgress?.steps ?? [];
+          return {
+            repository,
+            repoName,
+            fullName: repoFullNameFromUrl(repository.repository_url),
+            status: repoPrepStatus(
+              repoName,
+              repository.bootstrap_enabled,
+              steps,
+              workspaceReady,
+            ),
+            ownPort: repoDevPort(repoName, steps),
+          };
+        })
       : [];
+
+  const issueDevPort =
+    state.status === AsyncStateStatus.ready
+      ? devServerPortOf(state.data.issue)
+      : null;
+  const issueDevPid =
+    state.status === AsyncStateStatus.ready
+      ? (state.data.issue.dev_server_pid ?? null)
+      : null;
+
+  const repoRows: RepositoryPanelProps["rows"] = repositoryBase.map((row) => {
+    const devServer = row.repository.dev_server === true;
+    return {
+      repository: row.repository,
+      fullName: row.fullName,
+      status: row.status,
+      devServer,
+      devServerPort:
+        devServer && issueDevPid !== null
+          ? row.ownPort ?? issueDevPort ?? undefined
+          : undefined,
+    };
+  });
 
   const reviewIteration: RepositoryPanelProps["reviewIteration"] =
     state.status === AsyncStateStatus.ready

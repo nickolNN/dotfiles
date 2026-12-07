@@ -19,6 +19,15 @@ export interface ModelsProbeOptions {
 const DEFAULT_TTL_MS = 10 * 60_000;
 const PROBE_TIMEOUT_MS = 8_000;
 
+export const PROBE_ARGS = [
+  '--mode',
+  'rpc',
+  '--no-session',
+  '--no-mcp',
+  '--no-approve',
+  '--no-extensions',
+] as const;
+
 export function createModelsProbe(
   options: ModelsProbeOptions = {},
 ): ModelsProbe {
@@ -49,13 +58,9 @@ export function createModelsProbe(
 
 function probeLiveModels(): Promise<ModelDescriptor[]> {
   return new Promise<ModelDescriptor[]>((resolve) => {
-    const child = spawn(
-      process.env.PI_BIN ?? 'pi',
-      ['--mode', 'rpc', '--no-session', '--no-mcp', '--no-extensions'],
-      {
-        stdio: ['pipe', 'pipe', 'pipe'],
-      },
-    );
+    const child = spawn(process.env.PI_BIN ?? 'pi', PROBE_ARGS, {
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
     let settled = false;
     let buffer = '';
     let stderr = '';

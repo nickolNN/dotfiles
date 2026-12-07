@@ -136,7 +136,11 @@ const makeInput = (
     updated_at: NOW,
   } satisfies Iteration,
   repositories: [
-    { repository_url: 'https://example.com/a.git', base_branch: 'main' },
+    {
+      id: 'repo-row-1',
+      repository_url: 'https://example.com/a.git',
+      base_branch: 'main',
+    },
   ],
   ...(agentTimeoutMs !== undefined ? { agentTimeoutMs } : {}),
   ...(agentStallTimeoutMs !== undefined ? { agentStallTimeoutMs } : {}),

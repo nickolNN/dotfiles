@@ -1,5 +1,6 @@
 import type {
   DesiredResult,
+  ExecutionPlan,
   Iteration,
   PipelineStep,
   SessionEvent,
@@ -42,6 +43,13 @@ export interface StepRunStore {
 
 export type QuestionStatus = Extract<TaskStatus, 'question' | 'running'>;
 
+export interface IterationResume {
+  fromStep: PipelineStep;
+  feedback: string;
+  plan: string | null;
+  execution: ExecutionPlan | null;
+}
+
 export interface WorkflowDeps extends WorkflowCore {
   store: StepRunStore;
   onQuestionStatus?: (status: QuestionStatus) => void;
@@ -72,6 +80,7 @@ export interface RunIterationInput {
   };
   iteration: Iteration;
   repositories: {
+    id: string;
     repository_url: string;
     base_branch: string;
     create_mr?: boolean;
@@ -88,8 +97,13 @@ export interface RunIterationInput {
   previousOutcome?: string | null;
   attachmentPaths?: string[];
   devServerPort?: number | null;
+  credentials?: string | null;
   agentTimeoutMs?: number;
   agentStallTimeoutMs?: number;
+  resumeFromStep?: PipelineStep;
+  resumeFeedback?: string | null;
+  resumePlan?: string | null;
+  resumeExecution?: ExecutionPlan | null;
 }
 
 export interface RunIterationResult {

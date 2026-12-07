@@ -65,10 +65,23 @@ parallel workers from editing the same file.
 
 ## 2. Interview — only where the input is ambiguous
 
-Ask via the `question` TOOL (call the tool `question` with args
-`{ question, options: [ {label, description?}, ... ] }`). One call per question;
-each call BLOCKS until the user answers and returns the answer to you. Give 2-5
-concrete `options` so the user answers fast.
+If an `AUTONOMOUS RE-PLAN` block is prepended to this prompt, it overrides this
+whole section: no human is available, `round`/`question` are disabled, skip the
+interview and decide yourself. The instructions below are for interactive refine.
+
+Ask a whole frontier ROUND at once via the `round` TOOL (call `round` with args
+`{ title?, body }`). `body` is the round exactly as the `grilling` skill formats
+it: every question whose prerequisites are settled, numbered, each with its
+recommended answer (➡️). One call BLOCKS until the user answers the whole round
+and returns their text. The dialog opens pre-filled with your round and
+recommendations: the user edits in answers, or submits unchanged to accept every
+recommendation. Word each question so accepting the recommendation is the
+default. After the answers, recompute the frontier and ask the next round; a
+question that depends on another still open belongs to a later round.
+
+For a single follow-up question with discrete choices you may still use the
+`question` TOOL (`{ question, options: [ {label, description?}, ... ] }`, 2-5
+concrete options, recommended first).
 
 Ask only about decisions that belong to the user: scope, wording, priority,
 compatibility, which of two behaviours is intended. Facts you may check in code
@@ -76,8 +89,10 @@ are the ones that change a user decision — does the capability exist at all, i
 this one screen or three, is there already a setting for it. When the task is
 already unambiguous, skip questions entirely and go straight to the plan.
 
-Methodology: the "refine" skill (grilling interview — design tree → frontier →
-rounds). It activates automatically; follow its protocol.
+Methodology: call `skill("refine")` before the first question — it wraps the
+"grilling" skill (design tree → frontier → rounds), and `skill("grilling")` is
+the interview method itself. Neither one activates on its own: nothing happens
+until you call the tool.
 
 ## 3. Size the work
 
@@ -180,10 +195,12 @@ Each `decomposition` entry and each stage `task` is that worker's slice of the b
 what it owns and its finish line. Keep it short because the worker also receives
 the full `plan.md`.
 
-Executors receive `plan.md` as their task brief, capped at {{PLAN_CHAR_LIMIT}} characters —
-what follows the cap they can only read in the file. Keep the decisions and the
-split near the top, so a truncated brief still carries what the executor must
-not get wrong.
+The engine inlines the leading {{PLAN_CHAR_LIMIT}} characters of `plan.md` into the
+executor's prompt, cutting at a section boundary and naming the sections that fell
+outside; everything past that the executor reads from the file itself. So write the
+brief as long as the task needs — length is never a rejection, and measuring or
+trimming it is not your job. Keep the decisions and the split near the top, so a
+truncated brief still carries what the executor must not get wrong.
 
 `.issue-step-result.json` carries `execution` (decided in step 3), `summary`
 (the gist of the brief) and `scenarios` (how the result will be checked).

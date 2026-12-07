@@ -4,16 +4,18 @@ import { DesiredResult } from '@issue-resolver/shared';
 import { TaskStatus } from '@issue-resolver/shared';
 import { and, eq, max } from 'drizzle-orm';
 import type { Db } from '../db/client';
-import type { IssueRepositorySelection } from '../db/issue-repositories.repo';
+import type { IssueRepositorySelection } from '../repositories/issue-repositories.repo';
 import { issues, iterations } from '../db/schema';
 import {
   prepareIssueWorkspace,
   type PrepareIssueWorkspaceDeps,
 } from './prepare-issue-workspace';
 import { runIssueIteration } from './run-issue-iteration';
+import { publishIterationStatus } from './iteration-status';
 import type { IterationRunDeps, RunIssueIterationInput } from './service-contracts';
 import type { DevopsModelSettings } from './run-deps';
 import { nowIso } from '../db/rows';
+import { messageOf } from '../util/errors';
 
 export type IterationModels = Pick<
   DevopsModelSettings,
@@ -262,6 +264,26 @@ export function startIteration(
       }).catch((error) => console.error('run failed', error));
     } catch (error) {
       console.error('preparation failed', { issueId: issue.id, error });
+      const failedAt = nowIso();
+      try {
+        db.update(iterations)
+          .set({ status: TaskStatus.failed, updated_at: failedAt })
+          .where(eq(iterations.id, iteration.id))
+          .run();
+        publishIterationStatus(
+          deps,
+          issue.id,
+          iteration.id,
+          TaskStatus.failed,
+          { error: messageOf(error), ts: failedAt },
+        );
+        console.error('iteration marked failed after prepare error', iteration.id);
+      } catch (iterationError) {
+        console.error('could not mark iteration failed after prepare error', {
+          iterationId: iteration.id,
+          error: iterationError,
+        });
+      }
       if (!input.markIssueFailedOnPrepareError) return;
       try {
         db.update(issues)

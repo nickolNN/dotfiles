@@ -1,11 +1,23 @@
-import { SessionNoticeLevel, numberOrNull } from '@issue-resolver/shared';
-import type { SessionEvent, SessionQuestion } from '@issue-resolver/shared';
+import {
+  RetryKind,
+  SessionNoticeLevel,
+  numberOrNull,
+} from '@issue-resolver/shared';
+import type {
+  CompactionReason,
+  SessionEvent,
+  SessionQuestion,
+  SummarizationRetrySource,
+} from '@issue-resolver/shared';
 import { asRecord } from '../util/records';
 import { stringArray, stringOrNull } from '../util/scalars';
 import {
   compactionReason,
   errorEventMessage,
+  extensionErrorText,
+  isCompactionReason,
   isDialogMethod,
+  isSummarizationSource,
   toolResultText,
   type RpcEvent,
 } from './rpc-events';
@@ -92,6 +104,29 @@ export function mapUiRequest(event: RpcEvent): SessionEvent | null {
   }
 }
 
+type RetryCounters = Pick<
+  RpcEvent,
+  'attempt' | 'maxAttempts' | 'delayMs' | 'errorMessage'
+>;
+
+function retryStartEvent(
+  kind: RetryKind,
+  counters: RetryCounters,
+  source: SummarizationRetrySource | null = null,
+  reason: CompactionReason | null = null,
+): SessionEvent {
+  return {
+    type: 'retry_start',
+    kind,
+    attempt: numberOrNull(counters.attempt),
+    maxAttempts: numberOrNull(counters.maxAttempts),
+    delayMs: numberOrNull(counters.delayMs),
+    errorMessage: stringOrNull(counters.errorMessage),
+    source,
+    reason,
+  };
+}
+
 export function mapStatelessEvent(event: RpcEvent): SessionEvent | null {
   if (event.type === 'tool_execution_start') {
     return {
@@ -145,22 +180,13 @@ export function mapStatelessEvent(event: RpcEvent): SessionEvent | null {
   }
 
   if (event.type === 'auto_retry_start') {
-    return {
-      type: 'retry_start',
-      kind: 'auto',
-      attempt: numberOrNull(event.attempt),
-      maxAttempts: numberOrNull(event.maxAttempts),
-      delayMs: numberOrNull(event.delayMs),
-      errorMessage: stringOrNull(event.errorMessage),
-      source: null,
-      reason: null,
-    };
+    return retryStartEvent(RetryKind.auto, event);
   }
 
   if (event.type === 'auto_retry_end') {
     return {
       type: 'retry_end',
-      kind: 'auto',
+      kind: RetryKind.auto,
       success: typeof event.success === 'boolean' ? event.success : null,
       attempt: numberOrNull(event.attempt),
       finalError: stringOrNull(event.finalError),
@@ -168,22 +194,22 @@ export function mapStatelessEvent(event: RpcEvent): SessionEvent | null {
   }
 
   if (event.type === 'summarization_retry_scheduled') {
-    return {
-      type: 'retry_start',
-      kind: 'summarization',
-      attempt: numberOrNull(event.attempt),
-      maxAttempts: numberOrNull(event.maxAttempts),
-      delayMs: numberOrNull(event.delayMs),
-      errorMessage: stringOrNull(event.errorMessage),
-      source: null,
-      reason: null,
-    };
+    return retryStartEvent(RetryKind.summarization, event);
+  }
+
+  if (event.type === 'summarization_retry_attempt_start') {
+    return retryStartEvent(
+      RetryKind.summarization,
+      {},
+      isSummarizationSource(event.source) ? event.source : null,
+      isCompactionReason(event.reason) ? event.reason : null,
+    );
   }
 
   if (event.type === 'summarization_retry_finished') {
     return {
       type: 'retry_end',
-      kind: 'summarization',
+      kind: RetryKind.summarization,
       success: null,
       attempt: null,
       finalError: null,
@@ -213,7 +239,7 @@ export function mapStatelessEvent(event: RpcEvent): SessionEvent | null {
   }
 
   if (event.type === 'extension_error') {
-    return { type: 'extension_error', message: String(event.error) };
+    return { type: 'extension_error', message: extensionErrorText(event) };
   }
 
   if (event.type === 'error') {

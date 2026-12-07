@@ -1,4 +1,5 @@
 import type {
+  FindingKind,
   FindingSeverity,
   ScenarioStatus,
   StepAgentRole,
@@ -10,6 +11,16 @@ import type { ExecutionMode } from '../status';
 import type { PipelineStep } from './pipeline';
 import type { StepReportMrEntry } from './pr';
 import type { SessionEvent, SessionStats } from './session';
+
+export const SyntheticDevopsContext = Object.freeze({
+  repos_edited: 'repos-edited',
+  dev_server_restart: 'dev-server-restart',
+} as const);
+export type SyntheticDevopsContext =
+  (typeof SyntheticDevopsContext)[keyof typeof SyntheticDevopsContext];
+
+export const SYNTHETIC_DEVOPS_CONTEXTS: readonly SyntheticDevopsContext[] =
+  Object.freeze(Object.values(SyntheticDevopsContext));
 
 export interface StepRun {
   id: string;
@@ -89,6 +100,7 @@ export interface StepReportScenario {
 
 export interface StepReportFinding {
   severity: FindingSeverity;
+  kind?: FindingKind;
   description?: string;
   title?: string;
   detail?: string;
@@ -99,6 +111,7 @@ export interface StepReport {
   summary: string;
   scenarios?: StepReportScenario[];
   findings?: StepReportFinding[];
+  decisions?: string[];
   /** At least one finding carried a severity outside `FindingSeverity`. */
   findingsMalformed?: boolean;
   execution?: ExecutionPlan;

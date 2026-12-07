@@ -1,7 +1,12 @@
 import { randomUUID } from 'node:crypto';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { TaskStatus } from '@issue-resolver/shared';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app';
 import { createDb } from '../src/db/client';
+import { issueRepositories, issues } from '../src/db/schema';
 
 const ROUTE_PATH = '/issue-resolver/api/v1/issues';
 
@@ -18,6 +23,21 @@ afterEach(async () => {
 });
 
 type App = ReturnType<typeof buildApp>;
+
+async function waitForSettled(app: App, url: string): Promise<void> {
+  for (let index = 0; index < 400; index += 1) {
+    const response = await app.inject({ method: 'GET', url });
+    const body = response.json();
+    const rows: Array<{ status?: string }> = Array.isArray(body) ? body : [body];
+    if (
+      rows.every((row) => row.status !== 'pending' && row.status !== 'preparing')
+    ) {
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  throw new Error('условие не наступило за отведённое время');
+}
 
 async function createIssue(app: App, title = 'Задача'): Promise<string> {
   const response = await app.inject({
@@ -38,6 +58,7 @@ describe('GET /issues/:id', () => {
   it('существующая задача → 200 и полный Issue', async () => {
     const app = makeApp();
     const id = await createIssue(app, 'Детали');
+    await waitForSettled(app, `${ROUTE_PATH}/${id}`);
 
     const response = await app.inject({ method: 'GET', url: `${ROUTE_PATH}/${id}` });
 
@@ -69,6 +90,7 @@ describe('GET /issues/:id/iterations', () => {
   it('сразу после создания → 200 с iteration #1', async () => {
     const app = makeApp();
     const id = await createIssue(app);
+    await waitForSettled(app, `${ROUTE_PATH}/${id}/iterations`);
 
     const response = await app.inject({
       method: 'GET',
@@ -161,5 +183,113 @@ describe('POST /issues/:id/iterations', () => {
 
     expect(response.statusCode).toBe(404);
     expect(typeof response.json().error).toBe('string');
+  });
+});
+
+describe('GET /issues/:id — workspace_missing по факту чекаутов', () => {
+  const APP_URL = 'https://github.com/acme/app.git';
+  const LIB_URL = 'https://github.com/acme/lib.git';
+  const roots: string[] = [];
+
+  afterEach(() => {
+    for (const root of roots.splice(0)) {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  function seedDraft(db: ReturnType<typeof createDb>, urls: string[]): string {
+    const id = randomUUID();
+    const now = new Date().toISOString();
+    db.insert(issues)
+      .values({
+        id,
+        title: 'Черновик',
+        jira_issue_url: null,
+        pipeline_steps: ['resolve'],
+        container_name: null,
+        status: TaskStatus.draft,
+        created_at: now,
+        updated_at: now,
+      })
+      .run();
+    for (const url of urls) {
+      db.insert(issueRepositories)
+        .values({
+          id: randomUUID(),
+          issue_id: id,
+          repository_url: url,
+          branch_name: 'main',
+          create_mr: false,
+          bootstrap_enabled: false,
+          dev_server: false,
+          created_at: now,
+          updated_at: now,
+        })
+        .run();
+    }
+    return id;
+  }
+
+  it('каталог задачи есть, чекаута нет → true; чекаут появился → false', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'issues-detail-'));
+    roots.push(root);
+    const db = createDb(':memory:');
+    const app = buildApp(db, { workspaceRoot: root });
+    openApps.push(app);
+    const id = seedDraft(db, [APP_URL]);
+    mkdirSync(join(root, id), { recursive: true });
+
+    const missing = await app.inject({
+      method: 'GET',
+      url: `${ROUTE_PATH}/${id}`,
+    });
+
+    expect(missing.statusCode).toBe(200);
+    expect(missing.json().workspace_missing).toBe(true);
+
+    mkdirSync(join(root, id, 'app', '.git'), { recursive: true });
+
+    const present = await app.inject({
+      method: 'GET',
+      url: `${ROUTE_PATH}/${id}`,
+    });
+
+    expect(present.statusCode).toBe(200);
+    expect(present.json().workspace_missing).toBe(false);
+  });
+
+  it('одна репа склонирована, вторая нет → true', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'issues-detail-'));
+    roots.push(root);
+    const db = createDb(':memory:');
+    const app = buildApp(db, { workspaceRoot: root });
+    openApps.push(app);
+    const id = seedDraft(db, [APP_URL, LIB_URL]);
+    mkdirSync(join(root, id, 'app', '.git'), { recursive: true });
+
+    const response = await app.inject({
+      method: 'GET',
+      url: `${ROUTE_PATH}/${id}`,
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json().workspace_missing).toBe(true);
+  });
+
+  it('задача без сохранённых реп → false, каталога нет', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'issues-detail-'));
+    roots.push(root);
+    const db = createDb(':memory:');
+    const app = buildApp(db, { workspaceRoot: root });
+    openApps.push(app);
+    const id = seedDraft(db, []);
+
+    const response = await app.inject({
+      method: 'GET',
+      url: `${ROUTE_PATH}/${id}`,
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json().workspace_missing).toBe(false);
   });
 });

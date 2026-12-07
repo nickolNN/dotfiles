@@ -9,7 +9,8 @@ import {
 } from '@testing-library/react';
 import type { Issue, Iteration, StepRunWithLog } from '@issue-resolver/shared';
 import TaskDetail from './TaskDetail';
-import { TaskStatus, StepRunStatus } from '@issue-resolver/shared';
+import { POLL_INTERVAL_MS } from './task-detail/useStatusPoll';
+import { TaskStatus, StepRunStatus, SyntheticDevopsContext } from '@issue-resolver/shared';
 
 const DEVOPS_SESSION = 'issue.issue-1.devops';
 
@@ -25,6 +26,7 @@ function makeIssue(overrides: Partial<Issue> = {}): Issue {
         branch_name: 'main',
         create_mr: false,
         bootstrap_enabled: true,
+        dev_server: true,
         created_at: '2026-10-09T00:00:00.000Z',
         updated_at: '2026-10-09T00:00:00.000Z',
       },
@@ -203,6 +205,7 @@ describe('TaskDetail — DevOps задачи', () => {
             ...makeIssue().repositories[0],
             id: 'repo-2',
             repository_url: 'https://example.com/acme/web.git',
+            dev_server: false,
           },
         ],
       }),
@@ -357,5 +360,119 @@ describe('TaskDetail — DevOps задачи', () => {
     render(<TaskDetail issueId="issue-1" />);
 
     expect(await screen.findByTestId('devops-expand')).toBeInTheDocument();
+  });
+
+  it('только синтетический маркер: причина показана, лога по-прежнему нет', async () => {
+    const fetchMock = stubFetch({
+      devopsStatus: () =>
+        jsonResponse({
+          status: 'idle',
+          notice: {
+            context: SyntheticDevopsContext.dev_server_restart,
+            feedback: 'Нет свободных dev-портов в окне процесса 5175–5199',
+            at: '2026-12-04T07:04:31.000Z',
+          },
+        }),
+      devopsRun: () => notFoundResponse(),
+    });
+    render(<TaskDetail issueId="issue-1" />);
+
+    const notice = await screen.findByTestId('devops-notice');
+    expect(notice.textContent).toMatch(
+      /Не удалось перезапустить dev-сервер: Нет свободных dev-портов в окне процесса 5175–5199/,
+    );
+    expect(screen.getByTestId('devops-idle')).toBeInTheDocument();
+    expect(screen.queryByTestId('devops-failed')).toBeNull();
+    expect(screen.queryByTestId('devops-expand')).toBeNull();
+
+    const runRequests = fetchMock.mock.calls.filter(([input]) =>
+      String(input).endsWith('/devops/run'),
+    );
+    expect(runRequests).toHaveLength(0);
+  });
+});
+
+function devopsRunRequests(fetchMock: ReturnType<typeof vi.fn>): number {
+  return fetchMock.mock.calls.filter(([input]) =>
+    String(input).endsWith('/devops/run'),
+  ).length;
+}
+
+describe('TaskDetail — подтяжка завершённого DevOps-прогона', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('один терминальный прогон подтягивается один раз за несколько поллингов', async () => {
+    const status = {
+      status: 'success',
+      runId: 'run-1',
+      updatedAt: '2026-10-09T00:01:00.000Z',
+    };
+    const fetchMock = stubFetch({
+      devopsStatus: () => jsonResponse(status),
+      devopsRun: () => jsonResponse(makeRunLog()),
+    });
+    vi.useFakeTimers();
+    render(<TaskDetail issueId="issue-1" />);
+
+    for (let poll = 0; poll < 5; poll += 1) {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+      });
+    }
+
+    expect(devopsRunRequests(fetchMock)).toBe(1);
+    expect(screen.getByTestId('devops-expand')).toBeInTheDocument();
+  });
+
+  it('изменение updatedAt подтягивает лог заново', async () => {
+    let status = {
+      status: 'success',
+      runId: 'run-1',
+      updatedAt: '2026-10-09T00:01:00.000Z',
+    };
+    const fetchMock = stubFetch({
+      devopsStatus: () => jsonResponse(status),
+      devopsRun: () => jsonResponse(makeRunLog()),
+    });
+    vi.useFakeTimers();
+    render(<TaskDetail issueId="issue-1" />);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+    });
+    expect(devopsRunRequests(fetchMock)).toBe(1);
+
+    status = { ...status, updatedAt: '2026-10-09T00:02:00.000Z' };
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+    });
+    expect(devopsRunRequests(fetchMock)).toBe(2);
+  });
+
+  it('смена runId подтягивает лог заново, даже если updatedAt совпадает', async () => {
+    let status = {
+      status: 'success',
+      runId: 'run-1',
+      updatedAt: '2026-10-09T00:01:00.000Z',
+    };
+    const fetchMock = stubFetch({
+      devopsStatus: () => jsonResponse(status),
+      devopsRun: () => jsonResponse(makeRunLog()),
+    });
+    vi.useFakeTimers();
+    render(<TaskDetail issueId="issue-1" />);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+    });
+    expect(devopsRunRequests(fetchMock)).toBe(1);
+
+    status = { ...status, runId: 'run-2' };
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+    });
+    expect(devopsRunRequests(fetchMock)).toBe(2);
   });
 });

@@ -4,11 +4,16 @@ import {
   createStepOutput,
   createStepRun,
   updateStepRun,
-} from '../db/step-runs.repo';
+} from '../repositories/step-runs.repo';
 import {
   getRepositoryByUrl,
+  getRepositoryTestCredentials,
   updateRepositoryRunInstructions,
-} from '../db/repositories.repo';
+} from '../repositories/repositories.repo';
+import {
+  getIssueRepositoryInstructions,
+  setIssueRepositoryRunInstructions,
+} from '../repositories/issue-repositories.repo';
 import { RunInstructionsStatus } from '@issue-resolver/shared';
 import type { StepRunStore } from './iteration/contracts';
 import type { RunInstructionsPort } from './prepare-workspace';
@@ -22,38 +27,57 @@ export function dbStepRunStore(db: Db): StepRunStore {
   };
 }
 
-export function dbRunInstructionsStore(db: Db): RunInstructionsPort {
-  const warnUnmatched = (
-    url: string,
-    status: RunInstructionsStatus,
-    matched: boolean,
-  ): void => {
-    if (matched) return;
+function writeInstructions(
+  db: Db,
+  issueRepositoryId: string,
+  instructions: string | null,
+  status: RunInstructionsStatus,
+): void {
+  const row = getIssueRepositoryInstructions(db, issueRepositoryId);
+  if (
+    !setIssueRepositoryRunInstructions(db, issueRepositoryId, {
+      instructions,
+      status,
+    })
+  ) {
     console.warn(
-      `run instructions not saved: no repository row matches ${JSON.stringify(url)} (status ${status})`,
+      `run instructions not saved: no issue repository ${JSON.stringify(issueRepositoryId)}`,
     );
-  };
+    return;
+  }
+  if (row) {
+    updateRepositoryRunInstructions(db, row.repository_url, {
+      instructions,
+      status,
+    });
+  }
+}
 
+export function dbRunInstructionsStore(db: Db): RunInstructionsPort {
   return {
-    getStatus: (url) => getRepositoryByUrl(db, url)?.runInstructionsStatus,
-    getInstructions: (url) => getRepositoryByUrl(db, url)?.runInstructions ?? null,
-    saveGenerated: (url, instructions) =>
-      warnUnmatched(
-        url,
+    getStatus: (issueRepositoryId) => {
+      const row = getIssueRepositoryInstructions(db, issueRepositoryId);
+      if (!row) return undefined;
+      if (row.run_instructions_status !== RunInstructionsStatus.unknown) {
+        return row.run_instructions_status;
+      }
+      return getRepositoryByUrl(db, row.repository_url)?.runInstructionsStatus;
+    },
+    getInstructions: (issueRepositoryId) => {
+      const row = getIssueRepositoryInstructions(db, issueRepositoryId);
+      if (!row) return null;
+      if (row.run_instructions) return row.run_instructions;
+      return getRepositoryByUrl(db, row.repository_url)?.runInstructions ?? null;
+    },
+    getCredentials: (repoUrl) => getRepositoryTestCredentials(db, repoUrl),
+    saveGenerated: (issueRepositoryId, instructions) =>
+      writeInstructions(
+        db,
+        issueRepositoryId,
+        instructions,
         RunInstructionsStatus.generated,
-        updateRepositoryRunInstructions(db, url, {
-          instructions,
-          status: RunInstructionsStatus.generated,
-        }),
       ),
-    saveFailed: (url) =>
-      warnUnmatched(
-        url,
-        RunInstructionsStatus.failed,
-        updateRepositoryRunInstructions(db, url, {
-          instructions: null,
-          status: RunInstructionsStatus.failed,
-        }),
-      ),
+    saveFailed: (issueRepositoryId) =>
+      writeInstructions(db, issueRepositoryId, null, RunInstructionsStatus.failed),
   };
 }

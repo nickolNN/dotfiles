@@ -1,11 +1,18 @@
 import type {
+  DevopsNotice,
   IssueRunKind,
   RunStatusPayload,
   StepRun,
+  SyntheticDevopsContext,
 } from '@issue-resolver/shared';
-import { RunState, StepRunStatus } from '@issue-resolver/shared';
+import {
+  RunState,
+  StepRunStatus,
+  SYNTHETIC_DEVOPS_CONTEXTS,
+} from '@issue-resolver/shared';
 import type { Db } from '../../db/client';
-import { getLatestStepRunForIssue, updateStepRun } from '../../db/step-runs.repo';
+import type { SyntheticDevopsRunRow } from '../../repositories/step-runs.repo';
+import { updateStepRun } from '../../repositories/step-runs.repo';
 import { isSessionStale, quietMinutes } from '../../pi/session-liveness';
 
 export async function abortStaleRun(
@@ -31,6 +38,22 @@ export function statusFromRun(
   if (run.status === StepRunStatus.success) return RunState.success;
   if (run.status === StepRunStatus.failed) return RunState.failed;
   return RunState.running;
+}
+
+const SYNTHETIC_CONTEXT_VALUES: readonly string[] = SYNTHETIC_DEVOPS_CONTEXTS;
+
+function isSyntheticContext(value: string): value is SyntheticDevopsContext {
+  return SYNTHETIC_CONTEXT_VALUES.includes(value);
+}
+
+export function syntheticDevopsNotice(
+  marker: SyntheticDevopsRunRow | null,
+): DevopsNotice | null {
+  if (!marker || !isSyntheticContext(marker.context)) return null;
+  if (marker.status !== StepRunStatus.failed) return null;
+  const feedback = (marker.feedback ?? '').trim();
+  if (!feedback) return null;
+  return { context: marker.context, feedback, at: marker.updated_at };
 }
 
 export function runStatusPayload(

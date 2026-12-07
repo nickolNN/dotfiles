@@ -2,15 +2,18 @@ import type { SavedRepo } from '@issue-resolver/shared';
 import { inputClass, labelClass } from './formStyles';
 
 export interface RepoRowData {
+  id?: string;
   repo_id: string;
   repository_url?: string;
   base_branch: string;
   bootstrap_enabled: boolean;
+  dev_server?: boolean;
+  create_mr?: boolean;
   branches: string[];
   branchesLoading: boolean;
 }
 
-interface RepoRowProps {
+export interface RepoRowProps {
   repo: RepoRowData;
   index: number;
   savedRepos: SavedRepo[];
@@ -19,7 +22,11 @@ interface RepoRowProps {
   onUpdateBranch: (index: number, value: string) => void;
   onToggleBootstrap: (index: number) => void;
   onRemove: (index: number) => void;
+  onSelectDevServer?: (index: number) => void;
+  onToggleMr?: (index: number) => void;
 }
+
+const DEV_SERVER_RADIO = 'issue-dev-server-row';
 
 function branchOptionsFor(repo: RepoRowData): string[] {
   if (repo.base_branch.length === 0) return [];
@@ -42,6 +49,8 @@ export default function RepoRow({
   onUpdateBranch,
   onToggleBootstrap,
   onRemove,
+  onSelectDevServer,
+  onToggleMr,
 }: RepoRowProps) {
   const selectedRepo = savedRepos.find((item) => item.id === repo.repo_id);
   const branchOptions = branchOptionsFor(repo);
@@ -152,6 +161,42 @@ export default function RepoRow({
           </span>
           Dev сервер
         </button>
+        {onSelectDevServer !== undefined && (
+          <label
+            className="flex items-center gap-2 text-sm text-[#00FF41]/80"
+            title={
+              repo.bootstrap_enabled === false
+                ? 'Доступно только при включённом тумблере «Dev сервер»'
+                : 'Показывать порт dev-сервера этой задачи в этой строке'
+            }
+          >
+            <input
+              type="radio"
+              name={DEV_SERVER_RADIO}
+              data-testid={`repo-dev-server-${index}`}
+              checked={repo.dev_server === true}
+              disabled={repo.bootstrap_enabled === false}
+              onChange={() => onSelectDevServer(index)}
+              className="h-4 w-4 accent-[#00FF41]"
+            />
+            dev-сервер задачи
+          </label>
+        )}
+        {onToggleMr !== undefined && (
+          <label
+            className="flex items-center gap-2 text-sm text-[#00FF41]/80"
+            title="Создавать merge request для этого репозитория"
+          >
+            <input
+              type="checkbox"
+              data-testid={`repo-mr-${index}`}
+              checked={repo.create_mr === true}
+              onChange={() => onToggleMr(index)}
+              className="h-4 w-4 accent-[#00FF41]"
+            />
+            MR
+          </label>
+        )}
       </div>
     </div>
   );

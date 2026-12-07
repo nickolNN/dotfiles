@@ -10,7 +10,7 @@ import {
 import { installDependencies } from './install';
 import { DEFAULT_ORIGINALS_ROOT } from './paths';
 import { prepareRepos } from './prepare';
-import { devServerTimeoutMs, gitTimeoutMs } from './timeouts';
+import { devServerTimeoutMs, gitCloneTimeoutMs, gitTimeoutMs } from './timeouts';
 import type {
   DevServerStartResult,
   GitCommitInput,
@@ -18,6 +18,7 @@ import type {
   GitPrepareInput,
   GitPrepareResult,
   GitService,
+  InstallProgressReporter,
   RepoChangeDigest,
 } from './types';
 
@@ -29,16 +30,20 @@ export class GitCliService implements GitService {
     exec: GitExecFile = defaultGitExecFile,
     timeoutMs: number = gitTimeoutMs(),
     private readonly devServerTimeout: number = devServerTimeoutMs(),
+    transferTimeoutMs: number = gitCloneTimeoutMs(),
   ) {
-    this.ctx = createGitContext(exec, timeoutMs);
+    this.ctx = createGitContext(exec, timeoutMs, transferTimeoutMs);
   }
 
   prepare(input: GitPrepareInput): Promise<GitPrepareResult> {
     return prepareRepos(this.ctx, this.originalsRoot, input);
   }
 
-  installDependencies(repoPaths: string[]): Promise<void> {
-    return installDependencies(this.ctx, repoPaths);
+  installDependencies(
+    repoPaths: string[],
+    onRepoProgress?: InstallProgressReporter,
+  ): Promise<void> {
+    return installDependencies(this.ctx, repoPaths, onRepoProgress);
   }
 
   commitAndPush(input: GitCommitInput): Promise<GitCommitResult> {

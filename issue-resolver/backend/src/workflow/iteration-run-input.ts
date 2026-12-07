@@ -2,12 +2,14 @@ import { eq } from 'drizzle-orm';
 import type { Iteration } from '@issue-resolver/shared';
 import { TaskStatus } from '@issue-resolver/shared';
 import type { Db } from '../db/client';
-import { listAttachableRelPaths } from '../db/issue-files.repo';
+import { getRepositoryTestCredentials } from '../repositories/repositories.repo';
+import { listAttachableRelPaths } from '../repositories/issue-files.repo';
 import { issues } from '../db/schema';
 import { DEFAULT_WORKSPACE_ROOT } from '../workspace/paths';
 import { dbStepRunStore } from './db-adapters';
 import type {
   IterationTerminalOutcome,
+  IterationResume,
   RunIterationInput,
   WorkflowDeps,
 } from './iteration/contracts';
@@ -66,6 +68,7 @@ export async function buildRunIterationInput(
   deps: IterationRunDeps,
   input: RunIssueIterationInput,
   iteration: Iteration,
+  resume?: IterationResume,
 ): Promise<RunIterationInput> {
   const workspaceRoot = deps.workspaceRoot ?? DEFAULT_WORKSPACE_ROOT;
   const jiraText = await fetchJiraText(
@@ -85,6 +88,12 @@ export async function buildRunIterationInput(
       .from(issues)
       .where(eq(issues.id, input.issue.id))
       .get()?.port ?? null;
+  const devRepo = input.repositories.find(
+    (repo) => repo.dev_server === true,
+  );
+  const credentials = devRepo
+    ? getRepositoryTestCredentials(db, devRepo.repository_url)
+    : null;
 
   return {
     issue: input.issue,
@@ -101,5 +110,14 @@ export async function buildRunIterationInput(
     previousOutcome,
     attachmentPaths,
     devServerPort,
+    credentials,
+    ...(resume
+      ? {
+          resumeFromStep: resume.fromStep,
+          resumeFeedback: resume.feedback,
+          resumePlan: resume.plan,
+          resumeExecution: resume.execution,
+        }
+      : {}),
   };
 }

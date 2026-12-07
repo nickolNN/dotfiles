@@ -1,6 +1,6 @@
 export { GitCliService } from './cli';
 export { FakeGitService } from './fake';
-export { devServerTimeoutMs, gitTimeoutMs } from './timeouts';
+export { devServerTimeoutMs, gitCloneTimeoutMs, gitTimeoutMs } from './timeouts';
 export {
   DEFAULT_ORIGINALS_ROOT,
   gitCachePath,

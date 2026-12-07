@@ -49,9 +49,21 @@ function refinedPlanText(
   expandedPlan: ExpandedPlan | null,
   fallback: string | null,
 ): string | null {
-  if (!expandedPlan) return fallback;
-  if (!expandedPlan.truncated) return expandedPlan.text;
-  return `${expandedPlan.text}\n[plan.md is longer than ${REFINED_PLAN_CHAR_LIMIT} characters — read the full brief from plan.md in the working folder]`;
+  return expandedPlan ? expandedPlan.text : fallback;
+}
+
+function truncationNotice(
+  expandedPlan: ExpandedPlan,
+): string {
+  const outside = expandedPlan.omitted;
+  if (outside.length === 0) {
+    return `plan.md длиннее ${REFINED_PLAN_CHAR_LIMIT} символов — в промпт исполнителя вошла шапка брифа до границы раздела, остальное он читает из plan.md.`;
+  }
+  const listed = `${outside
+    .slice(0, 3)
+    .map((title) => `«${title}»`)
+    .join(', ')}${outside.length > 3 ? ' и другие' : ''}`;
+  return `plan.md длиннее ${REFINED_PLAN_CHAR_LIMIT} символов — в промпт исполнителя вошла шапка брифа до границы раздела; вне промпта ${outside.length} раздел(ов): ${listed}, остальное исполнитель читает из plan.md.`;
 }
 
 export async function applyRefineReport(
@@ -65,14 +77,14 @@ export async function applyRefineReport(
   for (const message of planShapeWarnings(expandedPlan?.text ?? null)) {
     notice(deps, issueId, iterationId, stepRunId, SessionNoticeLevel.warning, message);
   }
-  if (expandedPlan?.truncated) {
+  if (expandedPlan !== null && expandedPlan.truncated) {
     notice(
       deps,
       issueId,
       iterationId,
       stepRunId,
       SessionNoticeLevel.warning,
-      `plan.md длиннее ${REFINED_PLAN_CHAR_LIMIT} символов — в промпт исполнителя вошло начало брифа, полный план он читает из plan.md.`,
+      truncationNotice(expandedPlan),
     );
   }
 

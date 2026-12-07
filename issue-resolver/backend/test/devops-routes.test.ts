@@ -3,17 +3,26 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { SessionEvent, SSEEvent } from '@issue-resolver/shared';
-import { SessionAddress } from '@issue-resolver/shared';
+import {
+  PipelineStep,
+  SessionAddress,
+  StepRunStatus,
+  SyntheticDevopsContext,
+} from '@issue-resolver/shared';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Db } from '../src/db/client';
 import { createDb } from '../src/db/client';
-import { issueRepositories, issues, repositories } from '../src/db/schema';
+import {
+  issueRepositories,
+  issues,
+  repositories,
+  stepRuns,
+} from '../src/db/schema';
 import { FakeContainerController } from '../src/docker/controller';
 import { FakeGitService } from '../src/git/service';
 import { FakePiRunner } from '../src/pi/runner';
 import { InMemoryStepSessionRegistry } from '../src/pi/session-registry';
 import { FakeMrClient } from '../src/pr/mr';
-import { InMemorySseHub } from '../src/sse/hub';
 import type { SseHub } from '../src/sse/hub';
 import type { DevOpsAgent, DevOpsResult } from '../src/workflow/devops';
 import type { DevOpsFactory } from '../src/workflow/engine';
@@ -288,6 +297,307 @@ describe('GET /issues/:id/devops/status', () => {
     });
     expect(response.statusCode).toBe(404);
   });
+
+  it('синтетический маркер правки репозиториев не становится прогоном DevOps', async () => {
+    const db = createDb(':memory:');
+    const root = tempRoot();
+    const issueId = seedIssue(db);
+    const app = makeApp(db, { workspaceRoot: root });
+    const realRunId = seedDevopsRun(db, issueId, {
+      attempt: 1,
+      status: StepRunStatus.success,
+      context: 'post-prepare',
+      at: '2026-06-01T10:00:00.000Z',
+    });
+    seedDevopsRun(db, issueId, {
+      attempt: 2,
+      status: StepRunStatus.failed,
+      context: SyntheticDevopsContext.repos_edited,
+      feedback: 'git clone --bare … timed out after 300000ms',
+      at: '2026-06-01T11:00:00.000Z',
+    });
+
+    const response = await app.inject({
+      method: 'GET',
+      url: `${ENDPOINT}/${issueId}/devops/status`,
+    });
+    const payload = response.json() as StatusPayload & { runId?: string };
+    expect(payload.runId).toBe(realRunId);
+    expect(payload.status).toBe('success');
+    expect(payload.feedback ?? '').not.toContain('timed out');
+  });
+
+  it('маркер отказа dev-сервера тоже не затемняет статус', async () => {
+    const db = createDb(':memory:');
+    const root = tempRoot();
+    const issueId = seedIssue(db);
+    const app = makeApp(db, { workspaceRoot: root });
+    const realRunId = seedDevopsRun(db, issueId, {
+      attempt: 1,
+      status: StepRunStatus.success,
+      context: 'manual',
+      at: '2026-06-01T10:00:00.000Z',
+    });
+    seedDevopsRun(db, issueId, {
+      attempt: 2,
+      status: StepRunStatus.failed,
+      context: SyntheticDevopsContext.dev_server_restart,
+      feedback: 'Нет свободных dev-портов',
+      at: '2026-06-01T11:00:00.000Z',
+    });
+
+    const response = await app.inject({
+      method: 'GET',
+      url: `${ENDPOINT}/${issueId}/devops/run`,
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json().id).toBe(realRunId);
+  });
+
+  it('маркер — единственная строка: status остаётся idle, notice отдаёт причину', async () => {
+    const db = createDb(':memory:');
+    const root = tempRoot();
+    const issueId = seedIssue(db);
+    const app = makeApp(db, { workspaceRoot: root });
+    seedDevopsRun(db, issueId, {
+      attempt: 1,
+      status: StepRunStatus.failed,
+      context: SyntheticDevopsContext.dev_server_restart,
+      feedback: 'Нет свободных dev-портов в окне процесса 5175–5199',
+      at: '2026-06-01T11:00:00.000Z',
+      updatedAt: '2026-06-01T11:05:00.000Z',
+    });
+
+    const response = await app.inject({
+      method: 'GET',
+      url: `${ENDPOINT}/${issueId}/devops/status`,
+    });
+    expect(response.statusCode).toBe(200);
+    const payload = response.json() as StatusPayload;
+    expect(Object.keys(payload).sort()).toEqual(['notice', 'status']);
+    expect(payload.status).toBe('idle');
+    expect(payload.notice).toEqual({
+      context: SyntheticDevopsContext.dev_server_restart,
+      feedback: 'Нет свободных dev-портов в окне процесса 5175–5199',
+      at: '2026-06-01T11:05:00.000Z',
+    });
+  });
+
+  it('без синтетической строки ответ не получает нового ключа', async () => {
+    const db = createDb(':memory:');
+    const root = tempRoot();
+    const issueId = seedIssue(db);
+    const app = makeApp(db, { workspaceRoot: root });
+    seedDevopsRun(db, issueId, {
+      attempt: 1,
+      status: StepRunStatus.failed,
+      context: 'manual',
+      feedback: 'app: нет package.json',
+      at: '2026-06-01T10:00:00.000Z',
+    });
+
+    const response = await app.inject({
+      method: 'GET',
+      url: `${ENDPOINT}/${issueId}/devops/status`,
+    });
+    const payload = response.json() as StatusPayload;
+    expect(Object.keys(payload).sort()).toEqual([
+      'feedback',
+      'finishedAt',
+      'runId',
+      'runStatus',
+      'startedAt',
+      'status',
+      'updatedAt',
+    ]);
+    expect(payload).not.toHaveProperty('notice');
+  });
+
+  it('маркер не становится прогоном: /devops/run остаётся 404', async () => {
+    const db = createDb(':memory:');
+    const root = tempRoot();
+    const issueId = seedIssue(db);
+    const app = makeApp(db, { workspaceRoot: root });
+    seedDevopsRun(db, issueId, {
+      attempt: 1,
+      status: StepRunStatus.failed,
+      context: SyntheticDevopsContext.repos_edited,
+      feedback: 'git clone --bare … timed out',
+      at: '2026-06-01T11:00:00.000Z',
+    });
+
+    const run = await app.inject({
+      method: 'GET',
+      url: `${ENDPOINT}/${issueId}/devops/run`,
+    });
+    expect(run.statusCode).toBe(404);
+
+    const status = await app.inject({
+      method: 'GET',
+      url: `${ENDPOINT}/${issueId}/devops/status`,
+    });
+    expect(status.json() as StatusPayload).toMatchObject({ status: 'idle' });
+  });
+
+  it('новейший успешный repos-edited маркер подавляет старую ошибку перезапуска: последнее автоматическое действие задачи завершилось чисто, поэтому прошлая ошибка остаётся историей таймлайна', async () => {
+    const db = createDb(':memory:');
+    const root = tempRoot();
+    const issueId = seedIssue(db);
+    const app = makeApp(db, { workspaceRoot: root });
+    seedDevopsRun(db, issueId, {
+      attempt: 1,
+      status: StepRunStatus.failed,
+      context: SyntheticDevopsContext.repos_edited,
+      feedback: 'git clone --bare … timed out',
+      at: '2026-06-01T10:00:00.000Z',
+    });
+    seedDevopsRun(db, issueId, {
+      attempt: 2,
+      status: StepRunStatus.success,
+      context: SyntheticDevopsContext.repos_edited,
+      at: '2026-06-01T11:00:00.000Z',
+    });
+
+    const response = await app.inject({
+      method: 'GET',
+      url: `${ENDPOINT}/${issueId}/devops/status`,
+    });
+    expect(response.json() as StatusPayload).not.toHaveProperty('notice');
+  });
+
+  it('маркер не в статусе failed остаётся без предупреждения', async () => {
+    const db = createDb(':memory:');
+    const root = tempRoot();
+    const issueId = seedIssue(db);
+    const app = makeApp(db, { workspaceRoot: root });
+    seedDevopsRun(db, issueId, {
+      attempt: 1,
+      status: StepRunStatus.running,
+      context: SyntheticDevopsContext.repos_edited,
+      feedback: 'остался текст от прошлой попытки',
+      at: '2026-06-01T11:00:00.000Z',
+    });
+
+    const response = await app.inject({
+      method: 'GET',
+      url: `${ENDPOINT}/${issueId}/devops/status`,
+    });
+    expect(response.json() as StatusPayload).toEqual({ status: 'idle' });
+  });
+
+  it('из двух маркеров берётся последний по created_at (при равенстве по rowid), а не по updated_at: updated_at только отдаётся в notice как at, но не упорядочивает', async () => {
+    const db = createDb(':memory:');
+    const root = tempRoot();
+    const issueId = seedIssue(db);
+    const app = makeApp(db, { workspaceRoot: root });
+    seedDevopsRun(db, issueId, {
+      attempt: 1,
+      status: StepRunStatus.failed,
+      context: SyntheticDevopsContext.repos_edited,
+      feedback: 'старая ошибка, записанная позже всех',
+      at: '2026-06-01T10:00:00.000Z',
+      updatedAt: '2026-06-01T12:00:00.000Z',
+    });
+    seedDevopsRun(db, issueId, {
+      attempt: 2,
+      status: StepRunStatus.failed,
+      context: SyntheticDevopsContext.dev_server_restart,
+      feedback: 'свежая ошибка',
+      at: '2026-06-01T11:00:00.000Z',
+      updatedAt: '2026-06-01T11:30:00.000Z',
+    });
+
+    const response = await app.inject({
+      method: 'GET',
+      url: `${ENDPOINT}/${issueId}/devops/status`,
+    });
+    expect((response.json() as StatusPayload).notice).toEqual({
+      context: SyntheticDevopsContext.dev_server_restart,
+      feedback: 'свежая ошибка',
+      at: '2026-06-01T11:30:00.000Z',
+    });
+  });
+
+  it('синтетический контекст на другом шаге игнорируется', async () => {
+    const db = createDb(':memory:');
+    const root = tempRoot();
+    const issueId = seedIssue(db);
+    const app = makeApp(db, { workspaceRoot: root });
+    seedDevopsRun(db, issueId, {
+      attempt: 1,
+      status: StepRunStatus.failed,
+      context: SyntheticDevopsContext.repos_edited,
+      feedback: 'строка шага resolve, не devops',
+      at: '2026-06-01T10:00:00.000Z',
+      step: PipelineStep.resolve,
+    });
+
+    const response = await app.inject({
+      method: 'GET',
+      url: `${ENDPOINT}/${issueId}/devops/status`,
+    });
+    expect(response.json() as StatusPayload).toEqual({ status: 'idle' });
+  });
+
+  it('notice идёт рядом с реальным прогоном, не меняя его статуса', async () => {
+    const db = createDb(':memory:');
+    const root = tempRoot();
+    const issueId = seedIssue(db);
+    const app = makeApp(db, { workspaceRoot: root });
+    const realRunId = seedDevopsRun(db, issueId, {
+      attempt: 1,
+      status: StepRunStatus.failed,
+      context: 'manual',
+      feedback: 'app: нет package.json',
+      at: '2026-06-01T10:00:00.000Z',
+    });
+    seedDevopsRun(db, issueId, {
+      attempt: 2,
+      status: StepRunStatus.failed,
+      context: SyntheticDevopsContext.repos_edited,
+      feedback: 'git clone --bare … timed out',
+      at: '2026-06-01T11:00:00.000Z',
+    });
+
+    const response = await app.inject({
+      method: 'GET',
+      url: `${ENDPOINT}/${issueId}/devops/status`,
+    });
+    const payload = response.json() as StatusPayload;
+    expect(payload.status).toBe('failed');
+    expect(payload.runId).toBe(realRunId);
+    expect(payload.feedback).toBe('app: нет package.json');
+    expect(payload.notice?.feedback).toContain('timed out');
+  });
+
+  it('при равном created_at маркеров решает rowid: успех, вставленный вторым, подавляет ошибку', async () => {
+    const db = createDb(':memory:');
+    const root = tempRoot();
+    const issueId = seedIssue(db);
+    const app = makeApp(db, { workspaceRoot: root });
+    const same = '2026-06-01T11:00:00.000Z';
+
+    seedDevopsRun(db, issueId, {
+      attempt: 1,
+      status: StepRunStatus.failed,
+      context: SyntheticDevopsContext.repos_edited,
+      feedback: 'клон оборвался на полсекунде',
+      at: same,
+    });
+    seedDevopsRun(db, issueId, {
+      attempt: 2,
+      status: StepRunStatus.success,
+      context: SyntheticDevopsContext.repos_edited,
+      at: same,
+    });
+
+    const response = await app.inject({
+      method: 'GET',
+      url: `${ENDPOINT}/${issueId}/devops/status`,
+    });
+
+    expect(response.json() as StatusPayload).toEqual({ status: 'idle' });
+  });
 });
 
 describe('GET /issues/:id/devops/run', () => {
@@ -360,12 +670,56 @@ describe('GET /issues/:id/devops/run', () => {
     expect(stepEvents.length).toBeGreaterThan(0);
     expect(sse.events.some((event) => event.type === 'log')).toBe(true);
   });
+
+  it('при равном created_at прогонов решает rowid: отдаётся второй вставленный', async () => {
+    const db = createDb(':memory:');
+    const root = tempRoot();
+    const issueId = seedIssue(db);
+    const app = makeApp(db, { workspaceRoot: root });
+    const same = '2026-06-01T12:00:00.000Z';
+
+    seedDevopsRun(db, issueId, {
+      attempt: 1,
+      status: StepRunStatus.success,
+      context: 'manual',
+      at: same,
+    });
+    const second = seedDevopsRun(db, issueId, {
+      attempt: 2,
+      status: StepRunStatus.failed,
+      context: 'post-prepare',
+      feedback: 'app: нет package.json',
+      at: same,
+    });
+
+    const run = await app.inject({
+      method: 'GET',
+      url: `${ENDPOINT}/${issueId}/devops/run`,
+    });
+
+    expect(run.statusCode).toBe(200);
+    expect((run.json() as { id: string }).id).toBe(second);
+
+    const status = await app.inject({
+      method: 'GET',
+      url: `${ENDPOINT}/${issueId}/devops/status`,
+    });
+    const payload = status.json() as StatusPayload;
+
+    expect(payload.runId).toBe(second);
+    expect(payload.status).toBe('failed');
+  });
 });
 
 type StatusPayload = {
   status: 'idle' | 'running' | 'success' | 'failed';
   runId?: string;
   feedback?: string;
+  notice?: {
+    context: string;
+    feedback: string;
+    at: string;
+  };
 };
 
 async function waitForStatus(
@@ -383,4 +737,35 @@ async function waitForStatus(
     return last.status === expected;
   });
   return last;
+}
+
+function seedDevopsRun(
+  db: Db,
+  issueId: string,
+  run: {
+    attempt: number;
+    status: StepRunStatus;
+    context: string;
+    at: string;
+    feedback?: string;
+    updatedAt?: string;
+    step?: PipelineStep;
+  },
+): string {
+  const id = randomUUID();
+  db.insert(stepRuns)
+    .values({
+      id,
+      issue_id: issueId,
+      iteration_id: null,
+      step: run.step ?? PipelineStep.devops,
+      attempt: run.attempt,
+      status: run.status,
+      context: run.context,
+      feedback: run.feedback ?? null,
+      created_at: run.at,
+      updated_at: run.updatedAt ?? run.at,
+    })
+    .run();
+  return id;
 }

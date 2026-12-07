@@ -154,7 +154,7 @@ describe('GET /issues — список', () => {
     const { app, db } = makeApp();
     const issueId = insertIssue(db, {
       title: 'С итерациями',
-      status: 'pending', // устаревший денормализованный статус
+      status: 'pending',
     });
 
     const base = {

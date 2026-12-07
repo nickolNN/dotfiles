@@ -8,6 +8,7 @@ import { registerIssueAttachments } from './issues/attachments';
 import { issuesContext } from './issues/context';
 import { registerIssueCreate } from './issues/issue-create';
 import { registerIssueCrud } from './issues/issue-crud';
+import { registerIssueRepositories } from './issues/repositories';
 import { registerIssueStart } from './issues/issue-start';
 import { registerIssueDevops } from './issues/devops';
 import { registerIssueIterations } from './issues/iterations';
@@ -25,6 +26,7 @@ export async function issuesRoutes(
   const ctx = issuesContext(app, db, deps, jira, service);
 
   registerIssueCrud(ctx);
+  registerIssueRepositories(ctx);
   registerIssueRuntime(ctx);
   registerIssueJira(ctx);
   registerIssueArtifacts(ctx);

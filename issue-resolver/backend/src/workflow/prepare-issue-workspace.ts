@@ -17,7 +17,8 @@ import type { SseHub } from '../sse/hub';
 import { issues, iterations } from '../db/schema';
 import type { Db } from '../db/client';
 import { allocateDevPort, releaseIssueDevPorts } from '../port-allocator';
-import { updateTagRunInstructions } from '../db/tags.repo';
+import { listClaimedDevPorts } from '../repositories/dev-ports.repo';
+import { updateTagRunInstructions } from '../repositories/tags.repo';
 import {
   DEFAULT_WORKSPACE_ROOT,
   workspaceContainerDirFor,
@@ -34,8 +35,7 @@ import {
 import {
   devServerResponds,
   excludeInfraFiles,
-  isProcessAlive,
-  readDevServerPid,
+  readOwnedDevServerPid,
   startRepoDevServer,
 } from './dev-server';
 import { installWorkspaceHelpers } from './workspace-helpers';
@@ -58,9 +58,11 @@ export async function prepareIssueWorkspace(
     issueId: string;
     iterationId: string;
     repositories: Array<{
+      id: string;
       repository_url: string;
       base_branch: string;
       bootstrap_enabled?: boolean;
+      dev_server?: boolean;
     }>;
   },
 ): Promise<GitPrepareResult['repoWorkspaces']> {
@@ -97,10 +99,10 @@ export async function prepareIssueWorkspace(
   }
 
   const devRepo = deps.devopsFactory
-    ? repos.find((repo) => repo.bootstrap_enabled !== false)
+    ? repos.find((repo) => repo.dev_server === true)
     : undefined;
   const devServerPort = devRepo
-    ? await allocateDevPort(input.issueId)
+    ? await allocateDevPort(input.issueId, listClaimedDevPorts(db, input.issueId))
     : undefined;
 
   const {
@@ -160,6 +162,7 @@ export async function prepareIssueWorkspace(
   };
 
   const prepStart = nowIso();
+  let devServerProblem: string | null = null;
   db.update(issues)
     .set({ status: TaskStatus.preparing, updated_at: prepStart })
     .where(eq(issues.id, input.issueId))
@@ -180,13 +183,16 @@ export async function prepareIssueWorkspace(
 
     if (devServerPort !== undefined && devRepo) {
       const repoName = extractRepoNameFromUrl(devRepo.repository_url);
-      const adopted = readDevServerPid(workspaceDir, repoName);
+      const adopted = readOwnedDevServerPid(workspaceDir, repoName);
       const pid =
-        adopted !== null &&
-        isProcessAlive(adopted) &&
-        (await devServerResponds(devServerPort, 2, 250))
+        adopted !== null && (await devServerResponds(devServerPort, 2, 250))
           ? adopted
-          : startRepoDevServer(workspaceDir, repoName, devServerPort);
+          : startRepoDevServer(
+              workspaceDir,
+              repoName,
+              devServerPort,
+              input.issueId,
+            );
       if (pid !== null) {
         db.update(issues)
           .set({ dev_server_port: devServerPort, dev_server_pid: pid })
@@ -194,6 +200,12 @@ export async function prepareIssueWorkspace(
           .run();
       } else {
         releaseIssueDevPorts(input.issueId);
+        db.update(issues)
+          .set({ dev_server_port: null, dev_server_pid: null })
+          .where(eq(issues.id, input.issueId))
+          .run();
+        devServerProblem = `dev server не запущен: нет ${repoName}/DEV_SERVER.sh`;
+        console.error(`prepare: ${devServerProblem} (issue=${input.issueId})`);
       }
     }
 
@@ -219,12 +231,20 @@ export async function prepareIssueWorkspace(
     await finishDevopsSession(db, deps, devopsSession, {
       issueId: input.issueId,
       status: StepRunStatus.success,
-      summary: 'DevOps completed during workspace preparation',
+      summary:
+        devServerProblem === null
+          ? 'DevOps completed during workspace preparation'
+          : `DevOps: инструкции есть, ${devServerProblem}`,
+      feedback: devServerProblem,
     });
 
     return prepared;
   } catch (error) {
     releaseIssueDevPorts(input.issueId);
+    db.update(issues)
+      .set({ dev_server_port: null, dev_server_pid: null })
+      .where(eq(issues.id, input.issueId))
+      .run();
     console.error('workspace preparation failed', error);
     const failedAt = nowIso();
     const message = messageOf(error);

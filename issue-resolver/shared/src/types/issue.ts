@@ -10,6 +10,7 @@ export interface IssueRepository {
   branch_name: string;
   create_mr: boolean;
   bootstrap_enabled: boolean;
+  dev_server: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -39,6 +40,7 @@ export interface Issue {
   source?: string | null;
   tag_id?: string | null;
   dev_server_port?: number | null;
+  dev_server_pid?: number | null;
   description?: string;
   desired_result?: DesiredResult;
   repositories: IssueRepository[];
@@ -61,6 +63,7 @@ export interface RepositoryInput {
   base_branch: string;
   create_mr?: boolean;
   bootstrap_enabled?: boolean;
+  dev_server?: boolean;
 }
 
 export interface SavedRepositoryInput {
@@ -69,11 +72,26 @@ export interface SavedRepositoryInput {
   base_branch?: string;
   create_mr?: boolean;
   bootstrap_enabled?: boolean;
+  dev_server?: boolean;
 }
 
 export type CreateIssueRepositoryInput =
   | RepositoryInput
   | SavedRepositoryInput;
+
+export const RepositoriesEditCode = Object.freeze({
+  busy: 'busy',
+  devops_active: 'devops_active',
+  duplicate: 'duplicate',
+  path_collision: 'path_collision',
+  unknown_branch: 'unknown_branch',
+  multiple_dev_servers: 'multiple_dev_servers',
+} as const);
+export type RepositoriesEditCode =
+  (typeof RepositoriesEditCode)[keyof typeof RepositoriesEditCode];
+
+export const REPOSITORIES_EDIT_CODES: readonly RepositoriesEditCode[] =
+  Object.freeze(Object.values(RepositoriesEditCode));
 
 export interface CreateIssueRequest {
   title?: string;

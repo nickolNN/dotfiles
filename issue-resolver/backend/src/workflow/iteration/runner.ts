@@ -1,4 +1,4 @@
-import type { ExecutionPlan } from '@issue-resolver/shared';
+import type { ExecutionPlan, SessionEvent } from '@issue-resolver/shared';
 import {
   MAX_PIPELINE_ATTEMPTS,
   MAX_SELF_RETRIES,
@@ -11,6 +11,7 @@ import {
   nextStepDecision,
 } from '@issue-resolver/shared';
 import { previousAttemptFeedback, type PrTarget } from '../prompts';
+import { stepEvent } from '../sse-events';
 import { RefineGateKind } from './refine-gate';
 import {
   resolveAgentStallTimeoutMs,
@@ -65,13 +66,16 @@ export async function runIteration(
     iteration.steps.length > 0 ? iteration.steps : issue.pipelineSteps;
   const steps = canonicalStepOrder(rawSteps);
 
-  let stepIndex = 0;
+  let stepIndex = input.resumeFromStep
+    ? Math.max(0, steps.indexOf(input.resumeFromStep))
+    : 0;
   let attempt = 1;
   let pipelineAttempt = 1;
   let stepRetries = 0;
-  let feedback: string | null = null;
-  let refinedPlan: string | null = null;
-  let refinedExecution: ExecutionPlan | null = null;
+  let refineAutonomous = false;
+  let feedback: string | null = input.resumeFeedback ?? null;
+  let refinedPlan: string | null = input.resumePlan ?? null;
+  let refinedExecution: ExecutionPlan | null = input.resumeExecution ?? null;
   const agentTimeoutMs = input.agentTimeoutMs ?? resolveAgentTimeoutMs();
   const agentStallMs = input.agentStallTimeoutMs ?? resolveAgentStallTimeoutMs();
   const maxExecutors = maxExecutorsFor(iteration.worker_count);
@@ -119,6 +123,8 @@ export async function runIteration(
     const thinkingLevel =
       (input.step_thinking_levels?.[step] ?? input.thinking_level) || undefined;
 
+    const autonomous = refineAutonomous && step === PipelineStep.refine;
+    if (step !== PipelineStep.refine) refineAutonomous = false;
     const attemptOutcome = await runStepAttempt(plan, {
       step,
       attempt,
@@ -127,6 +133,7 @@ export async function runIteration(
       refinedExecution,
       model,
       thinkingLevel,
+      autonomous,
     });
     if (attemptOutcome.kind === 'crashed') {
       const maxSelf = MAX_SELF_RETRIES[step] ?? 0;
@@ -145,6 +152,22 @@ export async function runIteration(
 
     const { stepRun, result, report, status, agentWorkingDir } =
       attemptOutcome.attempt;
+
+    const parkNeedsInput = (): RunIterationResult => {
+      const summary =
+        report?.summary?.trim() ||
+        `Шаг ${step} остановился и ждёт вашего решения.`;
+      const question: SessionEvent = {
+        type: 'question',
+        id: `needs-input-${stepRun.id}`,
+        method: 'editor',
+        title: `Шаг ${step} ждёт вашего решения`,
+        message: summary,
+      };
+      deps.sse.publish(stepEvent(issue.id, iteration.id, stepRun.id, question));
+      void deps.store.appendStepRunEvent(stepRun.id, question);
+      return finishNeedsInput();
+    };
 
     if (step === PipelineStep.refine && status === StepRunStatus.success) {
       const gate = await applyRefineGate({
@@ -177,7 +200,7 @@ export async function runIteration(
     }
 
     if (status === StepRunStatus.needs_input) {
-      return finishNeedsInput();
+      return parkNeedsInput();
     }
 
     if (status === StepRunStatus.failed && SELF_RETRY_STEPS.has(step)) {
@@ -220,8 +243,14 @@ export async function runIteration(
         stepIndex = steps.indexOf(PipelineStep.resolve);
         stepRetries = 0;
         break;
-      case StepTransitionKind.needs_input:
-        return finishNeedsInput();
+      case StepTransitionKind.replan:
+        feedback = previousAttemptFeedback(step, report);
+        attempt = decision.attempt;
+        pipelineAttempt = decision.attempt;
+        stepIndex = steps.indexOf(PipelineStep.refine);
+        stepRetries = 0;
+        refineAutonomous = true;
+        break;
       case StepTransitionKind.iteration_failed:
         return finish(TaskStatus.failed);
     }

@@ -1,4 +1,5 @@
 import { SESSION_STALE_MS } from "@issue-resolver/shared";
+import { RepositoriesEditCode } from "../../api/client";
 import { PipelineStep } from "@issue-resolver/shared";
 import {
   StepRunStatus,
@@ -76,3 +77,20 @@ export const REPORT_STALE_MS = SESSION_STALE_MS;
 export const REPORT_POLL_FAILURES = 3;
 
 export const CYCLE_MODEL_ID = "__cycle__";
+
+export const CODE_HINTS: Record<RepositoriesEditCode, string> = {
+  [RepositoriesEditCode.busy]:
+    'Задача занята итерацией — состав репозиториев менять нельзя.',
+  [RepositoriesEditCode.devops_active]:
+    'Выполняется DevOps-прогон — состав репозиториев менять нельзя.',
+  [RepositoriesEditCode.duplicate]: 'Такой репозиторий уже есть в списке.',
+  [RepositoriesEditCode.path_collision]:
+    'Репозитории занимают одну и ту же папку в рабочей директории.',
+  [RepositoriesEditCode.unknown_branch]:
+    'Такой ветки в репозитории нет — выбери другую.',
+  [RepositoriesEditCode.multiple_dev_servers]:
+    'Dev-сервер можно выбрать только для одного репозитория.',
+};
+
+export const MALFORMED_BODY_HINT =
+  'Сервер принял изменения, но тело ответа не разобрано: поле';

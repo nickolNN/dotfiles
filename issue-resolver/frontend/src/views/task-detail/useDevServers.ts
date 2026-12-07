@@ -44,7 +44,11 @@ export function useDevServers({ issueId, setState }: UseDevServersInput) {
               ...current,
               data: {
                 ...current.data,
-                issue: { ...current.data.issue, dev_server_port: null },
+                issue: {
+                  ...current.data.issue,
+                  dev_server_port: null,
+                  dev_server_pid: null,
+                },
               },
             }
           : current,

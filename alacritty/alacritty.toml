@@ -22,3 +22,19 @@ shell = { program = "/bin/zsh", args = ["-l", "-c", "tmux attach || tmux"] }
 [window.dimensions]
 columns = 150
 lines = 50
+
+# Alacritty matches bindings by the character the layout produces, so the
+# default Cmd+V/Cmd+C stop matching once a non-Latin layout is active and the
+# keystroke leaks into the pty as a literal character. Add the Cyrillic variants
+# only — the Latin ones are already handled by the defaults.
+# NOTE: alacritty lowercases `key` on load AND matches every hit, so listing
+# `V` next to `v` or `М` next to `м` fires the action twice.
+[[keyboard.bindings]]
+key = "м"
+mods = "Command"
+action = "Paste"
+
+[[keyboard.bindings]]
+key = "с"
+mods = "Command"
+action = "Copy"

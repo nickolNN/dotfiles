@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { SessionEvent } from '../api/session-events';
+import { parseSessionEvent } from '../api/sse/guards';
 import SessionView from './SessionView';
 
 afterEach(() => {
@@ -59,7 +60,7 @@ describe('SessionView — события полного pi-паритета (Pha
     const banners = screen.getAllByTestId('session-compaction');
     expect(banners).toHaveLength(2);
     expect(banners[0]).toHaveAttribute('data-state', 'start');
-    expect(banners[0]).toHaveTextContent('threshold');
+    expect(banners[0]).toHaveTextContent('порог');
     expect(banners[1]).toHaveAttribute('data-state', 'end');
     expect(screen.getByTestId('session-compaction-summary')).toHaveTextContent(
       'сжали историю',
@@ -121,6 +122,68 @@ describe('SessionView — события полного pi-паритета (Pha
     expect(notices[0]).toHaveTextContent('rate limited');
     expect(notices[1]).toHaveAttribute('data-success', 'false');
     expect(notices[1]).toHaveTextContent('gave up');
+  });
+
+  it('retry_start суммаризации показывает source и reason', () => {
+    const events: SessionEvent[] = [
+      {
+        type: 'retry_start',
+        kind: 'summarization',
+        attempt: null,
+        maxAttempts: null,
+        delayMs: null,
+        errorMessage: null,
+        source: 'branchSummary',
+        reason: 'overflow',
+      },
+    ];
+    render(<SessionView events={events} />);
+
+    const notice = screen.getByTestId('session-retry');
+    expect(notice).toHaveTextContent('суммаризация');
+    expect(notice).toHaveTextContent('резюме ветки');
+    expect(notice).toHaveTextContent('переполнение');
+    expect(notice).not.toHaveTextContent('попытка');
+  });
+
+  it('scheduled + attempt_start суммаризации → одна строка с попыткой и причиной', () => {
+    const events: SessionEvent[] = [
+      {
+        type: 'retry_start',
+        kind: 'summarization',
+        attempt: 2,
+        maxAttempts: 3,
+        delayMs: 1500,
+        errorMessage: 'terminated',
+        source: null,
+        reason: null,
+      },
+      {
+        type: 'retry_start',
+        kind: 'summarization',
+        attempt: null,
+        maxAttempts: null,
+        delayMs: null,
+        errorMessage: null,
+        source: 'compaction',
+        reason: 'threshold',
+      },
+      {
+        type: 'retry_end',
+        kind: 'summarization',
+        success: null,
+        attempt: null,
+        finalError: null,
+      },
+    ];
+    render(<SessionView events={events} />);
+
+    const notices = screen.getAllByTestId('session-retry');
+    expect(notices).toHaveLength(2);
+    expect(notices[0]).toHaveTextContent('попытка 2/3');
+    expect(notices[0]).toHaveTextContent('terminated');
+    expect(notices[0]).toHaveTextContent('компакция');
+    expect(notices[0]).toHaveTextContent('порог');
   });
 
   it('queue → чип с количеством и текстами в title', () => {
@@ -355,7 +418,7 @@ describe('SessionView — события полного pi-паритета (Pha
     expect(screen.getByTestId('session-compaction')).toHaveTextContent(
       'контекст сжимается',
     );
-    expect(screen.getByTestId('session-compaction')).toHaveTextContent('manual');
+    expect(screen.getByTestId('session-compaction')).toHaveTextContent('вручную');
 
     rerender(
       <SessionView
@@ -376,6 +439,96 @@ describe('SessionView — события полного pi-паритета (Pha
     expect(screen.getByTestId('session-compaction')).toHaveTextContent(
       'сжато с',
     );
+  });
+
+  it('две попытки суммаризации → две строки, каждая со своей подписью', () => {
+    const events: SessionEvent[] = [
+      {
+        type: 'retry_start',
+        kind: 'summarization',
+        attempt: 1,
+        maxAttempts: 3,
+        delayMs: 800,
+        errorMessage: 'terminated',
+        source: null,
+        reason: null,
+      },
+      {
+        type: 'retry_start',
+        kind: 'summarization',
+        attempt: null,
+        maxAttempts: null,
+        delayMs: null,
+        errorMessage: null,
+        source: 'compaction',
+        reason: 'threshold',
+      },
+      {
+        type: 'retry_start',
+        kind: 'summarization',
+        attempt: 2,
+        maxAttempts: 3,
+        delayMs: 1600,
+        errorMessage: 'overloaded',
+        source: null,
+        reason: null,
+      },
+      {
+        type: 'retry_start',
+        kind: 'summarization',
+        attempt: null,
+        maxAttempts: null,
+        delayMs: null,
+        errorMessage: null,
+        source: 'branchSummary',
+        reason: null,
+      },
+      {
+        type: 'retry_end',
+        kind: 'summarization',
+        success: null,
+        attempt: null,
+        finalError: null,
+      },
+    ];
+    render(<SessionView events={events} />);
+
+    const notices = screen.getAllByTestId('session-retry');
+    expect(notices).toHaveLength(3);
+    expect(notices[0]).toHaveTextContent('попытка 1/3');
+    expect(notices[0]).toHaveTextContent('через 800ms');
+    expect(notices[0]).toHaveTextContent('terminated');
+    expect(notices[0]).toHaveTextContent('компакция');
+    expect(notices[0]).toHaveTextContent('порог');
+    expect(notices[0]).not.toHaveTextContent('резюме ветки');
+    expect(notices[1]).toHaveTextContent('попытка 2/3');
+    expect(notices[1]).toHaveTextContent('через 1600ms');
+    expect(notices[1]).toHaveTextContent('overloaded');
+    expect(notices[1]).toHaveTextContent('резюме ветки');
+    expect(notices[1]).not.toHaveTextContent('порог');
+    expect(notices[1]).not.toHaveTextContent('компакция');
+    expect(notices[2]).toHaveAttribute('data-state', 'end');
+  });
+
+  it('retry_start с неизвестным источником переживает разбор без подписи', () => {
+    const parsed = parseSessionEvent({
+      type: 'retry_start',
+      kind: 'summarization',
+      attempt: 1,
+      maxAttempts: 2,
+      delayMs: 500,
+      errorMessage: 'terminated',
+      source: 'branchImport',
+      reason: 'nightly',
+    });
+    if (!parsed) throw new Error('событие отброшено на разборе');
+    render(<SessionView events={[parsed]} />);
+
+    const notice = screen.getByTestId('session-retry');
+    expect(notice).toHaveTextContent('попытка 1/2');
+    expect(notice).not.toHaveTextContent('branchImport');
+    expect(notice).not.toHaveTextContent('nightly');
+    expect(notice).not.toHaveTextContent('undefined');
   });
 
   it('queue recall: кнопка возвращает текст через onRecallQueued', () => {

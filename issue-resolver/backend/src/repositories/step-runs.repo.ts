@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { parseSessionStats, type PipelineStep, type SessionEvent, type SessionStats, type StepOutput, type StepRun, StepRunStatus, type StepRunWithLog } from '@issue-resolver/shared';
-import { and, asc, desc, eq, getTableColumns, sql } from 'drizzle-orm';
+import { parseSessionStats, PipelineStep, type SessionEvent, type SessionStats, type StepOutput, type StepRun, StepRunStatus, type StepRunWithLog } from '@issue-resolver/shared';
+import { and, asc, count, desc, eq, getTableColumns, inArray, notInArray, sql } from 'drizzle-orm';
+import { SYNTHETIC_DEVOPS_CONTEXTS } from '@issue-resolver/shared';
 import { capSessionEvents } from '../pi/session-events-cap';
-import type { Db } from './client';
-import { nowIso, parseJsonColumn } from './rows';
-import { iterations, stepOutputs, stepRuns } from './schema';
+import type { Db } from '../db/client';
+import { nowIso, parseJsonColumn } from '../db/rows';
+import { iterations, stepOutputs, stepRuns } from '../db/schema';
 
 function issueIdOfIteration(db: Db, iterationId: string): string | null {
   const row = db
@@ -93,18 +94,19 @@ function toStepRunWithLog(row: StepRunWithLogRow): StepRunWithLog {
   };
 }
 
-export async function createStepRun(
+function insertStepRun(
   db: Db,
   input: CreateStepRunInput,
-): Promise<StepRun> {
+  caller: string,
+  status: StepRunStatus,
+  feedback: string | null,
+): StepRun {
   const now = nowIso();
   const issueId =
     input.issueId ??
     (input.iterationId ? issueIdOfIteration(db, input.iterationId) : null);
   if (!issueId) {
-    throw new Error(
-      'createStepRun: issueId обязателен для прогона вне итерации',
-    );
+    throw new Error(`${caller}: issueId обязателен для прогона вне итерации`);
   }
   const row: StepRun = {
     id: randomUUID(),
@@ -112,15 +114,36 @@ export async function createStepRun(
     iteration_id: input.iterationId,
     step: input.step,
     attempt: input.attempt,
-    status: StepRunStatus.pending,
+    status,
     context: input.context,
-    feedback: null,
+    feedback,
     created_at: now,
     updated_at: now,
   };
 
   db.insert(stepRuns).values(row).run();
   return row;
+}
+
+export async function createStepRun(
+  db: Db,
+  input: CreateStepRunInput,
+): Promise<StepRun> {
+  return insertStepRun(db, input, 'createStepRun', StepRunStatus.pending, null);
+}
+
+export async function createFailedStepRun(
+  db: Db,
+  input: CreateStepRunInput,
+  feedback: string,
+): Promise<StepRun> {
+  return insertStepRun(
+    db,
+    input,
+    'createFailedStepRun',
+    StepRunStatus.failed,
+    feedback,
+  );
 }
 
 export async function updateStepRun(
@@ -200,6 +223,59 @@ export async function getLatestStepRunForIssue(
       .from(stepRuns)
       .where(and(eq(stepRuns.issue_id, issueId), eq(stepRuns.step, step)))
       .orderBy(desc(stepRuns.created_at), desc(sql`rowid`))
+      .limit(1)
+      .get() ?? null
+  );
+}
+
+export async function getLatestDevopsRun(
+  db: Db,
+  issueId: string,
+): Promise<StepRun | null> {
+  const filters = [
+    eq(stepRuns.issue_id, issueId),
+    eq(stepRuns.step, PipelineStep.devops),
+    notInArray(stepRuns.context, [...SYNTHETIC_DEVOPS_CONTEXTS]),
+  ];
+  return (
+    db
+      .select()
+      .from(stepRuns)
+      .where(and(...filters))
+      .orderBy(desc(stepRuns.created_at), desc(sql`rowid`))
+      .limit(1)
+      .get() ?? null
+  );
+}
+
+export interface SyntheticDevopsRunRow {
+  context: string;
+  status: StepRunStatus;
+  feedback: string | null;
+  updated_at: string;
+}
+
+export async function getLatestSyntheticDevopsRun(
+  db: Db,
+  issueId: string,
+): Promise<SyntheticDevopsRunRow | null> {
+  const filters = [
+    eq(stepRuns.issue_id, issueId),
+    eq(stepRuns.step, PipelineStep.devops),
+    inArray(stepRuns.context, [...SYNTHETIC_DEVOPS_CONTEXTS]),
+  ];
+  return (
+    db
+      .select({
+        context: stepRuns.context,
+        status: stepRuns.status,
+        feedback: stepRuns.feedback,
+        updated_at: stepRuns.updated_at,
+      })
+      .from(stepRuns)
+      .where(and(...filters))
+      .orderBy(desc(stepRuns.created_at), desc(sql`rowid`))
+      .limit(1)
       .get() ?? null
   );
 }
@@ -258,4 +334,18 @@ export async function getStepRunWithLog(
     .get();
 
   return row ? toStepRunWithLog(row) : null;
+}
+
+export async function countStepRunsForIssueStep(
+  db: Db,
+  issueId: string,
+  step: PipelineStep,
+): Promise<number> {
+  const row = db
+    .select({ n: count() })
+    .from(stepRuns)
+    .where(and(eq(stepRuns.issue_id, issueId), eq(stepRuns.step, step)))
+    .get();
+
+  return row?.n ?? 0;
 }

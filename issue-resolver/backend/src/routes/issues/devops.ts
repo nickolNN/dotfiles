@@ -1,18 +1,23 @@
 import {
   IssueRunKind,
-  PipelineStep,
   RunState,
   SessionAddress,
 } from '@issue-resolver/shared';
 import type { IssuesContext } from './context';
 import {
-  getLatestStepRunForIssue,
+  getLatestDevopsRun,
+  getLatestSyntheticDevopsRun,
   getStepRunWithLog,
-} from '../../db/step-runs.repo';
+} from '../../repositories/step-runs.repo';
 import { isDevopsRunActive, runDevopsAgent } from '../../workflow/run-iteration.service';
 import { ROUTE_PATH } from './paths';
 import { badRequest, conflict, notFound } from '../params';
-import { abortStaleRun, runStatusPayload, statusFromRun } from './latest-run';
+import {
+  abortStaleRun,
+  runStatusPayload,
+  statusFromRun,
+  syntheticDevopsNotice,
+} from './latest-run';
 
 export function registerIssueDevops(ctx: IssuesContext): void {
   const { app, db, deps, service, config } = ctx;
@@ -60,7 +65,7 @@ export function registerIssueDevops(ctx: IssuesContext): void {
         return notFound(reply, 'issue not found');
       }
 
-      const run = await getLatestStepRunForIssue(db, id, PipelineStep.devops);
+      const run = await getLatestDevopsRun(db, id);
       const active = isDevopsRunActive(id);
       await abortStaleRun(db, run, {
         label: IssueRunKind.devops,
@@ -68,10 +73,14 @@ export function registerIssueDevops(ctx: IssuesContext): void {
         now: Date.now(),
       });
       const status = statusFromRun(run, active) ?? RunState.idle;
+      const notice = syntheticDevopsNotice(
+        await getLatestSyntheticDevopsRun(db, id),
+      );
 
       return {
         status,
         ...runStatusPayload(run),
+        ...(notice ? { notice } : {}),
       };
     },
   );
@@ -83,7 +92,7 @@ export function registerIssueDevops(ctx: IssuesContext): void {
       if (!service.getIssue(db, config, id)) {
         return notFound(reply, 'issue not found');
       }
-      const run = await getLatestStepRunForIssue(db, id, PipelineStep.devops);
+      const run = await getLatestDevopsRun(db, id);
       if (!run) {
         return notFound(reply, 'devops run not found');
       }

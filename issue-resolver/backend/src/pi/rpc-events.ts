@@ -3,6 +3,7 @@ import {
   StepReportStatus,
   num,
   CompactionReason,
+  SummarizationRetrySource,
   type SessionCost,
   type SessionEvent,
   type SessionQuestion,
@@ -57,6 +58,8 @@ export interface RpcEvent {
   reason?: unknown;
   errorMessage?: unknown;
   source?: unknown;
+  extensionPath?: unknown;
+  event?: unknown;
   attempt?: unknown;
   maxAttempts?: unknown;
   delayMs?: unknown;
@@ -135,12 +138,24 @@ const COMPACTION_REASONS: ReadonlySet<string> = new Set(
   Object.values(CompactionReason),
 );
 
-function isCompactionReason(value: unknown): value is CompactionReason {
+export function isCompactionReason(
+  value: unknown,
+): value is CompactionReason {
   return typeof value === 'string' && COMPACTION_REASONS.has(value);
 }
 
 export const compactionReason = (value: unknown): CompactionReason =>
   isCompactionReason(value) ? value : CompactionReason.manual;
+
+const SUMMARIZATION_SOURCES: ReadonlySet<string> = new Set(
+  Object.values(SummarizationRetrySource),
+);
+
+export function isSummarizationSource(
+  value: unknown,
+): value is SummarizationRetrySource {
+  return typeof value === 'string' && SUMMARIZATION_SOURCES.has(value);
+}
 
 export const questionAnswerText = (payload: UiResponsePayload): string => {
   if (payload.value !== undefined) return payload.value;
@@ -184,6 +199,20 @@ export function errorEventMessage(event: RpcEvent): string {
     if (value instanceof Error) return value.message;
   }
   return 'pi reported an error';
+}
+
+export function extensionErrorText(event: RpcEvent): string {
+  const error =
+    typeof event.error === 'string' && event.error.length > 0
+      ? event.error
+      : 'unknown error';
+  const origin = [
+    typeof event.extensionPath === 'string' && event.extensionPath.length > 0
+      ? event.extensionPath.split(/[\\/]/).pop() ?? ''
+      : '',
+    typeof event.event === 'string' && event.event.length > 0 ? event.event : '',
+  ].filter((part) => part.length > 0);
+  return origin.length === 0 ? error : `${origin.join(' in ')}: ${error}`;
 }
 
 export function thinkingContentText(content: unknown): string | null {

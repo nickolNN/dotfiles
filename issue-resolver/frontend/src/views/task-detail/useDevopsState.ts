@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   IssueRunKind,
   RunState,
@@ -12,7 +12,11 @@ import {
   type DevopsStatus,
 } from "../../api/client";
 import { messageOf } from "../../lib/errors";
-import { hydrateLaggingRun, useStatusPoll } from "./useStatusPoll";
+import {
+  hydrateLaggingRun,
+  runHydrationKey,
+  useStatusPoll,
+} from "./useStatusPoll";
 
 export function useDevopsState(issueId: string | null | undefined) {
   const [devopsRunning, setDevopsRunning] = useState(false);
@@ -23,6 +27,7 @@ export function useDevopsState(issueId: string | null | undefined) {
   );
   const [devopsRunLog, setDevopsRunLog] = useState<StepRunWithLog | null>(null);
   const [devopsExpanded, setDevopsExpanded] = useState(false);
+  const devopsRunKeyRef = useRef<string | null>(null);
   const devopsPollRef = useStatusPoll<DevopsStatus>({
     enabled: Boolean(issueId),
     fetch: () => getDevopsStatus(issueId as string),
@@ -30,11 +35,13 @@ export function useDevopsState(issueId: string | null | undefined) {
       setDevopsError(null);
       setDevopsStatusInfo(next);
       setDevopsRunning(next.status === RunState.running);
-      if (next.status !== RunState.running) {
+      if (next.status !== RunState.running && next.runId) {
         hydrateLaggingRun(
           () => getDevopsRun(issueId as string),
           ctx,
           setDevopsRunLog,
+          devopsRunKeyRef,
+          runHydrationKey(next),
         );
       }
     },
@@ -47,6 +54,7 @@ export function useDevopsState(issueId: string | null | undefined) {
     setDevopsError(null);
     setDevopsStatusInfo(null);
     setDevopsRunLog(null);
+    devopsRunKeyRef.current = null;
     setDevopsExpanded(false);
   }
 

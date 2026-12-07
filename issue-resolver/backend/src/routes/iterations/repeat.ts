@@ -2,11 +2,12 @@ import { isIterationActive, TaskStatus } from '@issue-resolver/shared';
 import { and, eq } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import type { Db } from '../../db/client';
-import { insertMany, listByIteration } from '../../db/issue-files.repo';
-import { listIssueRepositories } from '../../db/issue-repositories.repo';
+import { insertMany, listByIteration } from '../../repositories/issue-files.repo';
+import { listIssueRepositories } from '../../repositories/issue-repositories.repo';
 import { issues, iterations } from '../../db/schema';
 import { getIssueRow } from '../../issues/queries';
 import type { IterationRunDeps } from '../../workflow/run-iteration.service';
+import { startNextPendingIteration } from '../../workflow/iteration-queue';
 import {
   createNextIteration,
   startIterationIssue,
@@ -125,6 +126,14 @@ export async function iterationRepeatRoutes(
           .where(eq(issues.id, it.issue_id))
           .run();
       }
+
+      void startNextPendingIteration(db, deps, it.issue_id).catch((error) =>
+        console.error(
+          `[queue] startNextPendingIteration failed for issue ${it.issue_id}`,
+          error,
+        ),
+      );
+
       return reply.status(200).send({ ...it, status: TaskStatus.pending });
     },
   );

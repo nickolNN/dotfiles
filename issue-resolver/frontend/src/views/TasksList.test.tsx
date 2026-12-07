@@ -9,7 +9,9 @@ import {
   within,
 } from '@testing-library/react';
 import type { Issue, Iteration, SavedRepo, SessionStats, StepRunWithLog } from '@issue-resolver/shared';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import TasksList from './TasksList';
+import { queryKeys } from '../lib/query-keys';
 import { TaskStatus, StepRunStatus, RepoConnectionStatus, RunInstructionsStatus } from '@issue-resolver/shared';
 
 function makeIssue(id: string, title: string): Issue {
@@ -45,6 +47,7 @@ function makeSavedRepo(
     writeAccess: true,
     runInstructions: null,
     runInstructionsStatus,
+    testCredentials: null,
     createdAt: '2026-10-09T00:00:00.000Z',
     updatedAt: '2026-10-09T00:00:00.000Z',
   };
@@ -64,6 +67,7 @@ function makeRepoIssue(
       branch_name: 'main',
       create_mr: false,
       bootstrap_enabled: true,
+      dev_server: false,
       created_at: '2026-10-09T00:00:00.000Z',
       updated_at: '2026-10-09T00:00:00.000Z',
     })),
@@ -246,6 +250,7 @@ describe('TasksList', () => {
           branch_name: 'feature/KLA-5672',
           create_mr: false,
           bootstrap_enabled: false,
+          dev_server: false,
           created_at: '2026-10-09T00:00:00.000Z',
           updated_at: '2026-10-09T00:00:00.000Z',
         },
@@ -255,6 +260,7 @@ describe('TasksList', () => {
           branch_name: 'dev',
           create_mr: false,
           bootstrap_enabled: false,
+          dev_server: false,
           created_at: '2026-10-09T00:00:00.000Z',
           updated_at: '2026-10-09T00:00:00.000Z',
         },
@@ -820,6 +826,71 @@ describe('TasksList', () => {
     expect(screen.getByText('First task')).toBeInTheDocument();
   });
 
+  it('долгая очистка workspace после удаления записи БД не даёт ложный тайм-аут', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((_input: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.method === 'DELETE') {
+          return Promise.resolve({
+            ok: true,
+            status: 202,
+            json: async () => ({ ok: true }),
+          });
+        }
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => [makeIssue('1', 'First task')],
+        });
+      }),
+    );
+    vi.stubGlobal('confirm', vi.fn().mockReturnValue(true));
+
+    render(<TasksList />);
+    await screen.findByText('First task');
+
+    vi.useFakeTimers();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Удалить задачу First task' }),
+    );
+    expect(screen.getByTestId('issue-deleting')).toBeInTheDocument();
+
+    const stream = FakeEventSource.instances.find((source) =>
+      source.url.endsWith('/issues/1/stream'),
+    );
+    act(() => {
+      stream?.emit({
+        type: 'issue_deleting',
+        issueId: '1',
+        data: JSON.stringify({ phase: 'removing_db_record' }),
+        ts: '2026-10-13T00:00:00.000Z',
+      });
+      stream?.emit({
+        type: 'issue_deleting',
+        issueId: '1',
+        data: JSON.stringify({ phase: 'removing_workspace' }),
+        ts: '2026-10-13T00:00:01.000Z',
+      });
+    });
+    act(() => {
+      vi.advanceTimersByTime(60_000);
+    });
+
+    expect(screen.queryByTestId('delete-timeout')).not.toBeInTheDocument();
+    expect(screen.getByTestId('issue-deleting')).toBeInTheDocument();
+
+    act(() => {
+      stream?.emit({
+        type: 'issue_deleted',
+        issueId: '1',
+        data: JSON.stringify({ issueId: '1' }),
+        ts: '2026-10-13T00:00:02.000Z',
+      });
+    });
+    expect(screen.queryByTestId('issue-deleting')).not.toBeInTheDocument();
+    expect(stream?.close).toHaveBeenCalled();
+  });
+
   it('отмена подтверждения не удаляет задачу', async () => {    const deletedUrls: string[] = [];
     vi.stubGlobal(
       'fetch',
@@ -1225,5 +1296,119 @@ describe('TasksList', () => {
     expect(relative.parentElement).toContainElement(
       screen.getByTestId('delete-issue'),
     );
+  });
+});
+
+describe('TasksList — остановка dev-серверов', () => {
+  function devServerIssue(): Issue {
+    return {
+      ...makeIssue('dev-1', 'Task with dev server'),
+      status: TaskStatus.completed,
+      dev_server_port: 5173,
+      dev_server_pid: 4321,
+    };
+  }
+
+  it('стоп гасит бейдж порта и саму кнопку', async () => {
+    const routes = stubRoutedFetch({ issues: [devServerIssue()] });
+
+    render(<TasksList />);
+    await screen.findByTestId('dev-server-port');
+
+    fireEvent.click(screen.getByTestId('stop-dev-servers'));
+
+    await waitFor(() =>
+      expect(screen.queryByTestId('dev-server-port')).toBeNull(),
+    );
+    expect(screen.queryByTestId('stop-dev-servers')).toBeNull();
+    expect(
+      routes.calls.some((url) => url.endsWith('/stop-dev-servers')),
+    ).toBe(true);
+  });
+
+  it('остановка обнуляет пару порт+pid и в кэше списка', async () => {
+    const queryClient = new QueryClient();
+    stubRoutedFetch({ issues: [devServerIssue()] });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <TasksList />
+      </QueryClientProvider>,
+    );
+    await screen.findByTestId('dev-server-port');
+
+    fireEvent.click(screen.getByTestId('stop-dev-servers'));
+    await waitFor(() =>
+      expect(screen.queryByTestId('dev-server-port')).toBeNull(),
+    );
+
+    const cached = queryClient.getQueryData<Issue[]>(queryKeys.issues);
+
+    expect(cached?.[0]?.dev_server_port).toBeNull();
+    expect(cached?.[0]?.dev_server_pid).toBeNull();
+  });
+
+  it('остановка из списка помечает детальную запись кэша устаревшей', async () => {
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(queryKeys.issue('dev-1'), {
+      issue: devServerIssue(),
+      iterations: [],
+    });
+    stubRoutedFetch({ issues: [devServerIssue()] });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <TasksList />
+      </QueryClientProvider>,
+    );
+    await screen.findByTestId('dev-server-port');
+
+    expect(
+      queryClient.getQueryState(queryKeys.issue('dev-1'))?.isInvalidated,
+    ).toBe(false);
+
+    fireEvent.click(screen.getByTestId('stop-dev-servers'));
+
+    await waitFor(() =>
+      expect(
+        queryClient.getQueryState(queryKeys.issue('dev-1'))?.isInvalidated,
+      ).toBe(true),
+    );
+  });
+
+  it('ошибка останова не гасит бейдж и не трогает кэш', async () => {
+    const issue = devServerIssue();
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/stop-dev-servers')) {
+        return Promise.resolve({
+          ok: false,
+          status: 500,
+          json: async () => ({ error: 'не остановилось' }),
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        json: async () => [issue],
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const queryClient = new QueryClient();
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <TasksList />
+      </QueryClientProvider>,
+    );
+    await screen.findByTestId('dev-server-port');
+
+    fireEvent.click(screen.getByTestId('stop-dev-servers'));
+
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(screen.getByTestId('dev-server-port')).toBeInTheDocument();
+    expect(
+      queryClient.getQueryData<Issue[]>(queryKeys.issues)?.[0]?.dev_server_pid,
+    ).toBe(4321);
   });
 });

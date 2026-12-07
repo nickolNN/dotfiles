@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   TaskStatus,
   statusOfIssue,
@@ -8,8 +9,19 @@ import {
 import { eq } from 'drizzle-orm';
 import type { Db } from '../db/client';
 import { issueRepositories, issues, iterations } from '../db/schema';
+import { repoName } from '../git/paths';
+import { isProcessAlive } from '../workflow/dev-server';
 import { workspaceHostDirFor } from '../workspace/paths';
 import { DesiredResult } from '@issue-resolver/shared';
+
+function hasMissingCheckout(
+  hostDir: string,
+  rows: Array<{ repository_url: string }>,
+): boolean {
+  return rows.some(
+    (row) => !existsSync(join(hostDir, repoName(row.repository_url), '.git')),
+  );
+}
 
 export function toIteration(row: typeof iterations.$inferSelect): Iteration {
   return {
@@ -37,7 +49,16 @@ export function toIssue(
   workspaceRoot: string,
 ): Issue {
   const repositories = db
-    .select()
+    .select({
+      id: issueRepositories.id,
+      repository_url: issueRepositories.repository_url,
+      branch_name: issueRepositories.branch_name,
+      create_mr: issueRepositories.create_mr,
+      bootstrap_enabled: issueRepositories.bootstrap_enabled,
+      dev_server: issueRepositories.dev_server,
+      created_at: issueRepositories.created_at,
+      updated_at: issueRepositories.updated_at,
+    })
     .from(issueRepositories)
     .where(eq(issueRepositories.issue_id, row.id))
     .all()
@@ -47,12 +68,34 @@ export function toIssue(
       branch_name: repository.branch_name,
       create_mr: !!repository.create_mr,
       bootstrap_enabled: repository.bootstrap_enabled ?? true,
+      dev_server: repository.dev_server,
       created_at: repository.created_at,
       updated_at: repository.updated_at,
     }));
 
+  const devServerAlive =
+    row.dev_server_pid !== null && isProcessAlive(row.dev_server_pid);
+
+  const hostDir = workspaceHostDirFor(workspaceRoot, row.id);
+
   const iterationRows = db
-    .select()
+    .select({
+      id: iterations.id,
+      issue_id: iterations.issue_id,
+      number: iterations.number,
+      context: iterations.context,
+      review_context: iterations.review_context,
+      is_review_need: iterations.is_review_need,
+      steps: iterations.steps,
+      status: iterations.status,
+      model: iterations.model,
+      step_models: iterations.step_models,
+      thinking_level: iterations.thinking_level,
+      step_thinking_levels: iterations.step_thinking_levels,
+      worker_count: iterations.worker_count,
+      created_at: iterations.created_at,
+      updated_at: iterations.updated_at,
+    })
     .from(iterations)
     .where(eq(iterations.issue_id, row.id))
     .all();
@@ -64,7 +107,8 @@ export function toIssue(
     desired_result: row.desired_result ?? DesiredResult.md,
     jira_issue_url: row.jira_issue_url,
     source: row.source ?? null,
-    dev_server_port: row.dev_server_port ?? null,
+    dev_server_port: devServerAlive ? row.dev_server_port ?? null : null,
+    dev_server_pid: devServerAlive ? row.dev_server_pid : null,
     repositories,
     pipeline_steps: row.pipeline_steps,
     step_models: row.step_models ?? undefined,
@@ -78,7 +122,7 @@ export function toIssue(
       TaskStatus.pending,
     created_at: row.created_at,
     updated_at: row.updated_at,
-    workspace_missing: !existsSync(workspaceHostDirFor(workspaceRoot, row.id)),
+    workspace_missing: hasMissingCheckout(hostDir, repositories),
     worker_count:
       row.worker_count ??
       iterationRows.reduce<typeof iterations.$inferSelect | null>(

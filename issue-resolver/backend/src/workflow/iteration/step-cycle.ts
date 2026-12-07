@@ -20,6 +20,7 @@ export interface StepAttemptArgs {
   refinedExecution: ExecutionPlan | null;
   model?: string;
   thinkingLevel?: ThinkingLevel;
+  autonomous?: boolean;
 }
 
 export interface StepAttempt {
@@ -71,6 +72,7 @@ export async function runStepAttempt(
       refinedExecution: args.refinedExecution,
       model,
       thinkingLevel,
+      autonomous: args.autonomous,
     });
   } catch (error) {
     const message = await recordStepCrash({
@@ -94,6 +96,7 @@ export async function runStepAttempt(
     workspaceHostDir: plan.workspaceHostDir,
     reportsBefore,
     result,
+    autonomous: args.autonomous,
   });
   await deps.store.updateStepRun(stepRun.id, { status });
   await recordStepCompletion({

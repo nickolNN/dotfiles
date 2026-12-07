@@ -36,11 +36,27 @@ describe('stepAgentEnv', () => {
     expect(env.PI_AGENT_ROOM).toBeUndefined();
   });
 
-  it('не ходит в pi.dev: каталог и версия отключены, телеметрия выключена', () => {
+  it('не ходит в pi.dev: каталог и версия отключены', () => {
     const env = stepAgentEnv({ PATH: '/usr/bin' });
 
     expect(env.PI_OFFLINE).toBe('1');
     expect(env.PI_SKIP_VERSION_CHECK).toBe('1');
-    expect(env.PI_TELEMETRY).toBe('0');
+  });
+
+  it('autonomous refine выставляет PI_REFINE_AUTONOMOUS, интерактивный — нет', () => {
+    const autonomous = stepAgentEnv(
+      { PATH: '/usr/bin' },
+      'issue-1',
+      'refine:grilling',
+      true,
+    );
+    expect(autonomous.PI_REFINE_AUTONOMOUS).toBe('1');
+
+    const interactive = stepAgentEnv(
+      { PATH: '/usr/bin' },
+      'issue-1',
+      'refine:grilling',
+    );
+    expect(interactive.PI_REFINE_AUTONOMOUS).toBeUndefined();
   });
 });

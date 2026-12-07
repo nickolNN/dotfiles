@@ -14,6 +14,11 @@ export interface GitPrepareResult {
   repoWorkspaces: { repoUrl: string; path: string; branch: string }[];
 }
 
+export type InstallProgressReporter = (
+  repoPath: string,
+  status: WorkspaceProgressStatus,
+) => void;
+
 export interface GitCommitInput {
   repoPath: string;
   branchName: string;
@@ -40,7 +45,10 @@ export interface RepoChangeDigest {
 
 export interface GitService {
   prepare(input: GitPrepareInput): Promise<GitPrepareResult>;
-  installDependencies(repoPaths: string[]): Promise<void>;
+  installDependencies(
+    repoPaths: string[],
+    onRepoProgress?: InstallProgressReporter,
+  ): Promise<void>;
   commitAndPush(input: GitCommitInput): Promise<GitCommitResult>;
   changeDigest(repoPaths: string[]): Promise<RepoChangeDigest[]>;
   startDevServer(

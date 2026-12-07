@@ -234,7 +234,7 @@ describe('POST /issues — создание черновика (run_immediately:
     const response = await app.inject({
       method: 'POST',
       url: ROUTE_PATH,
-      payload: CREATION_PAYLOAD, // без run_immediately
+      payload: CREATION_PAYLOAD,
     });
 
     expect(response.statusCode).toBe(201);

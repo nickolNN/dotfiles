@@ -3,6 +3,7 @@ import { loadConfig } from './config';
 import { createDb, dbPathFromEnv } from './db/client';
 import { reconcileInterruptedRuns } from './db/reconcile';
 import { buildDepsFromEnv } from './deps';
+import { resumePendingIterations } from './workflow/iteration-queue';
 
 const config = loadConfig();
 for (const [key, val] of Object.entries(config)) {
@@ -25,3 +26,7 @@ try {
   console.error(error);
   process.exit(1);
 }
+
+void resumePendingIterations(db, app.iterationRunDeps).catch((error) =>
+  console.error('[queue] resumePendingIterations failed', error),
+);

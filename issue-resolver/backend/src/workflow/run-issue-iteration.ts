@@ -1,11 +1,12 @@
 import { and, eq } from 'drizzle-orm';
-import { TaskStatus } from '@issue-resolver/shared';
+import { TaskStatus, WorkspaceProgressStatus, WorkspaceProgressStep, isIterationTerminal } from '@issue-resolver/shared';
 import type { Db } from '../db/client';
 import { iterations } from '../db/schema';
 import { DEFAULT_WORKSPACE_ROOT } from '../workspace/paths';
 import { runIteration } from './engine';
 import type {
   IterationTerminalOutcome,
+  IterationResume,
   RunIterationResult,
 } from './iteration/contracts';
 import { startNextPendingIteration } from './iteration-queue';
@@ -28,19 +29,49 @@ import { spawnReportAgent } from './report-spawn';
 import { snapshotIterationResult } from './result-snapshot';
 import type { IterationRunDeps, RunIssueIterationInput } from './service-contracts';
 import { nowIso } from '../db/rows';
+import { messageOf } from '../util/errors';
 
 export async function runIssueIteration(
   db: Db,
   deps: IterationRunDeps,
   input: RunIssueIterationInput,
+  resume?: IterationResume,
 ): Promise<RunIterationResult> {
   const iteration = buildIterationRow(input);
   const workspaceRoot = deps.workspaceRoot ?? DEFAULT_WORKSPACE_ROOT;
 
-  await restartDevServerForIteration(db, deps, input);
+  const stored = db
+    .select({ status: iterations.status })
+    .from(iterations)
+    .where(eq(iterations.id, input.iteration.id))
+    .get();
+  if (stored && isIterationTerminal(stored.status)) {
+    return { iterationStatus: stored.status, needsInput: false };
+  }
+
   markIterationRunning(db, deps, input);
 
-  const runInput = await buildRunIterationInput(db, deps, input, iteration);
+  try {
+    await restartDevServerForIteration(db, deps, input);
+  } catch (error) {
+    console.error('dev server restart failed', {
+      issueId: input.issue.id,
+      iterationId: input.iteration.id,
+      error,
+    });
+    deps.sse.publish({
+      type: 'workspace_progress',
+      issueId: input.issue.id,
+      data: JSON.stringify({
+        step: WorkspaceProgressStep.dev_server,
+        status: WorkspaceProgressStatus.error,
+        message: `dev-сервер не перезапущен: ${messageOf(error)}`,
+      }),
+      ts: nowIso(),
+    });
+  }
+
+  const runInput = await buildRunIterationInput(db, deps, input, iteration, resume);
 
   let result: RunIterationResult;
   let reportOutcome: IterationTerminalOutcome | null = null;
