@@ -75,6 +75,25 @@ function imageGuardExtensionArgs(): string[] {
   return ['--extension', path];
 }
 
+const STEP_RESULT_EXTENSION_CANDIDATES = [
+  'step-result-extension.ts',
+  'step-result-extension.js',
+];
+
+export function stepResultExtensionPath(): string | null {
+  return resolveExtensionPath(STEP_RESULT_EXTENSION_CANDIDATES);
+}
+
+function stepResultExtensionArgs(): string[] {
+  const path = stepResultExtensionPath();
+  if (path === null) {
+    throw new Error(
+      'pi: step has no step_result extension — refusing to spawn a step that cannot end on its own deliverable',
+    );
+  }
+  return ['--extension', path];
+}
+
 function skillArgs(skills: string[] | undefined): string[] {
   if (skills === undefined) return [];
   return ['--no-skills', ...skills.flatMap((dir) => ['--skill', dir])];
@@ -112,6 +131,7 @@ export function stepAgentEnv(
   if (skillAllow !== undefined) env.PI_SKILL_ALLOW = skillAllow;
   if (autonomous) env.PI_REFINE_AUTONOMOUS = '1';
   env.PI_SUBAGENT_SCOPE = 'project';
+  env.PI_SUBAGENT_MAX_CONCURRENCY = '1';
   env.PI_OFFLINE = '1';
   env.PI_SKIP_VERSION_CHECK = '1';
   return env;
@@ -150,6 +170,7 @@ export function sessionArgs(options: PiRunOptions): string[] {
       : []),
     ...ISOLATION_FLAGS,
     ...imageGuardExtensionArgs(),
+    ...stepResultExtensionArgs(),
     ...(options.readOnly ? readOnlyExtensionArgs() : []),
     ...(options.round ? roundExtensionArgs() : []),
     ...skillArgs(options.skills),
@@ -213,6 +234,8 @@ export function spawnRpcSession(launch: RpcLaunchOptions): ChildProcess {
       ...(room ? ['-e', `PI_AGENT_ROOM=${room}`] : []),
       '-e',
       'PI_SUBAGENT_SCOPE=project',
+      '-e',
+      'PI_SUBAGENT_MAX_CONCURRENCY=1',
       ...(skillAllow !== undefined
         ? ['-e', `PI_SKILL_ALLOW=${skillAllow}`]
         : []),

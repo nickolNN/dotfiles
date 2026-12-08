@@ -7,10 +7,12 @@ Delegate tasks to specialized subagents with isolated context windows.
 Vendored from `@earendil-works/pi-coding-agent/examples/extensions/subagent` and changed to fit the
 rules agreed for this container. Upstream behaviour is described below; these points override it.
 
-- **Children never run in parallel.** `MAX_CONCURRENCY` is `1`, so `tasks: [...]` and `chain` both run
-  one child at a time. The parent always blocks while a child runs, so a task holds exactly one LLM
-  stream no matter how many children it delegates to. This keeps the per-task executor setting an
-  honest ceiling on streams; parallel children would break it.
+- **Concurrency is capped only where a budget must stay honest.** `PI_SUBAGENT_MAX_CONCURRENCY` sets
+  how many children run at once; unset, it is upstream's `4`. The engine sets `1` per step, so a
+  pipeline task holds one LLM stream no matter how many children it delegates to and the per-task
+  executor setting stays an honest ceiling on streams. Outside the engine the cap is lifted: an
+  interactive session has no declared budget and a human waiting on wall-clock, so restricting it
+  bought nothing.
 - **Depth is one, by exclusion rather than by starvation.** Every child is spawned with
   `--exclude-tools subagent,room_*,question,round,goal_*`, so it cannot delegate further, cannot join a
   room, cannot block on an interactive question, and cannot complete the caller's goal. Children load
@@ -26,8 +28,10 @@ rules agreed for this container. Upstream behaviour is described below; these po
   `ast_grep_replace`, `agent-browser`, `mcp__chrome_devtools__*`, `pi_lens_activate_tools`,
   `memory_write`, `memory_forget`, `memory_restore` and `scratchpad`. Browser MCP and memory mutation are
   excluded because the engine's read-only guard lives in the parent process and children do not load it.
-  `pi_lens_activate_tools` is excluded because it can dynamically activate `ast_grep_replace`, and
-  whether `--exclude-tools` catches dynamic activation is unverified.
+  `pi_lens_activate_tools` is excluded because it can dynamically activate `ast_grep_replace`.
+  `--exclude-tools` does catch dynamic activation — `_isAllowedTool` filters every tool-set path,
+  including tools set by extensions (`agent-session.js:1217`, callers at 3023/3025/3055/3067) — but the
+  activation tool is excluded anyway, so a read-only child cannot spend a turn asking for a writer.
 - **`PI_SUBAGENT_SCOPE` is a ceiling, not a default.** When it is set it wins over the tool's
   `agentScope` argument, so a step cannot widen its own roster: with `project`, user-scope agents are
   not loaded at all and a writing `worker` is absent from a review step instead of forbidden by prose.
@@ -238,4 +242,4 @@ Project agents override user agents with the same name when `agentScope: "both"`
 - Parallel output keeps a separate 50 KB budget per task, allowing up to roughly 400 KB across eight tasks
 - Child usage is returned in the tool result and added to the calling session's totals
 - Agents are snapshotted from each task's effective cwd when the tool invocation starts; relative task cwd values resolve from the session cwd
-- Parallel mode limited to 8 tasks, run one at a time
+- Parallel mode limited to 8 tasks; how many run at once is `PI_SUBAGENT_MAX_CONCURRENCY` (unset: 4, engine: 1)

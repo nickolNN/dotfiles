@@ -15,7 +15,7 @@ export function outputContract(workingDir?: string): string {
   const contract = readPrompt('output-contract.md');
   if (!workingDir) return contract;
   return [
-    `Output contract — write exactly \`${join(workingDir, '.issue-step-result.json')}\` (absolute path).`,
+    `Output contract — call \`step_result\` as your last action; it writes \`${join(workingDir, '.issue-step-result.json')}\` and ends the run.`,
     '',
     contract,
   ].join('\n');

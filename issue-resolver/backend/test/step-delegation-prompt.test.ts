@@ -181,7 +181,15 @@ describe('shared fragment deixis', () => {
       expect(prompt(step)).not.toContain('block above states its absolute path');
     }
     expect(prompt('resolve').replace(/\s+/g, ' ')).toContain(
-      'working folder your task names by absolute path',
+      'at the root of the working folder',
     );
+  });
+
+  it('hands the verdict file to the tool instead of a hand-written path', () => {
+    for (const step of STEPS) {
+      const text = prompt(step).replace(/\s+/g, ' ');
+      expect(text).toContain('step_result');
+      expect(text).toContain('Never write that file with `write` or `edit`');
+    }
   });
 });

@@ -78,10 +78,19 @@ way.
 
 ### T5. The stream budget stays honest
 
-A parent blocked in a tool call generates nothing; `MAX_CONCURRENCY = 1` allows
-one child at a time. Live streams therefore stay at or below the executor count,
-so `worker_count` remains a truthful ceiling and the three numbers on the card
-(ceiling / plan / live) keep their meaning.
+A parent blocked in a tool call generates nothing, and the engine sets
+`PI_SUBAGENT_MAX_CONCURRENCY = 1`, so a step runs one child at a time. Live streams
+therefore stay at or below the executor count, so `worker_count` remains a truthful
+ceiling and the three numbers on the card (ceiling / plan / live) keep their
+meaning.
+
+The cap belongs to the engine, not to the extension: unset, concurrency is
+upstream's `4`. An interactive session has no declared stream budget and a human
+waiting on wall-clock, so capping it bought nothing and cost real time. Measured
+both ways with two children that each sleep: the tool's own progress reaches
+`2 running` with the variable unset and never exceeds `1 running` with it set to
+`1`. The engine's two review axes therefore stay sequential, and the prompt that
+says so remains accurate.
 
 ## 2. Prompts — six systemic classes
 

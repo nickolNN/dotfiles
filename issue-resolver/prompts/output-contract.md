@@ -1,10 +1,15 @@
-Output contract — `.issue-step-result.json` at the root of the working folder
-your task names by absolute path. Write the file
-exactly there, never inside a repository working copy: steps that wrote into a
-clone produced runs whose verdict came from another step's report.
-It is the single source of truth for this step: the engine reads it to decide
-whether the step passed, and the next steps read it as your hand-off. Without
-this file the step counts as incomplete.
+Output contract — the `step_result` tool. Call it once as your **last action**:
+it writes `.issue-step-result.json` at the root of the working folder and ends
+the run. It takes no path, so the file cannot land inside a repository working
+copy — steps that wrote it into a clone produced runs whose verdict came from
+another step's report. Never write that file with `write` or `edit`.
+
+The file it writes is the single source of truth for this step: the engine reads
+it to decide whether the step passed, and the next steps read it as your
+hand-off. Without it the step counts as incomplete.
+
+Write your narrative **before** calling `step_result` — nothing you plan to do
+after it will happen. Its arguments are the fields below.
 
 ```json
 {

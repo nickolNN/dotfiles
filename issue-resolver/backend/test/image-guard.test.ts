@@ -93,8 +93,9 @@ describe('image guard wiring', () => {
   it('keeps the read-only guard alongside it for review', () => {
     const args = sessionArgs({ readOnly: true });
     const extensions = args.filter((_, index) => args[index - 1] === '--extension');
-    expect(extensions).toHaveLength(2);
+    expect(extensions).toHaveLength(3);
     expect(extensions.some((path) => path.includes('read-only-extension'))).toBe(true);
     expect(extensions.some((path) => path.includes('image-guard-extension'))).toBe(true);
+    expect(extensions.some((path) => path.includes('step-result-extension'))).toBe(true);
   });
 });

@@ -142,7 +142,7 @@ a glitch at one width.
 
 {{ATTEMPT_LIMIT}}
 
-Format the result in `.issue-step-result.json` (shape in the output contract below).
+Report the verdict by calling `step_result` (fields in the output contract below).
 
 Also write your scenarios and findings as a narrative in
 `iterations/<n>/.test.md` — this file will be read by the report agent to

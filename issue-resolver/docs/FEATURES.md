@@ -12,9 +12,13 @@ received. Every step is optional, and the default set is `refine` + `resolve`;
 `desired_result: 'pr'` (or by `create_mr` on a repository). The engine executes
 in canonical order regardless of how the form ordered the checkboxes.
 
-Each step writes `.issue-step-result.json` at the working-folder root
+Each step ends by calling `step_result`, a terminating tool
+(`backend/src/pi/step-result-extension.ts`) that validates `status` and `summary`,
+writes `.issue-step-result.json` at the working-folder root and ends the run
 (`status`, `summary`, `scenarios`, `findings`; shape in
-`prompts/output-contract.md`). The engine reads it after the step and maps
+`prompts/output-contract.md`). It takes no path, so the verdict cannot be placed
+inside a clone, and the run stops at submission rather than drifting on afterwards.
+The engine reads the file after the step and maps
 `pass → success`, `fail → failed`. `blocked → needs_input` is **refine's alone**:
 only the planning step may stop for a user decision; every other step's
 `blocked` is normalized to `failed` (`resolveStepReport` in
@@ -69,8 +73,8 @@ included) — and `ast_grep_replace` or a browser-driving tool (`agent-browser`,
 `chrome_devtools`, `playwright`). `codemode` stays available but is not a way
 around the rule: its nested tool calls go through the same hook, so
 `tools.bash(…)` inside a script is blocked and the script fails with the reason.
-`write`/`edit` stay available, because the
-verdict file is the step's deliverable; inspection commands
+`write`/`edit` stay available for the narrative and the
+report — the verdict file itself is written by `step_result`; inspection commands
 (`git status|diff|log|show|blame`, `cat|grep|sed -n|find|ls|wc|jq`) pass. A
 blocked call comes back to the agent with the reason, so a round cannot
 "verify by running" a suite or a build: anything only running can show belongs

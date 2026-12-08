@@ -1701,21 +1701,58 @@ stopped looking for what the first had missed. The axes now run as the `spec` an
 `standards` children, each in a fresh context, briefed with the baseline and the
 exceptions pasted verbatim because a child cannot read the parent prompt.
 
-**Isolation is not simultaneity.** The fork runs children one at a time
-(`MAX_CONCURRENCY = 1`), so this is one call with two tasks, not a parallel fan-out.
+**Isolation is not simultaneity.** The engine sets
+`PI_SUBAGENT_MAX_CONCURRENCY = 1`, so a step runs children one at a time and this is
+one call with two tasks, not a parallel fan-out. The cap is the engine's alone;
+outside it the extension keeps upstream's concurrency.
 The prompt says so plainly rather than claiming a speedup it does not deliver; the
 property being bought is independent judgement, not wall-clock time.
 
 Merging is concatenation and deduplication, never a re-ranking that drops what one
 child raised — the reviewer answers a finding it disagrees with in the narrative
-instead of deleting it. If the children are unavailable (the roster write is
-tolerant of a read-only workspace), the reviewer answers both itself and records
+instead of deleting it. If the children are unavailable (no roster could be
+written and no stale child survived), the reviewer answers both itself and records
 that the axes were not isolated that round.
 
 A shared fragment must not point at its own position. `output-contract.md` said
 "the Working folder block **above** states its absolute path", which is false under
-a different composition and meaningless inside a child brief; it now refers to the
-working folder the task names by absolute path.
+a different composition and meaningless inside a child brief. The verdict file no
+longer has a path in prose at all: `step_result` owns it.
+
+### The verdict is a terminating tool call, not a file the agent places
+
+Measured over 305 step sessions: after the last deliverable was already on disk,
+the median step still ran 4 more assistant turns (p90 8, max 35) — 285 minutes of
+wall-clock in total, 640 700 output tokens and 161.5 M re-sent cache-read tokens.
+Only 4 of 305 ended within one turn of the deliverable. An earlier count of 217
+minutes was wrong because it counted turns spent writing the narrative, which the
+contract also requires; the number above counts turns after both deliverables.
+
+`step_result` now owns `.issue-step-result.json`. It validates `status` and
+`summary` at the tool boundary, writes the file at the working-folder root, and
+returns `terminate: true`, which skips the automatic follow-up LLM call
+(`docs/extensions.md:2306`). Three failure classes become structural rather than
+prose: the run ends at the moment of submission; an invalid verdict is a tool error
+the agent fixes in the same turn instead of a `no_report` that re-runs the whole
+step agent; and there is no path argument, so the file cannot land inside a
+repository clone.
+
+**The file stays the contract.** `parseStepReport`, the outcome state machine, the
+retry budgets and `step_outputs.report` are untouched, so stored reports and an
+in-flight iteration keep working. The schema declares `status` as the three-verdict
+enum and leaves every other field tolerant, because `parseStepReport` already
+normalizes findings and execution with malformed flags — tightening those at the
+boundary would replace a graceful degradation with a hard failure.
+
+Two constraints are load-bearing. `terminate` only takes effect when every
+finalized result in the batch is terminating, so the prompt asks for `step_result`
+alone as the last action. And the narrative must be written **before** it, because
+nothing after the call happens.
+
+Dropping the follow-up turn costs the engine nothing it waits for: it finishes on
+`agent_settled` (`rpc-session.ts:176`), not on a final assistant message, and
+`agent_settled` fires unconditionally (`agent-session.js:1557`). `modelReplied`
+stays a liveness flag, already true from the tool-call message.
 
 ### Images never enter a step's context
 
