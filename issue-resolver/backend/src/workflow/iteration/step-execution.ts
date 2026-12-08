@@ -9,6 +9,7 @@ import type {
 import {
   ExecutionMode,
   SessionAddress,
+  StepRunStatus,
   TaskStatus,
   planExecutionMode,
 } from '@issue-resolver/shared';
@@ -23,7 +24,7 @@ import {
   withAgentStallGuard,
   withAgentTimeout,
 } from '../timeout';
-import { stepEvent, streamEvent } from '../sse-events';
+import { stepEvent, stepStatusEvent, streamEvent } from '../sse-events';
 import type { WorkflowDeps } from './contracts';
 import type { RunIterationInput } from './contracts';
 import { SSEStream } from '@issue-resolver/shared';
@@ -182,11 +183,22 @@ export async function executeStepAgent(
       ),
     );
 
+  const onStageStart = (executors: number): void =>
+    deps.sse.publish(
+      stepStatusEvent(issue.id, stepRun.id, StepRunStatus.running, {
+        iterationId: iteration.id,
+        step,
+        model: request.model ?? null,
+        executors,
+      }),
+    );
+
   const stagedOptions = {
     ...runOptions,
     excludeTools: stepExcludeTools(),
     stepRunId: stepRun.id,
     onWorkerStart,
+    onStageStart,
     hostWorkspaceDir: plan.workspaceHostDir,
   };
   const soloStepOptions = { ...runOptions, excludeTools: stepExcludeTools() };

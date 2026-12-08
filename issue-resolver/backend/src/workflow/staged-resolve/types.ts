@@ -30,5 +30,6 @@ export interface StagedResolveOptions {
     total: number,
     agent: StepAgentInfo,
   ) => void;
+  onStageStart?: (executors: number, stageIndex: number) => void;
   timeoutMs?: number;
 }

@@ -1,4 +1,4 @@
-import { StepRunStatus } from '@issue-resolver/shared';
+import { StepRunStatus, numberOrNull } from '@issue-resolver/shared';
 import { isRecord } from '../../api/guards';
 import type { SessionEvent } from '../../api/session-events';
 
@@ -112,6 +112,17 @@ export function isRunningStatus(data: string | undefined): boolean {
     return isRecord(parsed) && parsed.status === StepRunStatus.running;
   } catch {
     return false;
+  }
+}
+
+export function parseExecutors(data: string | undefined): number | null {
+  try {
+    const parsed: unknown = JSON.parse(data ?? '');
+    if (!isRecord(parsed)) return null;
+    const value = numberOrNull(parsed.executors);
+    return value !== null && value > 0 ? value : null;
+  } catch {
+    return null;
   }
 }
 

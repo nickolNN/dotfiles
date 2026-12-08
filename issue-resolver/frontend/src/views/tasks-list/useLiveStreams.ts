@@ -8,6 +8,7 @@ import {
   clearDelegated,
   countStreams,
   isRunningStatus,
+  parseExecutors,
   type DelegatedByIssue,
   type LiveStreams,
 } from './live-streams';
@@ -18,11 +19,13 @@ export function useLiveStreams(
 ): void {
   const stateRef = useRef<LiveStreams>({});
   const delegatedRef = useRef<DelegatedByIssue>({});
+  const planRef = useRef<Record<string, number>>({});
 
   useEffect(() => {
     const commit = (issueId: string) => {
       const streams = countStreams(stateRef.current[issueId]);
       const delegated = delegatedRef.current[issueId];
+      const planExecutors = planRef.current[issueId];
       setIssues((current) =>
         current.map((issue) =>
           issue.id === issueId
@@ -31,6 +34,7 @@ export function useLiveStreams(
                 liveStreams: streams,
                 delegatedTokens: delegated?.tokens ?? 0,
                 delegatedCalls: delegated?.calls ?? 0,
+                planExecutors,
               }
             : issue,
         ),
@@ -49,6 +53,10 @@ export function useLiveStreams(
         );
         if (running) {
           delegatedRef.current = clearDelegated(delegatedRef.current, issueId);
+          planRef.current = {
+            ...planRef.current,
+            [issueId]: parseExecutors(event.data) ?? 1,
+          };
         }
         commit(issueId);
       },

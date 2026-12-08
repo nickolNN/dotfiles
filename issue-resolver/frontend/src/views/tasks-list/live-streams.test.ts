@@ -8,6 +8,7 @@ import {
   applyToolUse,
   clearDelegated,
   countStreams,
+  parseExecutors,
   totalStreams,
   type LiveStreams,
 } from './live-streams';
@@ -56,6 +57,23 @@ describe('live streams', () => {
   it('ignores a tool result for an unknown agent', () => {
     const state = applyAgentSeen({}, 'issue-1', KEY);
     expect(applyToolResult(state, 'issue-1', 'other')).toBe(state);
+  });
+});
+
+describe('plan executors', () => {
+  it('reads the width a stage reported', () => {
+    expect(parseExecutors(JSON.stringify({ status: 'running', executors: 3 }))).toBe(3);
+  });
+
+  it('returns null when no width was reported', () => {
+    expect(parseExecutors(JSON.stringify({ status: 'running' }))).toBeNull();
+    expect(parseExecutors('running')).toBeNull();
+    expect(parseExecutors(undefined)).toBeNull();
+  });
+
+  it('rejects a non-positive width', () => {
+    expect(parseExecutors(JSON.stringify({ executors: 0 }))).toBeNull();
+    expect(parseExecutors(JSON.stringify({ executors: -2 }))).toBeNull();
   });
 });
 

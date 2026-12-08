@@ -12,6 +12,7 @@ export type IssueWithActiveStep = Issue & {
   liveStreams?: number;
   delegatedTokens?: number;
   delegatedCalls?: number;
+  planExecutors?: number;
 };
 
 export type LoadState = AsyncState<IssueWithActiveStep[]>;

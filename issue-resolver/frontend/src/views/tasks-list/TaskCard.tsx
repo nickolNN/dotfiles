@@ -131,6 +131,16 @@ export default function TaskCard({
                 </span>
               )}
               {issue.status === TaskStatus.running &&
+                (issue.planExecutors ?? 0) > 1 && (
+                  <span
+                    data-testid="plan-executors-badge"
+                    className="mt-1 ml-2 inline-flex items-center gap-1 text-[#00FF41]/50 text-[11px]"
+                    title={`План: ${issue.planExecutors} исполнителей в текущей стадии. Потолок задаёт «Макс. число параллельных агентов», живые потоки показаны отдельно.`}
+                  >
+                    план {issue.planExecutors}
+                  </span>
+                )}
+              {issue.status === TaskStatus.running &&
                 (issue.liveStreams ?? 0) > 0 && (
                   <span
                     data-testid="live-streams-badge"

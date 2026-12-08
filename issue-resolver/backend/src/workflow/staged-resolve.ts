@@ -68,6 +68,7 @@ export async function runStagedResolve(
 
   for (const stage of stages) {
     if (stage.index < resume.resumeIndex) continue;
+    options.onStageStart?.(stage.executors, stage.index);
     if (stage.executors >= 2) {
       const workItems: WorkerTask[] = stage.decomposition.map(
         (task, index) => ({ index, task }),
