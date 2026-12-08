@@ -789,9 +789,14 @@ URL afterwards.
   (`pr-publish.ts`) instead of deriving a new name, which force-pushed a second
   branch and opened a second MR. Resolve leaves the tree uncommitted and never
   switches branches, so no extra git call is needed.
-- Autonomous `decisions` reach the human through the narrative: the report step
-  reads `iterations/<n>/.<step>.md`, while `.issue-step-result.json` is overwritten
-  by the next step. `output-contract.md` therefore requires them in both.
+- **A step's JSON is durable, so nothing is duplicated into the narrative.**
+  `writeIterationReport` renders every step run of the iteration from the DB into
+  `report-<n>.md`, which the report step reads; the live `.issue-step-result.json`
+  holds only the last step's verdict. `decisions`, `scenarios` and `findings`
+  therefore live in the JSON alone, while the narrative carries reasoning and the
+  provenance of measurements. The rule that required them in both rested on a
+  false premise — that a decision recorded only in the JSON never reaches the
+  human.
 
 ## 11. Step children (subagents)
 
@@ -918,3 +923,23 @@ URL afterwards.
 - **A deliverable is written once, at the end.** A narrative is a hand-off, not a
   work log; compose it after the work is finished and do not return to revise it.
   The rule lives in `output-contract.md`, so every step inherits one wording.
+  The report step's self-check is a gate on that write, not a second pass over a
+  file it already produced.
+- **A scratch file is written once.** Revising it pass after pass means a
+  deliverable is being authored in the wrong place; no intermediate file may carry
+  a deliverable's text. Without this bound the write-once rule is obeyed in form
+  and broken in substance, because a draft is not named a deliverable.
+- **Evidence is reused when it carries provenance.** A measurement states how it
+  was taken, against what (real system or mock) and on which artifact. A
+  downstream step reuses such a fact and cites its step and iteration, and
+  re-measures only when a point is missing, the artifact changed, or the code
+  contradicts it. `review` and `test` are exempt: independent verification is
+  their axis. The failure mode this guards against is not a lying agent but a
+  stale number and a vacuous assertion.
+- **The MR description is a file, not a JSON string.** `pr` writes
+  `iterations/<n>/mr-description.md`, or `mr-description-<repo>.md` per repository,
+  and `mrDescriptionFromFile` (`pr-publish.ts`) reads it. The shared file is
+  honoured only when exactly one repository is published, so one text cannot leak
+  into several MRs. JSON `description` stays a fallback for a run that wrote no
+  file. Escaping long Markdown into a JSON string is what drove the agent to
+  invent a draft file and assemble the JSON through a shell heredoc.

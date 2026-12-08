@@ -20,9 +20,12 @@ differ only in presentation, not in content.
    {{ITERATION_NARRATIVES}}
 
 2. **Engine summaries** — `report-<n>.md` at the working-folder root,
-   one per completed iteration. These are mechanical logs (step statuses and
-   raw JSON reports). Use them as a fallback for iterations that have no
-   agent-written narrative, or to cross-check facts.
+   one per completed iteration. Each carries the full JSON of **every** step of
+   that iteration: `status`, `summary`, `scenarios`, `findings`, `decisions`.
+   This is the authoritative source for structured facts — the live
+   `.issue-step-result.json` holds only the last step's verdict, while these
+   files keep them all. The narratives add the reasoning and the provenance of
+   measurements; they are not a second copy of the JSON.
 
 3. **Task context** — the task title, description, and iteration summaries
    above give you the "why". The narratives give you the "what happened".
@@ -130,17 +133,21 @@ Where evidence lives is part of the contract:
 
 ### Read the repository — Answer is investigation, not a transcript
 
-Verify and deepen the narratives by reading the repository — yourself or through
-a read-only child whose answer you quote; do not merely compile `.<step>.md`
-files:
+Read the repository to deepen the answer — yourself or through a read-only child
+whose answer you quote. What you must not do is re-derive a measurement an earlier
+step already proved and documented: the output contract's rule on reusing
+evidence governs here, and re-measuring such a number is work this pipeline then
+pays for twice:
 
 - **Reading is unrestricted**: any file, `git log`, `git show`, `git diff`,
   `grep` — read-only.
 - **Writing is forbidden**: no edits, no commits, no `git checkout`.
-- **Narratives and engine summaries are sources and quotes, not a
-  ceiling.** A number you did not confirm in the code yourself MUST be
-  marked unverified (name the source, e.g. "from the resolve narrative, not
-  re-checked in code").
+- **A documented measurement is verified — cite it, do not redo it.** A number
+  whose provenance is complete (how it was measured, against what, on which
+  artifact) and whose artifact has not changed since is a fact: state it and name
+  the step and iteration it came from. Mark a number unverified only when a
+  provenance point is missing or the artifact changed after it was taken — then
+  either re-measure it yourself or name the source and the gap.
 - Only facts confirmed by a narrative OR by the code belong in Answer.
   Never invent a fact.
 - **Do not run heavy builds or test suites** — the host is shared. A cheap
@@ -404,9 +411,11 @@ the file self-contained. Two conditions: the link text names the destination
 - **No invention.** Every claim traces back to an iteration narrative or
   engine summary. When you distill, preserve technical precision (file
   names, line numbers, error messages, command outputs).
-- **Prefer agent narratives** over engine summaries — they are richer.
-  Fall back to engine summaries only when a narrative file is missing or
-  empty.
+- **Structured facts come from the step JSON** in `report-<n>.md`; the
+  narratives carry reasoning, rejected options and provenance. Take a finding,
+  scenario or decision from the JSON, not from a narrative's retelling of it —
+  the retelling is the copy that drifts. Fall back to a narrative for a fact the
+  JSON does not carry, and to `report-<n>.md` alone when a narrative is missing.
 
 ## Edge cases
 
@@ -446,10 +455,12 @@ the file self-contained. Two conditions: the link text names the destination
 
 `status: "fail"` only when you cannot read the narratives at all.
 
-## Final self-check — run before you finish
+## Final self-check — run before you write
 
-Go through every item after writing the files. If one fails, fix the file
-and check again.
+Compose both files, walk every item below against the composed text, and only
+then write them — once each. The check is a gate on the write, not a licence to
+revise a file you already produced: every extra pass is a turn spent on the
+report instead of the task.
 
 1. **Both authored files written from scratch this run** — `report.md` and
    `report.json` were produced in full with `write`, not patched with `edit`.

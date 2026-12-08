@@ -79,17 +79,15 @@ describe('pr шаг: форма описания — из оригинально
 
   it('несколько репозиториев → описание обязательно для каждого', () => {
     const text = prPrompt();
-    expect(text).toMatch(/One MR description \*\*per repository\*\*/);
+    expect(text).toMatch(/One entry \*\*per\s+repository\*\*/);
     const repoUrls = [...text.matchAll(/"repository_url": "([^"]+)"/g)];
     expect(repoUrls.length).toBeGreaterThanOrEqual(2);
-    const perRepo = [...text.matchAll(/"description": "([^"]+)"/g)]
-      .slice(1)
-      .map((m) => m[1]);
-    expect(perRepo.length).toBe(2);
-    for (const d of perRepo) {
-      expect(d).toContain('## Summary');
-      expect(d).toContain('## Merge Danger');
-    }
+    expect(text).toContain('iterations/<n>/mr-description-<repo>.md');
+    expect(text).toContain('## Summary');
+    expect(text).toContain('## Merge Danger');
+    const perRepoDescriptions = [...text.matchAll(/"description": "([^"]+)"/g)]
+      .slice(1);
+    expect(perRepoDescriptions).toEqual([]);
   });
 
   it('транспорт остаётся нашим: JSON-поля и запрет действий', () => {

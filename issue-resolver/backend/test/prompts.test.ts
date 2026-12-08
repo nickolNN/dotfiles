@@ -1277,7 +1277,8 @@ describe('buildStepPrompt — report агент (E18–E21)', () => {
     expect(text).not.toMatch(/## Iteration \d+/);
     expect(text).not.toContain('### Plan (refine)');
     expect(text).toContain('Evidence placement');
-    expect(text).toContain('ceiling');
+    expect(text).toContain('A documented measurement is verified');
+    expect(text).toContain('Structured facts come from the step JSON');
     for (const kind of ['flow', 'bars', 'matrix', 'svg']) {
       expect(text).toContain(`\`${kind}\``);
     }

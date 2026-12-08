@@ -16,7 +16,10 @@ work is finished, in one write. Do not maintain it while you work, and do not co
 back to revise it — every extra pass is a turn spent on the report instead of the
 task. The same holds for any document the task tells you to update: finish the
 change first, then write the document once. Working notes belong in your own
-context or a scratch file, never in a deliverable.
+context. A scratch file is written once and never revised: if you are editing it
+pass after pass, you are authoring a deliverable in the wrong place — put that
+content into its target file instead. No intermediate file may carry the text of
+a deliverable.
 
 Either way the file is the single source of truth for this step: the engine reads
 it to decide whether the step passed, and the next steps read it as your hand-off.
@@ -67,10 +70,40 @@ Without it the step counts as incomplete.
     then stops `failed` with a diagnosis rather than guessing or asking.
 - `decisions`: autonomous choices you made this step (conservative defaults,
   re-plan revisions), one sentence each with the reason, so the human can review
-  them afterwards. Empty array when you made none. Also write them into your
-  narrative `iterations/<n>/.<step>.md`: the report step reads the narratives,
-  not this JSON (which the next step overwrites), so a decision recorded only
-  here never reaches the human.
+  them afterwards. Empty array when you made none. This array is how they reach
+  the human: the engine archives every step's JSON of the iteration into
+  `report-<n>.md`, which the report step reads. Do not copy them into the
+  narrative — a second copy drifts from this one.
+
+## The narrative — what JSON cannot carry
+
+`iterations/<n>/.<step>.md` holds the reasoning, not a second copy of the JSON:
+the walk that led to the verdict, the options you rejected and why, what stayed
+unclear, and what the next agent must not redo. `scenarios`, `findings` and
+`decisions` stay in the JSON; restating them here is a copy that drifts.
+
+Every measurement you report, in either file, carries its provenance — the next
+step decides from it whether to trust you or measure again:
+
+- **how** it was measured: the command, the tool, the assertion;
+- **against what**: the real system or a mock/fixture, named;
+- **on which artifact**: the commit, build hash or file the number describes.
+
+A number without those three is not evidence. It is a claim the next agent has to
+re-derive, and the time that costs is yours.
+
+## Reusing an earlier step's evidence
+
+Read the previous step's JSON and narrative before measuring anything yourself.
+A fact is reusable when it carries all three provenance points above and its
+artifact has not changed since. Reuse it and cite the step and iteration it came
+from. Measure it yourself only when a provenance point is missing, the artifact
+changed, or the fact contradicts what you see in the code.
+
+This is not a licence to trust the code. `review` and `test` exist to verify the
+change independently and are unaffected: they re-read and re-run by design. The
+rule is about not re-deriving a measurement another step already proved and
+documented.
 
 Publishing is the backend's job: once the `pr` step succeeds it commits the
 working copy, pushes a feature branch and opens the MR — and only when a `pr`
