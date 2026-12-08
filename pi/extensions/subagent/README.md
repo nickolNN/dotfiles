@@ -33,6 +33,10 @@ rules agreed for this container. Upstream behaviour is described below; these po
   all, so a writing `worker` is absent from a review step instead of forbidden by prose.
 - **Children are spawned with `--no-approve`**, matching the engine, so trust-gated project-local
   resources behave deterministically in a non-interactive run.
+- **A child is a process-group leader, and cleanup reaches the whole group.** Children are spawned
+  `detached: true` and signalled with `process.kill(-pid, …)`, so an abort or a timeout kills the child's
+  own descendants too rather than orphaning them. Live children are tracked and `session_shutdown`
+  terminates whatever is still running, covering a graceful exit as well as an abort.
 - **Child usage is returned to the caller.** The tool result carries `usage`, so pi adds the child's
   tokens and cost to the calling session's totals, including RPC session totals. Upstream drops them.
 - **No agent pins a model.** The upstream `claude-*` ids do not exist here, and any hardcoded id breaks

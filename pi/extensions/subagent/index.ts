@@ -48,6 +48,29 @@ function childEnv(base: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 	return env;
 }
 
+const liveChildren = new Set<ReturnType<typeof spawn>>();
+
+function killChildTree(proc: ReturnType<typeof spawn>, signal: NodeJS.Signals): boolean {
+	const pid = proc.pid;
+	if (pid !== undefined) {
+		try {
+			process.kill(-pid, signal);
+			return true;
+		} catch {
+			return proc.kill(signal);
+		}
+	}
+	return proc.kill(signal);
+}
+
+function killLiveChildren(): void {
+	for (const proc of liveChildren) {
+		if (proc.exitCode !== null || proc.signalCode !== null) continue;
+		killChildTree(proc, "SIGTERM");
+	}
+	liveChildren.clear();
+}
+
 function defaultAgentScope(): AgentScope {
 	const raw = process.env.PI_SUBAGENT_SCOPE;
 	return raw === "user" || raw === "project" || raw === "both" ? raw : "user";
@@ -530,10 +553,10 @@ async function runSingleAgent(
 			};
 			const abortProcess = () => {
 				if (closed || exited || proc.exitCode !== null || proc.signalCode !== null) return;
-				if (!proc.kill("SIGTERM")) return;
+				if (!killChildTree(proc, "SIGTERM")) return;
 				wasAborted = true;
 				killTimer = setTimeout(() => {
-					if (!closed && !exited) proc.kill("SIGKILL");
+					if (!closed && !exited) killChildTree(proc, "SIGKILL");
 				}, 5000);
 			};
 
@@ -542,8 +565,10 @@ async function runSingleAgent(
 					cwd: effectiveCwd,
 					shell: false,
 					stdio: ["ignore", "pipe", "pipe"],
+					detached: true,
 					env: childEnv(process.env),
 				});
+				liveChildren.add(proc);
 			} catch (error) {
 				finish({
 					code: null,
@@ -567,10 +592,12 @@ async function runSingleAgent(
 				exited = true;
 			});
 			proc.on("close", (code, terminationSignal) => {
+				liveChildren.delete(proc);
 				if (buffer.trim()) processLine(buffer);
 				finish({ code, signal: terminationSignal });
 			});
 			proc.on("error", (error) => {
+				liveChildren.delete(proc);
 				finish({ code: null, signal: null, spawnError: error });
 			});
 
@@ -651,6 +678,10 @@ const SubagentParams = Type.Object({
 });
 
 export default function (pi: ExtensionAPI) {
+	pi.on("session_shutdown", () => {
+		killLiveChildren();
+	});
+
 	// Tool execute results cannot set runtime error state directly, so patch it through the result hook.
 	pi.on("tool_result", (event) => {
 		if (event.toolName !== "subagent") return;
