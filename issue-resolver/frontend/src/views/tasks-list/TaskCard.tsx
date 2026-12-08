@@ -130,6 +130,16 @@ export default function TaskCard({
                   {issue.worker_count}
                 </span>
               )}
+              {issue.status === TaskStatus.running &&
+                (issue.liveStreams ?? 0) > 0 && (
+                  <span
+                    data-testid="live-streams-badge"
+                    className="mt-1 ml-2 inline-flex items-center gap-1 text-[#00B4FF] text-[11px]"
+                    title={`Живых потоков LLM сейчас: ${issue.liveStreams}. Наблюдение по событиям инструментов, не квота.`}
+                  >
+                    ⇶ {issue.liveStreams}
+                  </span>
+                )}
               {issue.status === TaskStatus.running && issue.activeModel && (
                 <span
                   data-testid="active-model-badge"

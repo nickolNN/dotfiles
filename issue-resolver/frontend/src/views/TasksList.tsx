@@ -21,6 +21,7 @@ import type {
 } from './tasks-list/types';
 import { useIssueDelete } from './tasks-list/useIssueDelete';
 import { useIssueProgress } from './tasks-list/useIssueProgress';
+import { useLiveStreams } from './tasks-list/useLiveStreams';
 
 export type { TasksListProps } from './tasks-list/types';
 
@@ -54,6 +55,7 @@ function TasksListView({ onOpenTask, onOpenResult }: TasksListProps) {
   );
 
   useIssueProgress(setLocalIssues);
+  useLiveStreams(setLocalIssues);
 
   const removeFromList = useCallback(
     (issueId: string) => {
