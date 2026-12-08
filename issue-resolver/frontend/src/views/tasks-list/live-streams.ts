@@ -58,6 +58,39 @@ export function applyAgentSeen(
   return { ...state, [issueId]: { ...(agents ?? {}), [agentKey]: null } };
 }
 
+export interface DelegatedTotals {
+  tokens: number;
+  calls: number;
+}
+
+export type DelegatedByIssue = Record<string, DelegatedTotals>;
+
+export function addDelegatedUsage(
+  state: DelegatedByIssue,
+  issueId: string,
+  usage: { totalTokens: number } | undefined,
+): DelegatedByIssue {
+  if (!usage) return state;
+  const current = state[issueId] ?? { tokens: 0, calls: 0 };
+  return {
+    ...state,
+    [issueId]: {
+      tokens: current.tokens + usage.totalTokens,
+      calls: current.calls + 1,
+    },
+  };
+}
+
+export function clearDelegated(
+  state: DelegatedByIssue,
+  issueId: string,
+): DelegatedByIssue {
+  if (!state[issueId]) return state;
+  const next = { ...state };
+  delete next[issueId];
+  return next;
+}
+
 export function applySessionEvent(
   state: LiveStreams,
   issueId: string,

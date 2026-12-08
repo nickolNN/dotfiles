@@ -63,6 +63,14 @@ export interface SessionStats {
   costFromProvider?: boolean;
 }
 
+export interface ToolUsage {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  totalTokens: number;
+}
+
 export type SessionEvent =
   | { type: 'text'; text: string }
   | { type: 'text_update'; contentIndex: number; partialText: string }
@@ -85,6 +93,7 @@ export type SessionEvent =
       isError: boolean;
       durationMs: number | null;
       resultText: string;
+      usage?: ToolUsage;
     }
   | { type: 'tool_update'; toolCallId: string; toolName: string; partialText: string }
   | { type: 'compaction_start'; reason: CompactionReason }

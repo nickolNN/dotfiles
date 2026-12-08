@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  addDelegatedUsage,
   agentKeyOf,
   applyAgentSeen,
   applyIssueRunning,
   applyToolResult,
   applyToolUse,
+  clearDelegated,
   countStreams,
   totalStreams,
   type LiveStreams,
@@ -54,5 +56,33 @@ describe('live streams', () => {
   it('ignores a tool result for an unknown agent', () => {
     const state = applyAgentSeen({}, 'issue-1', KEY);
     expect(applyToolResult(state, 'issue-1', 'other')).toBe(state);
+  });
+});
+
+describe('delegated usage', () => {
+  it('accumulates tokens and calls across delegations', () => {
+    let state = addDelegatedUsage({}, 'issue-1', { totalTokens: 150 });
+    state = addDelegatedUsage(state, 'issue-1', { totalTokens: 40 });
+    expect(state['issue-1']).toEqual({ tokens: 190, calls: 2 });
+  });
+
+  it('ignores a tool result without usage', () => {
+    const state = addDelegatedUsage({}, 'issue-1', { totalTokens: 10 });
+    expect(addDelegatedUsage(state, 'issue-1', undefined)).toBe(state);
+  });
+
+  it('keeps issues apart', () => {
+    let state = addDelegatedUsage({}, 'issue-1', { totalTokens: 10 });
+    state = addDelegatedUsage(state, 'issue-2', { totalTokens: 20 });
+    expect(state['issue-1']).toEqual({ tokens: 10, calls: 1 });
+    expect(state['issue-2']).toEqual({ tokens: 20, calls: 1 });
+  });
+
+  it('clears one issue when its next step starts', () => {
+    let state = addDelegatedUsage({}, 'issue-1', { totalTokens: 10 });
+    state = addDelegatedUsage(state, 'issue-2', { totalTokens: 20 });
+    state = clearDelegated(state, 'issue-1');
+    expect(state['issue-1']).toBeUndefined();
+    expect(state['issue-2']).toEqual({ tokens: 20, calls: 1 });
   });
 });

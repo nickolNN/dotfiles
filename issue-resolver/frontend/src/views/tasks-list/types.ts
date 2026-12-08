@@ -10,6 +10,8 @@ export type IssueWithActiveStep = Issue & {
   activeStep?: string;
   activeModel?: string | null;
   liveStreams?: number;
+  delegatedTokens?: number;
+  delegatedCalls?: number;
 };
 
 export type LoadState = AsyncState<IssueWithActiveStep[]>;

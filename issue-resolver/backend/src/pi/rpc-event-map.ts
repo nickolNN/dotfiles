@@ -6,6 +6,7 @@ import {
 import type {
   CompactionReason,
   SessionEvent,
+  ToolUsage,
   SessionQuestion,
   SummarizationRetrySource,
 } from '@issue-resolver/shared';
@@ -127,6 +128,23 @@ function retryStartEvent(
   };
 }
 
+function nestedToolUsage(result: unknown): ToolUsage | undefined {
+  const record = asRecord(result);
+  if (!record) return undefined;
+  const usage = asRecord(record.usage);
+  if (!usage) return undefined;
+  const input = numberOrNull(usage.input);
+  const output = numberOrNull(usage.output);
+  if (input === null && output === null) return undefined;
+  return {
+    input: input ?? 0,
+    output: output ?? 0,
+    cacheRead: numberOrNull(usage.cacheRead) ?? 0,
+    cacheWrite: numberOrNull(usage.cacheWrite) ?? 0,
+    totalTokens: numberOrNull(usage.totalTokens) ?? 0,
+  };
+}
+
 export function mapStatelessEvent(event: RpcEvent): SessionEvent | null {
   if (event.type === 'tool_execution_start') {
     return {
@@ -138,7 +156,7 @@ export function mapStatelessEvent(event: RpcEvent): SessionEvent | null {
   }
 
   if (event.type === 'tool_execution_end') {
-    return {
+    const mapped: Extract<SessionEvent, { type: 'tool_result' }> = {
       type: 'tool_result',
       toolCallId: String(event.toolCallId ?? ''),
       toolName: String(event.toolName ?? ''),
@@ -147,6 +165,9 @@ export function mapStatelessEvent(event: RpcEvent): SessionEvent | null {
         typeof event.durationMs === 'number' ? event.durationMs : null,
       resultText: toolResultText(event.result),
     };
+    const usage = nestedToolUsage(event.result);
+    if (usage) mapped.usage = usage;
+    return mapped;
   }
 
   if (event.type === 'tool_execution_update') {
