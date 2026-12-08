@@ -5,7 +5,6 @@ import {
   IssueRunKind,
   SessionAddress,
   StepRunStatus,
-  extractRepoNameFromUrl,
 } from '@issue-resolver/shared';
 import type { Db } from '../db/client';
 import { issues } from '../db/schema';
@@ -30,6 +29,11 @@ import {
 } from './devops-session';
 import { RUN_INSTRUCTIONS_FILE } from './devops';
 import {
+  resolveDevopsTargets,
+  type DevopsTarget,
+} from './devops-targets';
+import { isWorkspacePreparing } from './prepare-claim';
+import {
   DEV_SERVER_LOG_FILE,
   DEV_SERVER_PID_FILE,
   DEV_SERVER_SCRIPT,
@@ -43,7 +47,6 @@ import {
 } from './dev-server';
 import type { DevOpsFactory } from './prepare-workspace';
 import type { DevopsModelSettings } from './run-deps';
-import { skipIfActive } from '../util/active-runs';
 import { messageOf } from '../util/errors';
 
 export interface DevopsRunDeps extends DevopsModelSettings {
@@ -81,8 +84,29 @@ export interface RunDevopsAgentInput {
   trigger?: string;
 }
 
-function clearDevOpsArtifacts(hostDir: string, repoName: string): void {
-  const repoDir = join(hostDir, repoName);
+export const DevopsRunOutcome = Object.freeze({
+  finished: 'finished',
+  blocked: 'blocked',
+} as const);
+export type DevopsRunOutcome =
+  (typeof DevopsRunOutcome)[keyof typeof DevopsRunOutcome];
+
+export interface DevopsRunReport {
+  outcome: DevopsRunOutcome;
+  reason: string | null;
+}
+
+const ACTIVE_DEVOPS_RUN_REASON = 'уже идёт devops-прогон';
+const PREPARING_WORKSPACE_REASON = 'идёт подготовка рабочей папки';
+
+function devopsBlocker(issueId: string): string | null {
+  if (isDevopsRunActive(issueId)) return ACTIVE_DEVOPS_RUN_REASON;
+  if (isWorkspacePreparing(issueId)) return PREPARING_WORKSPACE_REASON;
+  return null;
+}
+
+function clearDevOpsArtifacts(hostDir: string, repoPath: string): void {
+  const repoDir = join(hostDir, repoPath);
   rmSync(join(repoDir, RUN_INSTRUCTIONS_FILE), { force: true });
   rmSync(join(repoDir, DEV_SERVER_SCRIPT), { force: true });
   rmSync(join(repoDir, DEV_SERVER_PID_FILE), { force: true });
@@ -91,34 +115,37 @@ function clearDevOpsArtifacts(hostDir: string, repoName: string): void {
 
 type RepoOutcome = { repo: string; ok: boolean; error?: string };
 
+
 async function ensureEntryDevServer(
   deps: DevopsRunDeps,
   issueId: string,
   hostDir: string,
   devPort: number,
   entryName: string | null,
-  targets: DevOpsRunRepos[],
+  targets: DevopsTarget[],
   results: RepoOutcome[],
 ): Promise<string | null> {
   if (entryName === null) {
     return 'dev-сервер не запущен: у задачи нет репозитория-точки входа';
   }
-  if (
-    !targets.some(
-      (repo) => extractRepoNameFromUrl(repo.repository_url) === entryName,
-    )
-  ) {
+  const entryTarget = targets.find((target) => target.name === entryName);
+  if (entryTarget === undefined) {
     if (devPort > 0 && (await devServerResponds(devPort, 5, 600))) return null;
     return `dev-сервер не запущен: ${entryName} не участвовала в этом прогоне`;
   }
 
-  const scriptPath = join(hostDir, entryName, DEV_SERVER_SCRIPT);
+  const scriptPath = join(hostDir, entryTarget.dir, DEV_SERVER_SCRIPT);
   const entryResult = results.find((item) => item.repo === entryName) ?? null;
-  let pid = readOwnedDevServerPid(hostDir, entryName);
+  let pid = readOwnedDevServerPid(hostDir, entryTarget.dir);
   let serving = pid !== null && (await devServerResponds(devPort, 5, 600));
 
   if (!serving && entryResult?.ok === true && existsSync(scriptPath)) {
-    const started = startRepoDevServer(hostDir, entryName, devPort, issueId);
+    const started = startRepoDevServer(
+      hostDir,
+      entryTarget.dir,
+      devPort,
+      issueId,
+    );
     const attempts = Math.max(
       1,
       Math.ceil((deps.devServerStartupMs ?? DEV_SERVER_STARTUP_MS) / 1000),
@@ -137,12 +164,12 @@ async function ensureEntryDevServer(
     return null;
   }
   if (entryResult !== null && entryResult.ok && existsSync(scriptPath)) {
-    const logTail = readDevServerLogTail(hostDir, entryName);
+    const logTail = readDevServerLogTail(hostDir, entryTarget.dir);
     entryResult.ok = false;
     entryResult.error = `dev server не отвечает на :${devPort}${
       logTail ? ` (${logTail})` : ''
     }`;
-    clearDevServerPid(hostDir, entryName);
+    clearDevServerPid(hostDir, entryTarget.dir);
     return null;
   }
   if (!existsSync(scriptPath)) {
@@ -154,16 +181,21 @@ async function ensureEntryDevServer(
 export async function runDevopsAgent(
   deps: DevopsRunDeps,
   input: RunDevopsAgentInput,
-): Promise<void> {
+): Promise<DevopsRunReport> {
   const sessionId = SessionAddress.forIssueRun(
     input.issueId,
     IssueRunKind.devops,
   ).toString();
 
-  if (
-    skipIfActive(isDevopsRunActive, IssueRunKind.devops, input.issueId, input.trigger)
-  ) {
-    return;
+  const blocker = devopsBlocker(input.issueId);
+  if (blocker !== null) {
+    console.error('agent skipped: run already active', {
+      kind: IssueRunKind.devops,
+      issueId: input.issueId,
+      trigger: input.trigger ?? 'manual',
+      reason: blocker,
+    });
+    return { outcome: DevopsRunOutcome.blocked, reason: blocker };
   }
 
   const hostDir = workspaceHostDirFor(
@@ -189,7 +221,12 @@ export async function runDevopsAgent(
     context: input.trigger ?? 'manual',
     enabled: true,
   });
-  if (!handle) return;
+  if (!handle) {
+    return {
+      outcome: DevopsRunOutcome.blocked,
+      reason: 'не удалось открыть сессию devops',
+    };
+  }
 
   const startedAt = Date.now();
   console.log(
@@ -197,39 +234,31 @@ export async function runDevopsAgent(
   );
 
   try {
-    const targets = input.repositories.filter(
-      (repo) => repo.bootstrap_enabled !== false,
-    );
-    if (targets.length === 0) {
+    const resolution = resolveDevopsTargets(hostDir, input.repositories);
+    if (resolution.targets.length === 0) {
       await finishDevopsSession(deps.db, deps, handle, {
         issueId: input.issueId,
         status: StepRunStatus.failed,
         summary: 'нет репозиториев с включённым bootstrap',
         feedback: 'все репозитории исключены из сборки',
       });
-      return;
+      return { outcome: DevopsRunOutcome.finished, reason: null };
     }
 
-    const missing = targets.filter(
-      (repo) =>
-        !existsSync(
-          join(hostDir, extractRepoNameFromUrl(repo.repository_url), '.git'),
-        ),
-    );
-    if (missing.length > 0) {
-      const names = missing
-        .map((repo) => extractRepoNameFromUrl(repo.repository_url))
-        .join(', ');
+    if (resolution.problems.length > 0) {
       await finishDevopsSession(deps.db, deps, handle, {
         issueId: input.issueId,
         status: StepRunStatus.failed,
         summary: 'рабочая папка не подготовлена',
-        feedback: `клон отсутствует: ${names}`,
+        feedback: resolution.problems.join('; '),
       });
-      return;
+      return { outcome: DevopsRunOutcome.finished, reason: null };
     }
-
-    const context = collectDevOpsContext(deps.db, input.issueId, targets);
+    const context = collectDevOpsContext(
+      deps.db,
+      input.issueId,
+      resolution.targets,
+    );
     if (
       devPort !== undefined &&
       !(await storedPortUsableByIssue(deps, input.issueId, hostDir, devPort))
@@ -259,8 +288,7 @@ export async function runDevopsAgent(
     }
     const results: RepoOutcome[] = [];
 
-    for (const repo of targets) {
-      const repoName = extractRepoNameFromUrl(repo.repository_url);
+    for (const target of resolution.present) {
       const agent = deps.devopsFactory({
         containerName: containerNameFor(input.issueId),
         hostWorkspaceDir: hostDir,
@@ -269,8 +297,9 @@ export async function runDevopsAgent(
         stepRunId: sessionId,
         registry: deps.control,
         tagInstructions: context.tagInstructions,
-        cachedInstructions: runStore.getInstructions(repo.id),
-        credentials: runStore.getCredentials?.(repo.repository_url) ?? null,
+        cachedInstructions: runStore.getInstructions(target.repo.id),
+        credentials:
+          runStore.getCredentials?.(target.repo.repository_url) ?? null,
         reposNames: context.reposNames,
         reposRequireDevServer: context.reposRequireDevServer,
         reposInstructions: context.reposInstructions,
@@ -282,23 +311,24 @@ export async function runDevopsAgent(
         onEvent: (event) => handle.session.callbacks.onEvent(event),
       });
 
-      clearDevOpsArtifacts(hostDir, repoName);
+      clearDevOpsArtifacts(hostDir, target.dir);
 
       const result = await agent.runDevOps(
         containerDir,
-        repo.repository_url,
-        repoName,
+        target.repo.repository_url,
+        target.name,
         devPort,
+        target.dir,
       );
       if (result.stats) handle.session.setStats(result.stats);
 
       if (result.success && result.instructions) {
-        runStore.saveGenerated(repo.id, result.instructions);
-        results.push({ repo: repoName, ok: true });
+        runStore.saveGenerated(target.repo.id, result.instructions);
+        results.push({ repo: target.name, ok: true });
       } else {
-        runStore.saveFailed(repo.id);
+        runStore.saveFailed(target.repo.id);
         results.push({
-          repo: repoName,
+          repo: target.name,
           ok: false,
           error: result.error ?? 'не удалось собрать инструкции',
         });
@@ -311,7 +341,7 @@ export async function runDevopsAgent(
       hostDir,
       devPort,
       devServerEntryRepoName(deps.db, input.issueId),
-      targets,
+      resolution.present,
       results,
     );
 
@@ -342,6 +372,7 @@ export async function runDevopsAgent(
     console.log(
       `devops agent finished: issue=${input.issueId} status=${status} durationMs=${Date.now() - startedAt}`,
     );
+    return { outcome: DevopsRunOutcome.finished, reason: null };
   } catch (error) {
     const message = messageOf(error);
     if (portAllocatedNow) {
@@ -363,5 +394,6 @@ export async function runDevopsAgent(
       durationMs: Date.now() - startedAt,
       error,
     });
+    return { outcome: DevopsRunOutcome.finished, reason: null };
   }
 }

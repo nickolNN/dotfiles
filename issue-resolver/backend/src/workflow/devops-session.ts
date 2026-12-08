@@ -17,6 +17,7 @@ import {
   updateStepRun,
 } from '../repositories/step-runs.repo';
 import type { Db } from '../db/client';
+import type { WorkingRepository } from '../git/checkout';
 import { capSessionEvents } from '../pi/session-events-cap';
 import { startAgentSession } from '../pi/agent-session';
 import type { AgentSession } from '../pi/agent-session';
@@ -28,10 +29,8 @@ import { persistStepRunResult } from './step-run-persist';
 import { createActiveRuns } from '../util/active-runs';
 import type { DevopsModelSettings } from './run-deps';
 
-export interface DevOpsRunRepos {
+export interface DevOpsRunRepos extends WorkingRepository {
   id: string;
-  repository_url: string;
-  bootstrap_enabled?: boolean;
 }
 
 export interface DevOpsContext {
@@ -103,7 +102,7 @@ export function isDevopsRunActive(issueId: string): boolean {
 
 export const DEVOPS_RUN_HEARTBEAT_MS = SESSION_HEARTBEAT_MS;
 
-interface DevopsSessionHandle {
+export interface DevopsSessionHandle {
   stepRunId: string;
   sessionId: string;
   startedAt: number;

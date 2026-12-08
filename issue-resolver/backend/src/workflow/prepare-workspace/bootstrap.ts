@@ -1,10 +1,9 @@
 import type { GitPrepareResult } from '../../git/service';
+import type { WorkingRepository } from '../../git/checkout';
 
-export interface BootstrapRepository {
+export interface BootstrapRepository extends WorkingRepository {
   id: string;
-  repository_url: string;
   base_branch: string;
-  bootstrap_enabled?: boolean;
 }
 
 export type BootstrapGate = (workspace: {
@@ -63,3 +62,5 @@ export function issueRepositoryIds(
 }
 
 export type RepoWorkspaces = GitPrepareResult['repoWorkspaces'];
+
+export type { WorkingRepository };

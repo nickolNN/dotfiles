@@ -845,6 +845,208 @@ describe('startRepoDevServer передаёт системе выделенны�
   });
 });
 
+describe('runDevopsAgent — checkout под другим именем', () => {
+  afterEach(() => {
+    resetPortAllocator();
+  });
+
+  function nestedCheckoutOf(
+    workspaceDir: string,
+    dirName: string,
+    url: string,
+  ): string {
+    const dir = join(workspaceDir, 'reference', dirName);
+    mkdirSync(join(dir, '.git'), { recursive: true });
+    writeFileSync(
+      join(dir, '.git', 'config'),
+      `[remote "origin"]\n\turl = ${url}\n`,
+    );
+    return dir;
+  }
+
+  function argRecordingFactory(
+    onRun?: (repoDir: string) => void,
+  ): {
+    factory: DevOpsFactory;
+    runs: Array<{ workspaceDir: string; repoName: string; repoPath?: string }>;
+  } {
+    const runs: Array<{ workspaceDir: string; repoName: string; repoPath?: string }> =
+      [];
+    const factory: DevOpsFactory = () => ({
+      async runDevOps(
+        workspaceDir: string,
+        _repoUrl: string,
+        repoName: string,
+        _devServerPort?: number,
+        repoPath?: string,
+      ): Promise<DevOpsResult> {
+        runs.push({ workspaceDir, repoName, repoPath });
+        if (repoPath !== undefined) onRun?.(join(workspaceDir, repoPath));
+        return { success: true, instructions: '# Run', stats: null };
+      },
+    });
+    return { factory, runs };
+  }
+
+  function scriptWritingMarker(repoDir: string, markerName: string): void {
+    const scriptPath = join(repoDir, 'DEV_SERVER.sh');
+    writeFileSync(
+      scriptPath,
+      `#!/bin/sh\ntouch "${join(repoDir, markerName)}"\nexit 0\n`,
+    );
+    chmodSync(scriptPath, 0o755);
+  }
+
+  it('bootstrap-репа в reference-папке: агент идёт по разрешённому пути', async () => {
+    const db = createDb(':memory:');
+    const root = tempRoot();
+    const sse = new RecordingSseHub();
+    const { issueId, repoDir, repoRowId } = seedIssue(db, root);
+    const nested = nestedCheckoutOf(join(root, issueId), 'app-nest', REPO_URL);
+    writeFileSync(join(nested, RUN_INSTRUCTIONS_FILE), '# stale');
+    writeFileSync(join(nested, 'DEV_SERVER.sh'), '#!/bin/sh\nstale');
+    mkdirSync(repoDir, { recursive: true });
+    writeFileSync(join(repoDir, RUN_INSTRUCTIONS_FILE), '# decoy');
+    const { factory, runs } = argRecordingFactory();
+
+    await runDevopsAgent(buildDeps(db, root, factory, sse), {
+      issueId,
+      repositories: [{ id: repoRowId, repository_url: REPO_URL }],
+    });
+
+    expect(runs).toHaveLength(1);
+    expect(runs[0]).toEqual({
+      workspaceDir: join(root, issueId),
+      repoName: 'app',
+      repoPath: join('reference', 'app-nest'),
+    });
+    expect(existsSync(join(nested, RUN_INSTRUCTIONS_FILE))).toBe(false);
+    expect(existsSync(join(nested, 'DEV_SERVER.sh'))).toBe(false);
+    expect(existsSync(join(repoDir, RUN_INSTRUCTIONS_FILE))).toBe(true);
+    const run = await getLatestStepRunForIssue(db, issueId, 'devops');
+    expect(run?.status).toBe('success');
+    expect(run?.feedback ?? '').not.toContain('клон отсутствует');
+  });
+
+  it('точка входа dev-сервера стартует из разрешённой папки', async () => {
+    const db = createDb(':memory:');
+    const root = tempRoot();
+    const sse = new RecordingSseHub();
+    const { issueId, repoDir, repoRowId } = seedIssue(db, root);
+    const nested = nestedCheckoutOf(join(root, issueId), 'app-nest', REPO_URL);
+    mkdirSync(repoDir, { recursive: true });
+    scriptWritingMarker(repoDir, 'canonical-started.txt');
+    const { factory } = argRecordingFactory((repoDirOfRun) => {
+      scriptWritingMarker(repoDirOfRun, 'nested-started.txt');
+    });
+
+    await runDevopsAgent(buildDeps(db, root, factory, sse), {
+      issueId,
+      repositories: [{ id: repoRowId, repository_url: REPO_URL }],
+    });
+
+    const marker = join(nested, 'nested-started.txt');
+    const deadline = Date.now() + 3000;
+    while (!existsSync(marker) && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+
+    expect(existsSync(marker)).toBe(true);
+    expect(existsSync(join(repoDir, 'canonical-started.txt'))).toBe(false);
+  });
+
+  it('shallow-клон не отдаётся агенту: прогон называет его неполным', async () => {
+    const db = createDb(':memory:');
+    const root = tempRoot();
+    const sse = new RecordingSseHub();
+    const { issueId, repoRowId } = seedIssue(db, root);
+    const nested = join(root, issueId, 'reference', 'app-nest');
+    mkdirSync(join(nested, '.git'), { recursive: true });
+    writeFileSync(
+      join(nested, '.git', 'config'),
+      `[remote "origin"]\n\turl = ${REPO_URL}\n`,
+    );
+    writeFileSync(join(nested, '.git', 'shallow'), '534caad000000000000000000000000000000000\n');
+    const { factory, runs } = argRecordingFactory();
+
+    await runDevopsAgent(buildDeps(db, root, factory, sse), {
+      issueId,
+      repositories: [{ id: repoRowId, repository_url: REPO_URL }],
+    });
+
+    expect(runs).toHaveLength(0);
+    const run = await getLatestStepRunForIssue(db, issueId, 'devops');
+    expect(run?.status).toBe('failed');
+    expect(run?.feedback).toContain('клон неполный (shallow/blobless): app');
+    expect(run?.feedback ?? '').not.toContain('клон отсутствует');
+  });
+
+  it('неполный и отсутствующий названы отдельно в одном фидбеке', async () => {
+    const db = createDb(':memory:');
+    const root = tempRoot();
+    const sse = new RecordingSseHub();
+    const { issueId, repoRowId } = seedIssue(db, root);
+    const nested = join(root, issueId, 'reference', 'app-nest');
+    mkdirSync(join(nested, '.git'), { recursive: true });
+    writeFileSync(
+      join(nested, '.git', 'config'),
+      `[remote "origin"]\n\turl = ${REPO_URL}\n\tpartialclonefilter = blob:none\n`,
+    );
+    const libRowId = seedRepositoryRow(db, issueId, { repository_url: LIB_URL });
+    const { factory, runs } = argRecordingFactory();
+
+    await runDevopsAgent(buildDeps(db, root, factory, sse), {
+      issueId,
+      repositories: [
+        { id: repoRowId, repository_url: REPO_URL },
+        { id: libRowId, repository_url: LIB_URL },
+      ],
+    });
+
+    expect(runs).toHaveLength(0);
+    const run = await getLatestStepRunForIssue(db, issueId, 'devops');
+    expect(run?.feedback).toContain('клон отсутствует: lib');
+    expect(run?.feedback).toContain('клон неполный (shallow/blobless): app');
+  });
+
+  it('каноническая папка остаётся путём репы', async () => {
+    const db = createDb(':memory:');
+    const root = tempRoot();
+    const sse = new RecordingSseHub();
+    const { issueId, repoDir, repoRowId } = seedIssue(db, root);
+    makeClonedRepo(repoDir);
+    writeFileSync(join(repoDir, RUN_INSTRUCTIONS_FILE), '# stale');
+    const { factory, runs } = argRecordingFactory();
+
+    await runDevopsAgent(buildDeps(db, root, factory, sse), {
+      issueId,
+      repositories: [{ id: repoRowId, repository_url: REPO_URL }],
+    });
+
+    expect(runs[0]?.repoPath).toBe('app');
+    expect(existsSync(join(repoDir, RUN_INSTRUCTIONS_FILE))).toBe(false);
+  });
+
+  it('чужой checkout под другим именем — тот же ответ: клона нет', async () => {
+    const db = createDb(':memory:');
+    const root = tempRoot();
+    const sse = new RecordingSseHub();
+    const { issueId, repoRowId } = seedIssue(db, root);
+    nestedCheckoutOf(join(root, issueId), 'other-nest', LIB_URL);
+    const { factory, runs } = argRecordingFactory();
+
+    await runDevopsAgent(buildDeps(db, root, factory, sse), {
+      issueId,
+      repositories: [{ id: repoRowId, repository_url: REPO_URL }],
+    });
+
+    expect(runs).toHaveLength(0);
+    const run = await getLatestStepRunForIssue(db, issueId, 'devops');
+    expect(run?.status).toBe('failed');
+    expect(run?.feedback).toContain('клон отсутствует: app');
+  });
+});
+
 describe('точка входа dev-сервера', () => {
   afterEach(() => {
     resetPortAllocator();

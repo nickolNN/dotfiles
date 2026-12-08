@@ -1,5 +1,3 @@
-import { existsSync } from 'node:fs';
-import { join } from 'node:path';
 import {
   TaskStatus,
   statusOfIssue,
@@ -7,20 +5,20 @@ import {
   type Iteration,
 } from '@issue-resolver/shared';
 import { eq } from 'drizzle-orm';
+import { CheckoutState, createCheckoutLookup } from '../git/checkout';
 import type { Db } from '../db/client';
 import { issueRepositories, issues, iterations } from '../db/schema';
-import { repoName } from '../git/paths';
+import type { WorkingRepository } from '../git/checkout';
 import { isProcessAlive } from '../workflow/dev-server';
 import { workspaceHostDirFor } from '../workspace/paths';
 import { DesiredResult } from '@issue-resolver/shared';
 
 function hasMissingCheckout(
   hostDir: string,
-  rows: Array<{ repository_url: string }>,
+  rows: WorkingRepository[],
 ): boolean {
-  return rows.some(
-    (row) => !existsSync(join(hostDir, repoName(row.repository_url), '.git')),
-  );
+  const lookup = createCheckoutLookup(hostDir);
+  return rows.some((row) => lookup.findCheckoutFor(row).state !== CheckoutState.ready);
 }
 
 export function toIteration(row: typeof iterations.$inferSelect): Iteration {

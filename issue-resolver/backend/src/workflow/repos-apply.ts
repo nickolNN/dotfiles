@@ -1,4 +1,4 @@
-import { existsSync, rmSync } from 'node:fs';
+import { rmSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import {
@@ -17,7 +17,7 @@ import { issues } from '../db/schema';
 import { nowIso } from '../db/rows';
 import { releaseIssueDevPorts } from '../port-allocator';
 import type { GitService } from '../git/service';
-import { repoName } from '../git/paths';
+import { CheckoutState, createCheckoutLookup } from '../git/checkout';
 import type { DevopsSettings } from './run-deps';
 import type { SseHub } from '../sse/hub';
 import type { StepSessionRegistry } from '../pi/session-registry';
@@ -33,7 +33,10 @@ import {
   stopDevServerProcess,
 } from './dev-server';
 import { RUN_INSTRUCTIONS_FILE } from './devops';
-import { runDevopsAgent } from './devops-run';
+import {
+  DevopsRunOutcome,
+  runDevopsAgent,
+} from './devops-run';
 import {
   countStepRunsForIssueStep,
   createStepRun,
@@ -42,16 +45,13 @@ import {
 import { listIssueRepositories } from '../repositories/issue-repositories.repo';
 import { stepStatusEvent } from './sse-events';
 import { messageOf } from '../util/errors';
+import {
+  dedupeRows,
+  repositoriesDelta,
+  type RepositoryRow,
+} from './repos-delta';
 
 export const REPOS_EDITED_TRIGGER = SyntheticDevopsContext.repos_edited;
-
-export interface RepositoryRow {
-  id: string;
-  repository_url: string;
-  base_branch: string;
-  bootstrap_enabled: boolean;
-  dev_server: boolean;
-}
 
 export interface ApplyRepositoriesInput {
   issueId: string;
@@ -66,18 +66,7 @@ export interface ReposApplyDeps extends DevopsSettings {
   local?: boolean;
 }
 
-export interface ReposDelta {
-  empty: boolean;
-  clone: RepositoryRow[];
-  install: RepositoryRow[];
-  devops: RepositoryRow[];
-  artifactsOnly: RepositoryRow[];
-  entryBefore: string | null;
-  entryAfter: string | null;
-  entryChanged: boolean;
-  stopDevServer: boolean;
-  stoppedUrls: string[];
-}
+const DEVOPS_SKIPPED_MESSAGE = 'пропущен';
 
 const REPO_ARTIFACTS = [
   RUN_INSTRUCTIONS_FILE,
@@ -85,75 +74,6 @@ const REPO_ARTIFACTS = [
   DEV_SERVER_PID_FILE,
   DEV_SERVER_LOG_FILE,
 ];
-
-export function repositoriesDelta(
-  before: RepositoryRow[],
-  after: RepositoryRow[],
-): ReposDelta {
-  const urlOf = (row: RepositoryRow): string => row.repository_url;
-  const beforeUrls = new Set(before.map(urlOf));
-  const afterUrls = new Set(after.map(urlOf));
-  const beforeByUrl = new Map(before.map((row) => [urlOf(row), row]));
-  const afterByUrl = new Map(after.map((row) => [urlOf(row), row]));
-
-  const added = after.filter((row) => !beforeUrls.has(urlOf(row)));
-  const removed = before.filter((row) => !afterUrls.has(urlOf(row)));
-  const branchChanged = after.filter((row) => {
-    const previous = beforeByUrl.get(urlOf(row));
-    return previous !== undefined && previous.base_branch !== row.base_branch;
-  });
-  const bootstrapEnabled = after.filter((row) => {
-    const previous = beforeByUrl.get(urlOf(row));
-    return (
-      previous !== undefined && !previous.bootstrap_enabled && row.bootstrap_enabled
-    );
-  });
-  const bootstrapDisabled = before.filter((row) => {
-    const next = afterByUrl.get(urlOf(row));
-    return next !== undefined && row.bootstrap_enabled && !next.bootstrap_enabled;
-  });
-
-  const previousEntry = before.find((row) => row.dev_server);
-  const entryBefore = previousEntry?.repository_url ?? null;
-  const entryAfter = after.find((row) => row.dev_server)?.repository_url ?? null;
-  const entryRow = entryAfter === null ? undefined : afterByUrl.get(entryAfter);
-  const entryChanged = entryBefore !== entryAfter;
-
-  const devops = dedupeRows([
-    ...added,
-    ...branchChanged,
-    ...bootstrapEnabled,
-    ...(entryChanged && entryRow !== undefined ? [entryRow] : []),
-  ]).filter((row) => row.bootstrap_enabled);
-
-  const install = dedupeRows([...added, ...bootstrapEnabled]).filter(
-    (row) => row.bootstrap_enabled,
-  );
-
-  const changed =
-    added.length +
-    removed.length +
-    branchChanged.length +
-    bootstrapEnabled.length +
-    bootstrapDisabled.length +
-    (entryChanged ? 1 : 0);
-
-  return {
-    empty: changed === 0,
-    clone: added,
-    install,
-    devops,
-    artifactsOnly: dedupeRows([...removed, ...bootstrapDisabled]),
-    entryBefore,
-    entryAfter,
-    entryChanged,
-    stopDevServer: entryChanged || devops.some((r) => r.repository_url === entryAfter),
-    stoppedUrls: dedupeRows([
-      ...(previousEntry === undefined ? [] : [previousEntry]),
-      ...removed,
-    ]).map(urlOf),
-  };
-}
 
 export async function applyRepositories(
   db: Db,
@@ -201,6 +121,26 @@ export async function applyRepositories(
     );
     console.error(`repos apply failed: issue=${input.issueId} ${message}`);
   };
+  const skipApply = async (message: string): Promise<void> => {
+    for (const row of delta.devops) {
+      progress({
+        step: WorkspaceProgressStep.devops,
+        repo: extractRepoNameFromUrl(row.repository_url),
+        status: WorkspaceProgressStatus.warning,
+        message: DEVOPS_SKIPPED_MESSAGE,
+      });
+    }
+    await updateStepRun(db, marker.id, {
+      status: StepRunStatus.skipped,
+      feedback: message,
+    });
+    deps.sse.publish(
+      stepStatusEvent(input.issueId, sessionId, StepRunStatus.skipped, {
+        step: PipelineStep.devops,
+      }),
+    );
+    console.error(`repos apply devops skipped: issue=${input.issueId} ${message}`);
+  };
 
   if (delta.stopDevServer) {
     const stopped = await stopIssueDevServers(
@@ -230,8 +170,7 @@ export async function applyRepositories(
   if (cloneRows.length > 0) {
     try {
       await deps.git.prepare({
-        repoUrls: cloneRows.map((row) => row.repository_url),
-        baseBranches: cloneRows.map((row) => row.base_branch),
+        repositories: cloneRows,
         workspacePath: hostDir,
         onRepoProgress: (repoUrl, status) =>
           progress({
@@ -305,21 +244,22 @@ export async function applyRepositories(
       return;
     }
 
+    let report;
     try {
-      await runDevopsAgent(
+      report = await runDevopsAgent(
         { ...deps, db, devopsFactory },
         {
           issueId: input.issueId,
-          repositories: delta.devops.map((row) => ({
-            id: row.id,
-            repository_url: row.repository_url,
-            bootstrap_enabled: row.bootstrap_enabled,
-          })),
+          repositories: delta.devops,
           trigger: REPOS_EDITED_TRIGGER,
         },
       );
     } catch (error) {
       await failApply(messageOf(error));
+      return;
+    }
+    if (report.outcome === DevopsRunOutcome.blocked) {
+      await skipApply(report.reason ?? 'DevOps пропущен');
       return;
     }
   }
@@ -354,8 +294,9 @@ function missingCheckouts(
   hostDir: string,
   rows: RepositoryRow[],
 ): RepositoryRow[] {
+  const lookup = createCheckoutLookup(hostDir);
   return rows.filter(
-    (row) => !existsSync(join(hostDir, repoName(row.repository_url), '.git')),
+    (row) => lookup.findCheckoutFor(row).state !== CheckoutState.ready,
   );
 }
 
@@ -396,13 +337,4 @@ async function stopIssueDevServers(
     await stopDevServerProcess(pid, hostDir);
   }
   return pids.size > 0;
-}
-
-function dedupeRows(rows: RepositoryRow[]): RepositoryRow[] {
-  const seen = new Set<string>();
-  return rows.filter((row) => {
-    if (seen.has(row.repository_url)) return false;
-    seen.add(row.repository_url);
-    return true;
-  });
 }

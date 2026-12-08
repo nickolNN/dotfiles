@@ -28,6 +28,7 @@ there instead of trusting a summary here:
 | The container I run in: toolchain, ports, durability, what to suggest to the user | the `container-environment` skill |
 | Building and operating that container | `dotfiles-agent/README.md` |
 | Corporate CA / VPN trust | `dotfiles-agent/certs/README.md` |
+| Zsh plugin stack and load order | `~/.zshrc` (host, not git-tracked) + `Brewfile` |
 | The issue-resolver project | `issue-resolver/AGENTS.md`, then `docs/DESIGN-NOTES.md` |
 
 The configs themselves are authoritative for their own details — `nvim/lua/`,
@@ -46,6 +47,24 @@ re-copy their contents into prose; it rots.
   integrations (pi: terminal toggle, context send, `<leader>p*` keymaps) in
   `nvim/lua/plugins/pi-integration/` on top of the shared core in
   `nvim/lua/agent-integration/`.
+
+## Shell
+
+- The host shell is `/bin/zsh` (5.9), launched by Alacritty as a login shell
+  into tmux. `~/.zshrc` and `~/.zprofile` live in `$HOME` and are **not**
+  git-tracked — the only configs in this repo's orbit without history.
+- Zsh stack: `compinit` -> fzf key-bindings -> `zsh-autosuggestions` ->
+  `zsh-syntax-highlighting` (last, it re-wraps every ZLE widget). No plugin
+  manager. `zsh-autocomplete` was removed deliberately: it owns the completion
+  layer, demands the top of the file and forbids `compinit`, so it fought both
+  `zsh-autosuggestions` and the `compinit` block Docker Desktop appends.
+- In `~/.zshrc`, assign to the `path` array, never the `PATH` scalar: `typeset
+  -U path` only enforces uniqueness on array assignment — that is what used to
+  duplicate entries across nested shells. nvm is resolved from its `default`
+  alias instead of sourcing `nvm.sh` (that line was ~0.5 s of a 0.75 s startup);
+  the `nvm` command itself lazy-loads.
+- After editing `~/.zshrc`, verify with a syntax check and a clean interactive
+  start: `zsh -n ~/.zshrc` then `time zsh -i -c exit`.
 
 ## Pi
 

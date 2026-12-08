@@ -1143,9 +1143,9 @@ describe('TaskDetail', () => {
 
     const created = screen.getByTestId('issue-created-at');
     const updated = screen.getByTestId('issue-updated-at');
-    expect(created).toHaveAttribute('aria-label', 'Создана');
+    expect(created).not.toHaveAttribute('aria-label');
+    expect(updated).not.toHaveAttribute('aria-label');
     expect(created).toHaveAttribute('title', 'Создана');
-    expect(updated).toHaveAttribute('aria-label', 'Обновлена');
     expect(created.querySelector('svg')).not.toBeNull();
     expect(updated.querySelector('svg')).not.toBeNull();
     expect(created.querySelector('time')?.getAttribute('datetime')).toBe(
@@ -1155,8 +1155,18 @@ describe('TaskDetail', () => {
       issue.updated_at,
     );
 
-    expect(screen.queryByText(/Создана:/)).toBeNull();
-    expect(screen.queryByText(/Обновлена:/)).toBeNull();
+    const createdLabel = screen.getByText('Создана');
+    const updatedLabel = screen.getByText('Обновлена');
+    expect(createdLabel).toHaveClass('sr-only');
+    expect(updatedLabel).toHaveClass('sr-only');
+    expect(created.contains(createdLabel)).toBe(true);
+    expect(updated.contains(updatedLabel)).toBe(true);
+    expect(createdLabel.compareDocumentPosition(created.querySelector('time')!)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    expect(updatedLabel.compareDocumentPosition(updated.querySelector('time')!)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
   });
 
   it('итерации выводятся новыми первыми, state не мутируется', async () => {

@@ -1,5 +1,5 @@
 import type { ComponentProps, Dispatch, SetStateAction } from "react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import type {
   Issue,
   Iteration,
@@ -82,6 +82,10 @@ interface TaskHeaderCardProps {
   };
 }
 
+const WORKSPACE_MISSING_LABEL = "Файлы задачи отсутствуют";
+const WORKSPACE_MISSING_DESCRIPTION =
+  "Чекаут репозитория отсутствует или неполон: папка удалена, клон не выполнялся или был прерван, либо на диске только частичный (shallow/blobless) клон — для репозитория, который нужно собирать или пушить, полный перенос ещё предстоит";
+
 function repositoriesEditReason(
   issue: Issue,
   iterations: Iteration[],
@@ -143,6 +147,7 @@ export default function TaskHeaderCard(props: TaskHeaderCardProps) {
     setArtifactsOpen,
   } = result;
   const { issueFiles, fileError, handleDeleteFile, deletingFileId } = files;
+  const workspaceMissingDescriptionId = useId();
   const [repositoriesOpen, setRepositoriesOpen] = useState(false);
   const {
     data: savedRepos = [],
@@ -182,10 +187,10 @@ export default function TaskHeaderCard(props: TaskHeaderCardProps) {
                 <span
                   data-testid="issue-created-at"
                   title="Создана"
-                  aria-label="Создана"
                   className="inline-flex items-center gap-1"
                 >
                   <CalendarIcon className="h-4 w-4" />
+                  <span className="sr-only">Создана</span>
                   <time dateTime={state.data.issue.created_at}>
                     {formatDateTime(state.data.issue.created_at)}
                   </time>
@@ -193,10 +198,10 @@ export default function TaskHeaderCard(props: TaskHeaderCardProps) {
                 <span
                   data-testid="issue-updated-at"
                   title="Обновлена"
-                  aria-label="Обновлена"
                   className="inline-flex items-center gap-1"
                 >
                   <RefreshIcon className="h-4 w-4" />
+                  <span className="sr-only">Обновлена</span>
                   <time dateTime={state.data.issue.updated_at}>
                     {formatDateTime(state.data.issue.updated_at)}
                   </time>
@@ -239,13 +244,25 @@ export default function TaskHeaderCard(props: TaskHeaderCardProps) {
                     {state.data.issue.status}
                   </span>
                   {state.data.issue.workspace_missing === true && (
-                    <span
-                      data-testid="workspace-missing"
-                      title="Чекаут репозитория отсутствует: папка удалена, клон не выполнялся или был прерван"
-                      className="shrink-0 border border-[#FFB000] px-2 py-0.5 text-xs font-medium text-[#FFB000]"
-                    >
-                      Файлы задачи отсутствуют
-                    </span>
+                    <>
+                      <span
+                        role="note"
+                        data-testid="workspace-missing"
+                        aria-label={WORKSPACE_MISSING_LABEL}
+                        aria-describedby={workspaceMissingDescriptionId}
+                        title={WORKSPACE_MISSING_DESCRIPTION}
+                        className="shrink-0 border border-[#FFB000] px-2 py-0.5 text-xs font-medium text-[#FFB000]"
+                      >
+                        {WORKSPACE_MISSING_LABEL}
+                      </span>
+                      <span
+                        id={workspaceMissingDescriptionId}
+                        data-testid="workspace-missing-description"
+                        className="sr-only"
+                      >
+                        {WORKSPACE_MISSING_DESCRIPTION}
+                      </span>
+                    </>
                   )}
                 </div>
                 {repoRows.length > 0 && (

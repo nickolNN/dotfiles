@@ -33,8 +33,8 @@ const ENGINE_FILES = [
 
 const EXCLUDED_FROM_MR = [...INFRA_FILES, ...ENGINE_FILES];
 
-export function excludeInfraFiles(workspaceDir: string, repoName: string): void {
-  const excludePath = join(workspaceDir, repoName, '.git', 'info', 'exclude');
+export function excludeInfraFiles(workspaceDir: string, repoDir: string): void {
+  const excludePath = join(workspaceDir, repoDir, '.git', 'info', 'exclude');
   try {
     const current = readTextFileOrNull(excludePath) ?? '';
     const known = new Set(current.split('\n'));

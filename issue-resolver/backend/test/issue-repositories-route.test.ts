@@ -15,6 +15,7 @@ import { createDb } from '../src/db/client';
 import { issueRepositories, iterations, issues, stepRuns } from '../src/db/schema';
 import { FakeContainerController } from '../src/docker/controller';
 import { FakeGitService } from '../src/git/service';
+import type { GitPrepareInput } from '../src/git/types';
 import { FakePiRunner } from '../src/pi/runner';
 import { InMemoryStepSessionRegistry } from '../src/pi/session-registry';
 import { FakeMrClient } from '../src/pr/mr';
@@ -32,6 +33,10 @@ vi.mock('../src/git/ls-remote', () => ({
 }));
 
 import { remoteBranchState } from '../src/git/ls-remote';
+
+function prepareUrls(prepare: GitPrepareInput): string[] {
+  return prepare.repositories.map((repo) => repo.repository_url);
+}
 
 const ROUTE = '/issue-resolver/api/v1/issues';
 const NOW = '2026-06-01T00:00:00.000Z';
@@ -902,11 +907,13 @@ describe('PUT /issues/:id/repositories — diff и dev_server', () => {
     expect(response.statusCode).toBe(200);
     expect(
       await waitFor(() =>
-        git.prepares.some((prepare) => prepare.repoUrls.includes(REPO_C)),
+        git.prepares.some((prepare) =>
+          prepareUrls(prepare).includes(REPO_C),
+        ),
       ),
     ).toBe(true);
     expect(
-      git.prepares.flatMap((prepare) => prepare.repoUrls),
+      git.prepares.flatMap(prepareUrls),
     ).not.toContain(REPO_A);
   });
 
@@ -924,10 +931,12 @@ describe('PUT /issues/:id/repositories — diff и dev_server', () => {
     expect(response.statusCode).toBe(200);
     expect(
       await waitFor(() =>
-        git.prepares.some((prepare) => prepare.repoUrls.includes(REPO_A)),
+        git.prepares.some((prepare) =>
+          prepareUrls(prepare).includes(REPO_A),
+        ),
       ),
     ).toBe(true);
-    expect(git.prepares.flatMap((prepare) => prepare.repoUrls)).toEqual([REPO_A]);
+    expect(git.prepares.flatMap(prepareUrls)).toEqual([REPO_A]);
     expect(
       await waitFor(() =>
         db

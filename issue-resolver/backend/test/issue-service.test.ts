@@ -602,6 +602,7 @@ describe('workspace_missing — отсутствие чекаута у сохр�
     issueId: string,
     url: string,
     instructions?: string,
+    role?: { bootstrap_enabled?: boolean; create_mr?: boolean },
   ): void {
     const now = new Date().toISOString();
     db.insert(issueRepositories)
@@ -610,14 +611,25 @@ describe('workspace_missing — отсутствие чекаута у сохр�
         issue_id: issueId,
         repository_url: url,
         branch_name: 'main',
-        create_mr: false,
-        bootstrap_enabled: false,
+        create_mr: role?.create_mr === true,
+        bootstrap_enabled: role?.bootstrap_enabled === true,
         dev_server: false,
         run_instructions: instructions ?? null,
         created_at: now,
         updated_at: now,
       })
       .run();
+  }
+
+  function shallowNested(root: string, issueId: string, url: string): string {
+    const nested = join(root, issueId, 'reference', 'acme-app');
+    mkdirSync(join(nested, '.git'), { recursive: true });
+    writeFileSync(
+      join(nested, '.git', 'config'),
+      `[remote "origin"]\n\turl = ${url}\n`,
+    );
+    writeFileSync(join(nested, '.git', 'shallow'), '534caad000000000000000000000000000000000\n');
+    return nested;
   }
 
   function checkoutOf(root: string, issueId: string, url: string): void {
@@ -650,6 +662,38 @@ describe('workspace_missing — отсутствие чекаута у сохр�
     expect(service.getIssue(db, config, id)!.workspace_missing).toBe(false);
   });
 
+  it('клон под другим именем — чекаут этой репы, флаг false', () => {
+    const db = newDb();
+    const root = makeRoot();
+    const { config } = makeConfig(root);
+    const id = seedIssue(db, {});
+    seedRepo(db, id, APP_URL, undefined, { bootstrap_enabled: false });
+    const nested = join(root, id, 'reference', 'acme-app');
+    mkdirSync(join(nested, '.git'), { recursive: true });
+    writeFileSync(
+      join(nested, '.git', 'config'),
+      `[remote "origin"]\n\turl = ${APP_URL}\n`,
+    );
+
+    expect(service.getIssue(db, config, id)!.workspace_missing).toBe(false);
+  });
+
+  it('клон под другим именем чужой репы — флаг true', () => {
+    const db = newDb();
+    const root = makeRoot();
+    const { config } = makeConfig(root);
+    const id = seedIssue(db, {});
+    seedRepo(db, id, APP_URL);
+    const nested = join(root, id, 'reference', 'acme-app');
+    mkdirSync(join(nested, '.git'), { recursive: true });
+    writeFileSync(
+      join(nested, '.git', 'config'),
+      `[remote "origin"]\n\turl = ${LIB_URL}\n`,
+    );
+
+    expect(service.getIssue(db, config, id)!.workspace_missing).toBe(true);
+  });
+
   it('ни одной сохранённой репы — флаг false и без каталога, и с каталогом', () => {
     const db = newDb();
     const root = makeRoot();
@@ -660,6 +704,39 @@ describe('workspace_missing — отсутствие чекаута у сохр�
 
     expect(service.getIssue(db, config, absent)!.workspace_missing).toBe(false);
     expect(service.getIssue(db, config, present)!.workspace_missing).toBe(false);
+  });
+
+  it('shallow-клон reference-репы — флаг false, тот же флаг для build-репы — true', () => {
+    const db = newDb();
+    const root = makeRoot();
+    const { config } = makeConfig(root);
+    const reference = seedIssue(db, { title: 'reference-only' });
+    const build = seedIssue(db, { title: 'buildable' });
+    seedRepo(db, reference, APP_URL, undefined, { bootstrap_enabled: false });
+    seedRepo(db, build, APP_URL, undefined, { bootstrap_enabled: true });
+    shallowNested(root, reference, APP_URL);
+    shallowNested(root, build, APP_URL);
+
+    expect(service.getIssue(db, config, reference)!.workspace_missing).toBe(false);
+    expect(service.getIssue(db, config, build)!.workspace_missing).toBe(true);
+  });
+
+  it('create_mr без bootstrap тоже ждёт полный клон', () => {
+    const db = newDb();
+    const root = makeRoot();
+    const { config } = makeConfig(root);
+    const id = seedIssue(db, {});
+    seedRepo(db, id, APP_URL, undefined, {
+      bootstrap_enabled: false,
+      create_mr: true,
+    });
+    const nested = shallowNested(root, id, APP_URL);
+
+    expect(service.getIssue(db, config, id)!.workspace_missing).toBe(true);
+
+    rmSync(join(nested, '.git', 'shallow'), { force: true });
+
+    expect(service.getIssue(db, config, id)!.workspace_missing).toBe(false);
   });
 
   it('частичная передача: одна репа склонирована, вторая нет — флаг true', () => {

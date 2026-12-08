@@ -15,4 +15,5 @@ export interface DevopsNotice {
   context: SyntheticDevopsContext;
   feedback: string;
   at: string;
+  status: StepRunStatus;
 }

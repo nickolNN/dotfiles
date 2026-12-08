@@ -25,13 +25,13 @@ export class FakeGitService extends PendingFailure implements GitService {
     this.throwIfPending();
     this.prepares.push(input);
     return {
-      repoWorkspaces: input.repoUrls.map((repoUrl, index) => {
-        input.onRepoProgress?.(repoUrl, WorkspaceProgressStatus.running);
-        input.onRepoProgress?.(repoUrl, WorkspaceProgressStatus.done);
+      repoWorkspaces: input.repositories.map((repo) => {
+        input.onRepoProgress?.(repo.repository_url, WorkspaceProgressStatus.running);
+        input.onRepoProgress?.(repo.repository_url, WorkspaceProgressStatus.done);
         return {
-          repoUrl,
-          path: `${input.workspacePath}/${repoName(repoUrl)}`,
-          branch: input.baseBranches[index] ?? 'main',
+          repoUrl: repo.repository_url,
+          path: `${input.workspacePath}/${repoName(repo.repository_url)}`,
+          branch: repo.base_branch,
         };
       }),
     };

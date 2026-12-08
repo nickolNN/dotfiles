@@ -140,17 +140,13 @@ the code behind it changes, rather than amending it.
   call site that skips the gate would then execute a plan with zero executors
   instead of one it cannot run. The invariant the spec forbids is a *silent
   reshape of a valid plan*, and this is not that, reviewed 2026-11-06.
-- `backend/src/workflow/repos-apply.ts` — **above the 400-line ceiling, accepted
-  2026-12-04, not a finding to rediscover.** The file is new in this wave: born at 409 in
-  `76d877f5`, 412 from `92d05afb`, +10 for the empty-delta repair, +2 in `211dedd8`, −22 when
-  the sibling sweep went — 402 at `c4cdf251`, +6 when `installDependencies` gained the progress
-  reporter — 408, eight over the ceiling. The file is one background operation with a single owner of
-  the marker, the heartbeat and every failure branch; splitting `repositoriesDelta` (a pure
-  DB diff) from the execution body is a real improvement but moves code three agents were
-  reading at the time, so it is deferred rather than done badly. The cyclomatic complexity of
-  `applyRepositories` (18 → 20) is advisory only — `eslint.config.mjs` has no `complexity`
-  rule. **If this file is touched again for a new concern, do that split then, and remove
-  this entry.**
+- `backend/src/workflow/repos-apply.ts` — **waiver retired 2026-12-07, the split it deferred
+  is done.** `repositoriesDelta`, `ReposDelta`, `RepositoryRow` and `dedupeRows` moved to
+  `backend/src/workflow/repos-delta.ts` (100 lines of pure DB diff), leaving `repos-apply.ts`
+  at 310 lines — under both the 400 ceiling and the 300 target, so the entry has no subject
+  left. Kept as a one-line record because the entry's own exit condition ("if this file is
+  touched again for a new concern, do that split then, and remove this entry") is what fired:
+  the role-aware checkout gate was that new concern.
 
 ## `backend/src/pi/read-only-extension.ts` — 499 lines, over the 400 ceiling
 

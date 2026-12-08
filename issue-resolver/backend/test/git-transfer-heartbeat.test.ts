@@ -21,7 +21,8 @@ import { prepareRepos } from '../src/git/prepare';
 import { FakeGitService } from '../src/git/service';
 import type { GitPrepareInput, GitPrepareResult } from '../src/git/types';
 import { InMemorySseHub } from '../src/sse/hub';
-import { applyRepositories, type RepositoryRow } from '../src/workflow/repos-apply';
+import { applyRepositories } from '../src/workflow/repos-apply';
+import type { RepositoryRow } from '../src/workflow/repos-delta';
 
 const NOW = '2026-06-01T00:00:00.000Z';
 const REPO_A = 'https://git.example.com/acme/alpha.git';

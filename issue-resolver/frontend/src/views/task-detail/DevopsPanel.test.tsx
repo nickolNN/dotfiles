@@ -19,8 +19,9 @@ function statusInfo(overrides: Partial<DevopsStatus> = {}): DevopsStatus {
 function noticeOf(
   context: SyntheticDevopsContext,
   feedback = "git clone --bare … timed out after 300000ms",
+  status: StepRunStatus = StepRunStatus.failed,
 ) {
-  return { context, feedback, at: AT };
+  return { context, feedback, at: AT, status };
 }
 
 function makeRunLog(overrides: Partial<StepRunWithLog> = {}): StepRunWithLog {
@@ -104,6 +105,61 @@ describe("DevopsPanel — синтетический маркер", () => {
     );
   });
 
+  it("маркер пропуска читается как пропуск, а не как отказ", () => {
+    renderPanel(
+      statusInfo({
+        notice: noticeOf(
+          SyntheticDevopsContext.repos_edited,
+          "DevOps отложен: идёт ручной прогон",
+          StepRunStatus.skipped,
+        ),
+      }),
+    );
+
+    const notice = screen.getByTestId("devops-notice");
+    expect(notice.textContent).toMatch(
+      /^⏭️ DevOps пропущен: DevOps отложен: идёт ручной прогон/,
+    );
+    expect(notice.textContent).not.toContain("Не удалось применить");
+    expect(notice.textContent).not.toContain("⚠");
+    expect(notice.className).toContain("#8A8A8A");
+    expect(notice.className).not.toContain("#FFB000");
+    expect(screen.getByTestId("devops-notice-time")).toHaveAttribute(
+      "title",
+      AT,
+    );
+  });
+
+  it("оба контекста пропуска называются одинаково", () => {
+    renderPanel(
+      statusInfo({
+        notice: noticeOf(
+          SyntheticDevopsContext.dev_server_restart,
+          "Нет свободных dev-портов в окне процесса 5175–5199",
+          StepRunStatus.skipped,
+        ),
+      }),
+    );
+
+    const notice = screen.getByTestId("devops-notice");
+    expect(notice).toHaveTextContent("DevOps пропущен");
+    expect(notice.textContent).not.toContain("Не удалось перезапустить");
+  });
+
+  it("маркер отказа остаётся отказом без изменения фразы", () => {
+    renderPanel(
+      statusInfo({
+        notice: noticeOf(SyntheticDevopsContext.repos_edited, "git clone упал"),
+      }),
+    );
+
+    const notice = screen.getByTestId("devops-notice");
+    expect(notice.textContent).toContain("⚠ Не удалось применить правку репозиториев: git clone упал");
+    expect(notice.textContent).not.toMatch(/⏭/);
+    expect(notice.className).toContain("#FFB000");
+    expect(notice.className).not.toContain("#8A8A8A");
+  });
+
   it("маркер не становится статусом прогона", () => {
     renderPanel(statusInfo({ notice: noticeOf(SyntheticDevopsContext.repos_edited) }));
 
@@ -130,6 +186,24 @@ describe("DevopsPanel — синтетический маркер", () => {
     );
     expect(screen.getByTestId("devops-notice")).toHaveTextContent("timed out");
     expect(screen.getByTestId("devops-expand")).toBeInTheDocument();
+  });
+
+  it("пропуск не становится статусом прогона", () => {
+    renderPanel(
+      statusInfo({
+        notice: noticeOf(
+          SyntheticDevopsContext.repos_edited,
+          "DevOps отложен: идёт ручной прогон",
+          StepRunStatus.skipped,
+        ),
+      }),
+    );
+
+    expect(screen.getByTestId("devops-idle")).toBeInTheDocument();
+    expect(screen.queryByTestId("devops-failed")).toBeNull();
+    expect(screen.queryByTestId("devops-success")).toBeNull();
+    expect(screen.getByTestId("devops-restart")).toBeEnabled();
+    expect(screen.queryByTestId("devops-expand")).toBeNull();
   });
 
   it("многострочная причина сохраняется дословно, без пересказа", () => {

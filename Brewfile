@@ -23,10 +23,10 @@ brew "ripgrep"
 brew "tmux"
 # Plugin manager for tmux
 brew "tpm"
-# Real-time type-ahead completion for Zsh
-brew "zsh-autocomplete"
 # Fish-like fast/unobtrusive autosuggestions for zsh
 brew "zsh-autosuggestions"
+# Zsh command-line syntax highlighting as you type (source it last)
+brew "zsh-syntax-highlighting"
 # GPU-accelerated terminal emulator
 cask "alacritty"
 cask "font-fira-code-nerd-font"

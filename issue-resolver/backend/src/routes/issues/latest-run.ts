@@ -37,6 +37,7 @@ export function statusFromRun(
   if (!run) return null;
   if (run.status === StepRunStatus.success) return RunState.success;
   if (run.status === StepRunStatus.failed) return RunState.failed;
+  if (run.status === StepRunStatus.skipped) return RunState.idle;
   return RunState.running;
 }
 
@@ -50,10 +51,18 @@ export function syntheticDevopsNotice(
   marker: SyntheticDevopsRunRow | null,
 ): DevopsNotice | null {
   if (!marker || !isSyntheticContext(marker.context)) return null;
-  if (marker.status !== StepRunStatus.failed) return null;
+  const reported =
+    marker.status === StepRunStatus.failed ||
+    marker.status === StepRunStatus.skipped;
+  if (!reported) return null;
   const feedback = (marker.feedback ?? '').trim();
   if (!feedback) return null;
-  return { context: marker.context, feedback, at: marker.updated_at };
+  return {
+    context: marker.context,
+    feedback,
+    at: marker.updated_at,
+    status: marker.status,
+  };
 }
 
 export function runStatusPayload(

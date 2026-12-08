@@ -1,16 +1,24 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { eq } from 'drizzle-orm';
 import type { SessionEvent, WorkspaceProgress } from '@issue-resolver/shared';
 import {
   IssueRunKind,
+  PipelineStep,
   RunInstructionsStatus,
   SessionAddress,
   StepRunStatus,
   TaskStatus,
+  WorkspaceProgressStatus,
+  WorkspaceProgressStep,
   extractRepoNameFromUrl,
 } from '@issue-resolver/shared';
 import type { ContainerController } from '../docker/controller';
+import {
+  CheckoutState,
+  createCheckoutLookup,
+  type WorkingRepository,
+} from '../git/checkout';
 import type { GitPrepareResult, GitService } from '../git/service';
 import type { StepSessionRegistry } from '../pi/session-registry';
 import type { SseHub } from '../sse/hub';
@@ -25,12 +33,18 @@ import {
   workspaceHostDirFor,
 } from '../workspace/paths';
 import { dbRunInstructionsStore } from './db-adapters';
+import {
+  claimWorkspacePrepare,
+  touchWorkspacePrepare,
+} from './prepare-claim';
 import { prepareWorkspace } from './prepare-workspace';
 import type { DevopsSettings } from './run-deps';
 import {
   collectDevOpsContext,
   finishDevopsSession,
+  isDevopsRunActive,
   startDevopsSession,
+  type DevopsSessionHandle,
 } from './devops-session';
 import {
   devServerResponds,
@@ -39,7 +53,12 @@ import {
   startRepoDevServer,
 } from './dev-server';
 import { installWorkspaceHelpers } from './workspace-helpers';
+import {
+  countStepRunsForIssueStep,
+  createFailedStepRun,
+} from '../repositories/step-runs.repo';
 import { messageOf } from '../util/errors';
+import { skipIfActive } from '../util/active-runs';
 import { nowIso } from '../db/rows';
 
 export interface PrepareIssueWorkspaceDeps extends DevopsSettings {
@@ -51,51 +70,95 @@ export interface PrepareIssueWorkspaceDeps extends DevopsSettings {
   control?: StepSessionRegistry;
 }
 
+const DEVOPS_PREPARE_CONTEXT = 'post-prepare';
+
+async function recordDevServerProblem(
+  db: Db,
+  issueId: string,
+  devopsSession: DevopsSessionHandle | null,
+  problem: string | null,
+): Promise<void> {
+  if (problem === null || devopsSession !== null) return;
+  const attempt =
+    (await countStepRunsForIssueStep(db, issueId, PipelineStep.devops)) + 1;
+  await createFailedStepRun(
+    db,
+    {
+      issueId,
+      iterationId: null,
+      step: PipelineStep.devops,
+      attempt,
+      context: DEVOPS_PREPARE_CONTEXT,
+    },
+    problem,
+  ).catch((error) =>
+    console.error('failed to record the dev server problem', {
+      issueId,
+      error,
+    }),
+  );
+}
+
+export interface PrepareRepository extends WorkingRepository {
+  id: string;
+  base_branch: string;
+  dev_server?: boolean;
+}
+
+export interface PrepareIssueWorkspaceInput {
+  issueId: string;
+  iterationId: string;
+  repositories: PrepareRepository[];
+}
+
 export async function prepareIssueWorkspace(
   db: Db,
   deps: PrepareIssueWorkspaceDeps,
-  input: {
-    issueId: string;
-    iterationId: string;
-    repositories: Array<{
-      id: string;
-      repository_url: string;
-      base_branch: string;
-      bootstrap_enabled?: boolean;
-      dev_server?: boolean;
-    }>;
-  },
+  input: PrepareIssueWorkspaceInput,
+): Promise<GitPrepareResult['repoWorkspaces']> {
+  const releaseClaim = claimWorkspacePrepare(input.issueId);
+  try {
+    return await prepareWorkspaceRows(db, deps, input);
+  } finally {
+    releaseClaim();
+  }
+}
+
+async function prepareWorkspaceRows(
+  db: Db,
+  deps: PrepareIssueWorkspaceDeps,
+  input: PrepareIssueWorkspaceInput,
 ): Promise<GitPrepareResult['repoWorkspaces']> {
   const repos = input.repositories;
   const workspaceDir = workspaceHostDirFor(
     deps.workspaceRoot ?? DEFAULT_WORKSPACE_ROOT,
     input.issueId,
   );
-  const clonesReady =
-    repos.length > 0 &&
-    repos.every((repo) =>
-      existsSync(
-        join(workspaceDir, extractRepoNameFromUrl(repo.repository_url), '.git'),
-      ),
-    );
+  const lookup = createCheckoutLookup(workspaceDir);
+  const checkouts = repos.flatMap((repo) => {
+    const checkout = lookup.findCheckoutFor(repo);
+    return checkout.state === CheckoutState.ready
+      ? [{ repo, dir: checkout.dir }]
+      : [];
+  });
+  const clonesReady = repos.length > 0 && checkouts.length === repos.length;
   const needPrepare = repos.length > 0 && !clonesReady;
 
   if (!needPrepare) {
-    const dir = deps.local
-      ? workspaceHostDirFor(
-          deps.workspaceRoot ?? DEFAULT_WORKSPACE_ROOT,
-          input.issueId,
-        )
+    const baseDir = deps.local
+      ? workspaceDir
       : workspaceContainerDirFor(input.issueId);
-    repos.forEach((repo) =>
-      excludeInfraFiles(workspaceDir, extractRepoNameFromUrl(repo.repository_url)),
-    );
+    const workspaces = checkouts.map(({ repo, dir }) => {
+      const repoDir = relative(workspaceDir, dir);
+      excludeInfraFiles(workspaceDir, repoDir);
+      return {
+        repoUrl: repo.repository_url,
+        path: join(baseDir, repoDir),
+        branch: repo.base_branch,
+      };
+    });
     installWorkspaceHelpers(workspaceDir);
-    return repos.map((repo) => ({
-      repoUrl: repo.repository_url,
-      path: join(dir, extractRepoNameFromUrl(repo.repository_url)),
-      branch: repo.base_branch,
-    }));
+    return workspaces;
   }
 
   const devRepo = deps.devopsFactory
@@ -116,13 +179,29 @@ export async function prepareIssueWorkspace(
     input.issueId,
     IssueRunKind.devops,
   ).toString();
-  const devopsSession = await startDevopsSession(db, deps, {
-    issueId: input.issueId,
-    iterationId: input.iterationId,
-    sessionId: devopsRunId,
-    context: 'post-prepare',
-    enabled: Boolean(deps.devopsFactory),
-  });
+  let devopsSession: DevopsSessionHandle | null = null;
+  const openDevopsSession = async (): Promise<boolean> => {
+    if (devopsSession !== null) return true;
+    if (deps.devopsFactory === undefined) return true;
+    if (
+      skipIfActive(
+        isDevopsRunActive,
+        IssueRunKind.devops,
+        input.issueId,
+        DEVOPS_PREPARE_CONTEXT,
+      )
+    ) {
+      return false;
+    }
+    devopsSession = await startDevopsSession(db, deps, {
+      issueId: input.issueId,
+      iterationId: input.iterationId,
+      sessionId: devopsRunId,
+      context: DEVOPS_PREPARE_CONTEXT,
+      enabled: true,
+    });
+    return devopsSession !== null;
+  };
 
   const prepareDeps = {
     container: deps.container,
@@ -136,6 +215,7 @@ export async function prepareIssueWorkspace(
     issueId: input.issueId,
     iterationId: input.iterationId,
     control: deps.control,
+    openDevopsSession,
     tagInstructions,
     reposNames: reposNames || null,
     reposRequireDevServer: reposRequireDevServer || null,
@@ -153,6 +233,7 @@ export async function prepareIssueWorkspace(
   };
 
   const publishWorkspaceProgress = (progress: WorkspaceProgress): void => {
+    touchWorkspacePrepare(input.issueId);
     deps.sse.publish({
       type: 'workspace_progress',
       issueId: input.issueId,
@@ -176,20 +257,26 @@ export async function prepareIssueWorkspace(
       publishWorkspaceProgress,
     );
 
-    repos.forEach((repo) =>
-      excludeInfraFiles(workspaceDir, extractRepoNameFromUrl(repo.repository_url)),
+    prepared.forEach((workspace) =>
+      excludeInfraFiles(workspaceDir, relative(workspaceDir, workspace.path)),
     );
     installWorkspaceHelpers(workspaceDir);
 
     if (devServerPort !== undefined && devRepo) {
-      const repoName = extractRepoNameFromUrl(devRepo.repository_url);
-      const adopted = readOwnedDevServerPid(workspaceDir, repoName);
+      const preparedDevRepo = prepared.find(
+        (workspace) => workspace.repoUrl === devRepo.repository_url,
+      );
+      const devRepoDir =
+        preparedDevRepo === undefined
+          ? extractRepoNameFromUrl(devRepo.repository_url)
+          : relative(workspaceDir, preparedDevRepo.path);
+      const adopted = readOwnedDevServerPid(workspaceDir, devRepoDir);
       const pid =
         adopted !== null && (await devServerResponds(devServerPort, 2, 250))
           ? adopted
           : startRepoDevServer(
               workspaceDir,
-              repoName,
+              devRepoDir,
               devServerPort,
               input.issueId,
             );
@@ -204,8 +291,15 @@ export async function prepareIssueWorkspace(
           .set({ dev_server_port: null, dev_server_pid: null })
           .where(eq(issues.id, input.issueId))
           .run();
-        devServerProblem = `dev server не запущен: нет ${repoName}/DEV_SERVER.sh`;
+        devServerProblem = `dev server не запущен: нет ${extractRepoNameFromUrl(
+          devRepo.repository_url,
+        )}/DEV_SERVER.sh`;
         console.error(`prepare: ${devServerProblem} (issue=${input.issueId})`);
+        publishWorkspaceProgress({
+          step: WorkspaceProgressStep.dev_server,
+          status: WorkspaceProgressStatus.error,
+          message: devServerProblem,
+        });
       }
     }
 
@@ -237,6 +331,7 @@ export async function prepareIssueWorkspace(
           : `DevOps: инструкции есть, ${devServerProblem}`,
       feedback: devServerProblem,
     });
+    await recordDevServerProblem(db, input.issueId, devopsSession, devServerProblem);
 
     return prepared;
   } catch (error) {

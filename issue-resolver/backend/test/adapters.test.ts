@@ -101,12 +101,14 @@ describe('FakeContainerController', () => {
 });
 
 describe('FakeGitService', () => {
-  it('prepare → repoWorkspaces по числу repoUrls, path содержит workspacePath, branch = baseBranches[i]', async () => {
+  it('prepare → repoWorkspaces по числу repositories, path содержит workspacePath, branch = base_branch', async () => {
     const service = new FakeGitService();
 
     const result = await service.prepare({
-      repoUrls: ['https://example.com/a.git', 'https://example.com/b.git'],
-      baseBranches: ['main', 'develop'],
+      repositories: [
+        { repository_url: 'https://example.com/a.git', base_branch: 'main' },
+        { repository_url: 'https://example.com/b.git', base_branch: 'develop' },
+      ],
       workspacePath: '/tmp/workspaces/issue-1',
     });
 

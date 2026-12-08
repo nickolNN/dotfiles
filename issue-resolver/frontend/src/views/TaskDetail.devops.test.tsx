@@ -371,6 +371,7 @@ describe('TaskDetail — DevOps задачи', () => {
             context: SyntheticDevopsContext.dev_server_restart,
             feedback: 'Нет свободных dev-портов в окне процесса 5175–5199',
             at: '2026-12-04T07:04:31.000Z',
+            status: 'failed',
           },
         }),
       devopsRun: () => notFoundResponse(),
@@ -389,6 +390,55 @@ describe('TaskDetail — DevOps задачи', () => {
       String(input).endsWith('/devops/run'),
     );
     expect(runRequests).toHaveLength(0);
+  });
+
+  it('отложенный DevOps: пропуск, не отказ, и не «собирает»', async () => {
+    stubFetch({
+      devopsStatus: () =>
+        jsonResponse({
+          status: 'idle',
+          notice: {
+            context: SyntheticDevopsContext.repos_edited,
+            feedback: 'DevOps отложен: идёт ручной прогон',
+            at: '2026-12-04T07:04:31.000Z',
+            status: 'skipped',
+          },
+        }),
+      devopsRun: () => notFoundResponse(),
+    });
+    render(<TaskDetail issueId="issue-1" />);
+
+    const notice = await screen.findByTestId('devops-notice');
+    expect(notice.textContent).toMatch(/⏭️ DevOps пропущен: DevOps отложен/);
+    expect(notice.textContent).not.toContain('Не удалось применить');
+    expect(screen.getByTestId('devops-idle')).toBeInTheDocument();
+    expect(screen.queryByTestId('devops-running')).toBeNull();
+    expect(screen.getByTestId('devops-restart')).toBeEnabled();
+    expect(screen.queryByTestId('devops-expand')).toBeNull();
+  });
+
+  it('маркер с незнакомым статусом не ломает панель', async () => {
+    stubFetch({
+      devopsStatus: () =>
+        jsonResponse({
+          status: 'idle',
+          notice: {
+            context: SyntheticDevopsContext.repos_edited,
+            feedback: 'DevOps отложен: идёт ручной прогон',
+            at: '2026-12-04T07:04:31.000Z',
+            status: 'deferred_by_manual_run',
+          },
+        }),
+      devopsRun: () => notFoundResponse(),
+    });
+    render(<TaskDetail issueId="issue-1" />);
+
+    const notice = await screen.findByTestId('devops-notice');
+    expect(notice.textContent).toContain(
+      'Не удалось применить правку репозиториев: DevOps отложен',
+    );
+    expect(notice.textContent).not.toMatch(/⏭/);
+    expect(screen.getByTestId('devops-restart')).toBeEnabled();
   });
 });
 

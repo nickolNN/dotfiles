@@ -3,6 +3,7 @@ import {
   RunState,
   StepRunStatus,
   SyntheticDevopsContext,
+  type DevopsNotice,
   type StepRunWithLog,
 } from "@issue-resolver/shared";
 import type { DevopsStatus } from "../../api/client";
@@ -16,6 +17,39 @@ const MARKER_SENTENCES: Record<SyntheticDevopsContext, string> = {
   [SyntheticDevopsContext.repos_edited]: "Не удалось применить правку репозиториев",
   [SyntheticDevopsContext.dev_server_restart]: "Не удалось перезапустить dev-сервер",
 };
+
+const SKIPPED_MARK = "⏭️";
+const SKIPPED_SENTENCE = "DevOps пропущен";
+
+function NoticeLine({ notice }: { notice: DevopsNotice }) {
+  const isSkip = notice.status === StepRunStatus.skipped;
+  const sentence = isSkip
+    ? `${SKIPPED_MARK} ${SKIPPED_SENTENCE}`
+    : `⚠ ${MARKER_SENTENCES[notice.context]}`;
+
+  return (
+    <p
+      role="status"
+      data-testid="devops-notice"
+      className={
+        isSkip
+          ? "mt-1 border-l-2 border-[#8A8A8A] bg-[#8A8A8A]/10 px-2 py-1 text-xs text-[#8A8A8A]"
+          : "mt-1 border-l-2 border-[#FFB000] bg-[#2B1D00]/50 px-2 py-1 text-xs text-[#FFB000]"
+      }
+    >
+      <span className="whitespace-pre-wrap break-words">
+        {sentence}: {notice.feedback}
+      </span>
+      <span
+        data-testid="devops-notice-time"
+        title={notice.at}
+        className={isSkip ? "ml-2 text-[#8A8A8A]/50" : "ml-2 text-[#FFB000]/50"}
+      >
+        {formatDateTime(notice.at)}
+      </span>
+    </p>
+  );
+}
 
 export interface DevopsPanelProps {
   phase: DevopsStatus["status"];
@@ -111,24 +145,7 @@ export default function DevopsPanel({
           {devopsError}
         </p>
       )}
-      {devopsNotice && (
-        <p
-          role="status"
-          data-testid="devops-notice"
-          className="mt-1 border-l-2 border-[#FFB000] bg-[#2B1D00]/50 px-2 py-1 text-xs text-[#FFB000]"
-        >
-          <span className="whitespace-pre-wrap break-words">
-            ⚠ {MARKER_SENTENCES[devopsNotice.context]}: {devopsNotice.feedback}
-          </span>
-          <span
-            data-testid="devops-notice-time"
-            title={devopsNotice.at}
-            className="ml-2 text-[#FFB000]/50"
-          >
-            {formatDateTime(devopsNotice.at)}
-          </span>
-        </p>
-      )}
+      {devopsNotice && <NoticeLine notice={devopsNotice} />}
       {devopsPhase === RunState.running && devopsEvents.length > 0 && (
         <RunOutcome
           prefix="devops"

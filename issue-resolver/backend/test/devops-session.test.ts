@@ -115,6 +115,7 @@ describe('startDevopsSession — своя строка закрывается т
     ).toMatchObject({
       context: SyntheticDevopsContext.repos_edited,
       feedback: expect.stringContaining('SSE writer offline'),
+      status: StepRunStatus.failed,
     });
   });
 
