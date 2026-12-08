@@ -43,10 +43,10 @@ describe('stepAgentEnv', () => {
     expect(env.PI_SKIP_VERSION_CHECK).toBe('1');
   });
 
-  it('держит детей шага последовательными, не ограничивая остальных', () => {
+  it('не ограничивает одиночный шаг и держит потолок детей в окружении', () => {
     const env = stepAgentEnv({ PATH: '/usr/bin' });
 
-    expect(env.PI_SUBAGENT_MAX_CONCURRENCY).toBe('1');
+    expect(env.PI_SUBAGENT_MAX_CONCURRENCY).toBe('4');
     expect(env.PI_SUBAGENT_SCOPE).toBe('project');
   });
 

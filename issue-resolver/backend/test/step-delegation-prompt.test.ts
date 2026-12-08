@@ -150,7 +150,7 @@ describe('review axis isolation', () => {
     const text = prompt('review').replace(/\s+/g, ' ');
     expect(text).toContain('two isolated contexts');
     expect(text).toContain('two children in one call');
-    expect(text).toContain('The harness runs them one at a time');
+    expect(text).toContain('They may run at the same time');
     expect(text).toContain('neither sees the other');
     expect(text).toContain('you own the merged verdict');
   });

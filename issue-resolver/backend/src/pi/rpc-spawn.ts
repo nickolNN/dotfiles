@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isValidPiSessionId } from '@issue-resolver/shared';
+import { childConcurrencyFor } from './child-concurrency';
 import type { PiRunOptions } from './runner';
 
 const READ_ONLY_EXTENSION_CANDIDATES = ['read-only-extension.ts', 'read-only-extension.js'];
@@ -124,6 +125,7 @@ export function stepAgentEnv(
   room?: string,
   skillAllow?: string,
   autonomous?: boolean,
+  childConcurrency?: number,
 ): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...base };
   for (const key of LAUNCHER_ENV_KEYS) delete env[key];
@@ -131,7 +133,9 @@ export function stepAgentEnv(
   if (skillAllow !== undefined) env.PI_SKILL_ALLOW = skillAllow;
   if (autonomous) env.PI_REFINE_AUTONOMOUS = '1';
   env.PI_SUBAGENT_SCOPE = 'project';
-  env.PI_SUBAGENT_MAX_CONCURRENCY = '1';
+  env.PI_SUBAGENT_MAX_CONCURRENCY = String(
+    childConcurrency ?? childConcurrencyFor(1),
+  );
   env.PI_OFFLINE = '1';
   env.PI_SKIP_VERSION_CHECK = '1';
   return env;
@@ -220,7 +224,13 @@ export function spawnRpcSession(launch: RpcLaunchOptions): ChildProcess {
         cwd: options.cwd,
         stdio: ['pipe', 'pipe', 'pipe'],
         detached: true,
-        env: stepAgentEnv(process.env, room, skillAllow, options.autonomous),
+        env: stepAgentEnv(
+          process.env,
+          room,
+          skillAllow,
+          options.autonomous,
+          options.childConcurrency,
+        ),
       },
     );
   }
@@ -235,7 +245,7 @@ export function spawnRpcSession(launch: RpcLaunchOptions): ChildProcess {
       '-e',
       'PI_SUBAGENT_SCOPE=project',
       '-e',
-      'PI_SUBAGENT_MAX_CONCURRENCY=1',
+      `PI_SUBAGENT_MAX_CONCURRENCY=${options.childConcurrency ?? childConcurrencyFor(1)}`,
       ...(skillAllow !== undefined
         ? ['-e', `PI_SKILL_ALLOW=${skillAllow}`]
         : []),

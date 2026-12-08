@@ -12,6 +12,7 @@ import {
   StepReportStatus,
   parseStepReport,
 } from '@issue-resolver/shared';
+import { childConcurrencyFor } from '../../pi/child-concurrency';
 import type { PiRunner } from '../../pi/runner';
 import { issueSessionDir, sessionDisplayName } from '../../pi/session-paths';
 import { stepSkills } from '../../pi/tool-policy';
@@ -95,6 +96,7 @@ export function runAgent(
   input: StagedResolveInput,
   options: StagedResolveOptions,
   run: AgentRun,
+  executors = 1,
 ): Promise<StepExecutionResult> {
   const timeoutMs = options.timeoutMs ?? resolveAgentTimeoutMs();
   const agentPromise = pi.run(input.containerName, run.prompt, {
@@ -102,6 +104,7 @@ export function runAgent(
     thinkingLevel: options.thinkingLevel,
     cwd: options.cwd,
     excludeTools: options.excludeTools,
+    childConcurrency: childConcurrencyFor(executors),
     stepRunId: run.stepRunId,
     iterationId: options.iterationId,
     issueId: options.issueId,
@@ -164,7 +167,7 @@ export async function runWorkersParallel(
   return Promise.all(
     jobs.map((job) => {
       options.onWorkerStart?.(job.item, total, job.agent);
-      return runAgent(pi, input, options, job);
+      return runAgent(pi, input, options, job, jobs.length);
     }),
   );
 }

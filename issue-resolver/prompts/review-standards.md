@@ -5,7 +5,7 @@ change can be written beautifully and implement the wrong thing; a change can do
 exactly what the task asked in a style that will cost the next reader a day.
 
 Run them as two children in one call — `spec` and `standards`, each with its own
-context. The harness runs them one at a time; what matters is that neither sees
+context. They may run at the same time; what matters is that neither sees
 the other's answer, so neither anchors on it: an axis that reads the other's
 conclusions first stops looking for what the other missed. They return findings;
 you own the merged verdict.

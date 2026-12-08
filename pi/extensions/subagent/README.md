@@ -7,12 +7,13 @@ Delegate tasks to specialized subagents with isolated context windows.
 Vendored from `@earendil-works/pi-coding-agent/examples/extensions/subagent` and changed to fit the
 rules agreed for this container. Upstream behaviour is described below; these points override it.
 
-- **Concurrency is capped only where a budget must stay honest.** `PI_SUBAGENT_MAX_CONCURRENCY` sets
-  how many children run at once; unset, it is upstream's `4`. The engine sets `1` per step, so a
-  pipeline task holds one LLM stream no matter how many children it delegates to and the per-task
-  executor setting stays an honest ceiling on streams. Outside the engine the cap is lifted: an
-  interactive session has no declared budget and a human waiting on wall-clock, so restricting it
-  bought nothing.
+- **Concurrency is divided, not fixed.** `PI_SUBAGENT_MAX_CONCURRENCY` sets how many children run at
+  once; unset, it is upstream's `4`. The engine divides the measured provider capacity between the
+  executors that run at once — `max(1, floor(4 / executors))` — so a spawn that runs alone (refine,
+  review, test, pr, report, devops, a stage coordinator, the final lead) gets the full four, and a wave
+  of four workers gets one each. Peak streams stay at four either way, which is where the provider
+  saturates. Outside the engine the variable is unset: an interactive session has no declared budget
+  and a human waiting on wall-clock.
 - **Depth is one, by exclusion rather than by starvation.** Every child is spawned with
   `--exclude-tools subagent,room_*,question,round,goal_*`, so it cannot delegate further, cannot join a
   room, cannot block on an interactive question, and cannot complete the caller's goal. Children load

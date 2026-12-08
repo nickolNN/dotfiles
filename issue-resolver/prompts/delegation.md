@@ -4,8 +4,8 @@
 
 {{CHILD_ROSTER}}
 
-Call them with the `subagent` tool. Each runs in a fresh context, one at a time,
-and cannot delegate further. Its answer comes back to you as text.
+Call them with the `subagent` tool. Each runs in a fresh context and cannot
+delegate further. Its answer comes back to you as text.
 
 Delegate work that is bounded and whose reading would crowd your own context: a
 question about one area of the repository, a second opinion on a diff, a survey

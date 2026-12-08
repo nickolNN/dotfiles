@@ -1701,12 +1701,14 @@ stopped looking for what the first had missed. The axes now run as the `spec` an
 `standards` children, each in a fresh context, briefed with the baseline and the
 exceptions pasted verbatim because a child cannot read the parent prompt.
 
-**Isolation is not simultaneity.** The engine sets
-`PI_SUBAGENT_MAX_CONCURRENCY = 1`, so a step runs children one at a time and this is
-one call with two tasks, not a parallel fan-out. The cap is the engine's alone;
-outside it the extension keeps upstream's concurrency.
-The prompt says so plainly rather than claiming a speedup it does not deliver; the
-property being bought is independent judgement, not wall-clock time.
+**Isolation is the property bought; simultaneity came with it.** A review step
+runs alone, so it gets the whole measured provider capacity
+(`childConcurrencyFor(1)` is 4) and the two axes run at the same time. The engine
+divides that capacity only where agents actually run concurrently — a stage's
+workers — because a parent blocked in a tool call generates nothing and peak
+streams are executors × cap. What isolation buys is still independent judgement;
+the wall-clock saving is a consequence of dividing the cap per topology instead of
+fixing it at one.
 
 Merging is concatenation and deduplication, never a re-ranking that drops what one
 child raised — the reviewer answers a finding it disagrees with in the narrative

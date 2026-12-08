@@ -76,21 +76,40 @@ it is observed through `tool_use`/`tool_result`.
 (`DEFAULT_AGENT_STALL_TIMEOUT_MS = 15 min`). Not measured; do not assume either
 way.
 
-### T5. The stream budget stays honest
+### T5. The stream budget is the provider's, not the executor's
 
-A parent blocked in a tool call generates nothing, and the engine sets
-`PI_SUBAGENT_MAX_CONCURRENCY = 1`, so a step runs one child at a time. Live streams
-therefore stay at or below the executor count, so `worker_count` remains a truthful
-ceiling and the three numbers on the card (ceiling / plan / live) keep their
-meaning.
+A parent blocked in a tool call generates nothing, so it occupies no stream while
+its children work. Peak streams are therefore **executors × child cap**, not
+executors + cap.
 
-The cap belongs to the engine, not to the extension: unset, concurrency is
-upstream's `4`. An interactive session has no declared stream budget and a human
-waiting on wall-clock, so capping it bought nothing and cost real time. Measured
-both ways with two children that each sleep: the tool's own progress reaches
-`2 running` with the variable unset and never exceeds `1 running` with it set to
-`1`. The engine's two review axes therefore stay sequential, and the prompt that
-says so remains accurate.
+`provider1` measured 1→61.6, 2→114.2, 3→166.7, 4+→220.4 tok/s aggregate: it
+saturates at four concurrent streams, and streams beyond that split the same pipe
+without adding throughput. The engine therefore divides that measured capacity
+between the executors running at once — `childConcurrencyFor(executors)` is
+`max(1, floor(4 / executors))` (`backend/src/pi/child-concurrency.ts`):
+
+| executors | child cap | peak streams |
+| --- | --- | --- |
+| 1 | 4 | 4 |
+| 2 | 2 | 4 |
+| 4 | 1 | 4 |
+
+Only a stage's workers run concurrently, and their count is known once refine has
+declared the plan (`runWorkersParallel` passes `jobs.length`). Every other spawn —
+refine, review, test, pr, report, devops, a stage coordinator, the final lead — runs
+alone and gets the full four. Capping those bought nothing and cost wall-clock.
+
+RAM is why the cap is not simply lifted: a full child peaks at 524 MB and a step
+agent at 571 MB against a 9934 MB container, so four executors each delegating four
+children would ask for ~10.7 GB. Dividing keeps the peak inside the measured
+envelope at any topology.
+
+`worker_count` on the card is therefore a ceiling on **executors**, not on streams.
+Outside the engine the variable is unset and concurrency is upstream's `4`: an
+interactive session has no declared budget and a human waiting on wall-clock.
+Verified both ways with two sleeping children — the tool's own progress reaches
+`2 running` unset and never exceeds `1 running` at `1`; in the assistant's own
+session two 12 s children overlapped for 11.59 s of a 12.42 s wall-clock.
 
 ## 2. Prompts — six systemic classes
 
