@@ -40,6 +40,18 @@ const MAX_CONCURRENCY = 1;
 const COLLAPSED_ITEM_COUNT = 10;
 const PER_TASK_OUTPUT_CAP = 50 * 1024;
 const TRUNCATION_NOTICE_RESERVE = 256;
+const CHILD_EXCLUDED_TOOLS = ["subagent", "room_*", "question", "round", "goal_*"];
+
+function childEnv(base: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+	const env = { ...base };
+	delete env.PI_AGENT_ROOM;
+	return env;
+}
+
+function defaultAgentScope(): AgentScope {
+	const raw = process.env.PI_SUBAGENT_SCOPE;
+	return raw === "user" || raw === "project" || raw === "both" ? raw : "user";
+}
 
 function formatTokens(count: number): string {
 	if (count < 1000) return count.toString();
@@ -414,8 +426,7 @@ async function runSingleAgent(
 		"json",
 		"-p",
 		"--no-session",
-		"--no-extensions",
-		"--no-skills",
+		"--no-approve",
 	];
 	const inheritsDispatchConfig = !agent.model;
 	const model = agent.model ?? dispatchDefaults.model;
@@ -424,6 +435,8 @@ async function runSingleAgent(
 		args.push("--thinking", dispatchDefaults.thinkingLevel);
 	}
 	if (agent.tools && agent.tools.length > 0) args.push("--tools", agent.tools.join(","));
+	const excludeTools = Array.from(new Set([...CHILD_EXCLUDED_TOOLS, ...(agent.excludeTools ?? [])]));
+	args.push("--exclude-tools", excludeTools.join(","));
 
 	let tmpPromptDir: string | null = null;
 	let tmpPromptPath: string | null = null;
@@ -529,6 +542,7 @@ async function runSingleAgent(
 					cwd: effectiveCwd,
 					shell: false,
 					stdio: ["ignore", "pipe", "pipe"],
+					env: childEnv(process.env),
 				});
 			} catch (error) {
 				finish({
@@ -656,7 +670,7 @@ export default function (pi: ExtensionAPI) {
 		parameters: SubagentParams,
 
 		async execute(_toolCallId, params, signal, onUpdate, ctx) {
-			const agentScope: AgentScope = params.agentScope ?? "user";
+			const agentScope: AgentScope = params.agentScope ?? defaultAgentScope();
 			const dispatchDefaults: DispatchDefaults = {
 				model: ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : undefined,
 				thinkingLevel: ctx.thinkingLevel,
@@ -931,7 +945,7 @@ export default function (pi: ExtensionAPI) {
 		},
 
 		renderCall(args, theme, _context) {
-			const scope: AgentScope = args.agentScope ?? "user";
+			const scope: AgentScope = args.agentScope ?? defaultAgentScope();
 			if (args.chain && args.chain.length > 0) {
 				let text =
 					theme.fg("toolTitle", theme.bold("subagent ")) +

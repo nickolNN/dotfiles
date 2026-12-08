@@ -5,15 +5,34 @@ Delegate tasks to specialized subagents with isolated context windows.
 ## Local fork of the upstream example
 
 Vendored from `@earendil-works/pi-coding-agent/examples/extensions/subagent` and changed to fit the
-rules agreed for this container. Upstream behaviour is described below; these four points override it.
+rules agreed for this container. Upstream behaviour is described below; these points override it.
 
 - **Children never run in parallel.** `MAX_CONCURRENCY` is `1`, so `tasks: [...]` and `chain` both run
   one child at a time. The parent always blocks while a child runs, so a task holds exactly one LLM
   stream no matter how many children it delegates to. This keeps the per-task executor setting an
   honest ceiling on streams; parallel children would break it.
-- **Depth is one.** Every child is spawned with `--no-extensions --no-skills`, which removes the
-  subagent tool from the child, so grandchildren are impossible. It also keeps a child cheap: no MCP
-  servers, no language servers.
+- **Depth is one, by exclusion rather than by starvation.** Every child is spawned with
+  `--exclude-tools subagent,room_*,question,round,goal_*`, so it cannot delegate further, cannot join a
+  room, cannot block on an interactive question, and cannot complete the caller's goal. Children load
+  extensions, skills and MCP like any other session: a child gets the tools its work needs, including
+  pi-lens and codemode. `--exclude-tools` is applied after every other selection option, MCP included.
+- **A child never inherits the caller's room.** `PI_AGENT_ROOM` is deleted from the child environment.
+  The room extension takes its default room from that variable, so excluding `room_*` tools alone would
+  still let a child join the caller's room and receive messages.
+- **Tool policy is per child, via `excludeTools` frontmatter.** `tools:` is an allowlist and plain names
+  replace the whole selection, which would drop pi-lens; `excludeTools:` subtracts from the full set
+  instead. A read-only child uses `tools: +grep,+find,+ls` (additive, because grep/find/ls are not in the
+  default selection) plus an `excludeTools` list removing bash, powershell, write, edit,
+  `ast_grep_replace`, `agent-browser`, `mcp__chrome_devtools__*`, `pi_lens_activate_tools`,
+  `memory_write`, `memory_forget`, `memory_restore` and `scratchpad`. Browser MCP and memory mutation are
+  excluded because the engine's read-only guard lives in the parent process and children do not load it.
+  `pi_lens_activate_tools` is excluded because it can dynamically activate `ast_grep_replace`, and
+  whether `--exclude-tools` catches dynamic activation is unverified.
+- **The default agent scope comes from `PI_SUBAGENT_SCOPE`.** The engine sets it per step, so a step's
+  roster is a fact rather than the agent's choice: with `project`, user-scope agents are not loaded at
+  all, so a writing `worker` is absent from a review step instead of forbidden by prose.
+- **Children are spawned with `--no-approve`**, matching the engine, so trust-gated project-local
+  resources behave deterministically in a non-interactive run.
 - **Child usage is returned to the caller.** The tool result carries `usage`, so pi adds the child's
   tokens and cost to the calling session's totals, including RPC session totals. Upstream drops them.
 - **No agent pins a model.** The upstream `claude-*` ids do not exist here, and any hardcoded id breaks
@@ -26,8 +45,11 @@ rules agreed for this container. Upstream behaviour is described below; these fo
   was measured to cut generation throughput from 72.8 to 25.7 tok/s and to break provider-side caching.
   Since the child inherits the caller's model, a text-only caller cannot use `viewer`.
 
-Prefer the read-only classes (`viewer`, `scout`) for delegation. A writing child is the expensive class
-and must not share a repository with another writer.
+Prefer the read-only classes for delegation. A writing child is the expensive class and must not share
+a repository with another writer. Measured cost: a child with extensions, skills and MCP peaks at
+524 MB across 5 processes and starts in 4.4 s, close to a full engine step agent; a child stripped with
+`--no-extensions --no-skills` peaks at 131 MB in 3.0 s. A read-only child carrying pi-lens costs the
+full amount, because pi-lens starts a language server.
 
 ## Features
 
@@ -157,14 +179,17 @@ Agents are markdown files with YAML frontmatter:
 ---
 name: my-agent
 description: What this agent does
-tools: read, grep, find, ls
-model: claude-haiku-4-5
+tools: +grep,+find,+ls
+excludeTools: bash,write,edit
 ---
 
 System prompt for the agent goes here.
 ```
 
 When `model` is omitted, the subagent inherits the dispatching session's active model and thinking level.
+`tools` accepts plain names (replaces the whole selection) or `+name`/`-name` modifiers (adjusts the
+default selection); the two forms cannot be mixed. `excludeTools` accepts names and `*` patterns and is
+always applied last.
 
 **Locations:**
 - `~/.pi/agent/agents/*.md` - User-level (with `agentScope: "user"` or `"both"`)
@@ -176,10 +201,11 @@ Project agents override user agents with the same name when `agentScope: "both"`
 
 | Agent | Purpose | Model | Tools |
 |-------|---------|-------|-------|
-| `scout` | Fast codebase recon | Haiku | read, grep, find, ls, bash |
-| `planner` | Implementation plans | Sonnet | read, grep, find, ls |
-| `reviewer` | Code review | Sonnet | read, grep, find, ls, bash |
-| `worker` | General-purpose | Sonnet | (all default) |
+| `scout` | Fast codebase recon | inherited | read, grep, find, ls, bash |
+| `planner` | Implementation plans | inherited | read, grep, find, ls |
+| `reviewer` | Code review | inherited | read, grep, find, ls, bash |
+| `worker` | General-purpose | inherited | full set minus the mandatory exclusions |
+| `viewer` | Reads an image, returns text facts | inherited | read |
 
 ## Workflow Prompts
 
@@ -202,6 +228,6 @@ Project agents override user agents with the same name when `agentScope: "both"`
 - Output truncated to last 10 items in collapsed view (expand to see all)
 - Single and chain output is capped at 50 KB/2,000 lines; full results remain in tool details
 - Parallel output keeps a separate 50 KB budget per task, allowing up to roughly 400 KB across eight tasks
-- Child usage is displayed in tool details but is not added to the calling session's usage totals
+- Child usage is returned in the tool result and added to the calling session's totals
 - Agents are snapshotted from each task's effective cwd when the tool invocation starts; relative task cwd values resolve from the session cwd
-- Parallel mode limited to 8 tasks, 4 concurrent
+- Parallel mode limited to 8 tasks, run one at a time
