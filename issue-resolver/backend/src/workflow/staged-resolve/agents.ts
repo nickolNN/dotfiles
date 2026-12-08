@@ -101,6 +101,7 @@ export function runAgent(
     model: options.model,
     thinkingLevel: options.thinkingLevel,
     cwd: options.cwd,
+    excludeTools: options.excludeTools,
     stepRunId: run.stepRunId,
     iterationId: options.iterationId,
     issueId: options.issueId,

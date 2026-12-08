@@ -149,6 +149,19 @@ exists…`). Without that rule an idle issue accepted a second `pending` and the
   screens it. `defaultTools: ["+codemode"]` in the settings image is what keeps
   `codemode` present on a spawn that does turn MCP off (see the Pi section of the
   dotfiles `AGENTS.md`).
+- `room_*` is never offered to an engine step agent, in **every** topology.
+  `stepExcludeTools()` (`backend/src/pi/tool-policy.ts`) is the one policy and
+  every spawn the engine owns passes it as `excludeTools`: single-agent steps,
+  the staged resolve — workers, stage coordinators and the final lead, carried
+  by `StagedResolveOptions.excludeTools` and forwarded in `runAgent`
+  (`backend/src/workflow/staged-resolve/agents.ts`) — plus devops, the report
+  run and retro. `sessionArgs` turns it into `--exclude-tools room_*`. Rooms
+  stay an interactive human facility: a step agent that could
+  `room_send_message` would hand work to a peer outside the iteration's
+  one-agent-at-a-time accounting, and nothing in the pipeline would observe or
+  time it out. The exclusion is unconditional rather than derived from the
+  topology, so a topology added later inherits it; a spawn that builds its own
+  options object has to carry `excludeTools` itself.
 - Project-local resources are refused on the command line, not inherited:
   `sessionArgs` passes `--no-approve`. RPC mode has no trust prompt, so without
   the flag an unattended step follows `defaultProjectTrust` or the saved

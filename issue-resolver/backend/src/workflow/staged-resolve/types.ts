@@ -17,6 +17,7 @@ export interface StagedResolveOptions {
   model?: string;
   thinkingLevel?: string;
   cwd?: string;
+  excludeTools?: string[];
   stepRunId: string;
   iterationId: string;
   issueId?: string;

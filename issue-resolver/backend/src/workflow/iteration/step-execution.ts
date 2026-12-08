@@ -16,7 +16,7 @@ import type { RepoChangeDigest } from '../../git/service';
 import { issueSessionDir, sessionDisplayName } from '../../pi/session-paths';
 import { iterationTarget, type StepAgentInfo } from '../../pi/session-registry';
 import { stallRecoveries } from '../../pi/stall-recovery';
-import { soloRunExcludeTools, readOnlyStep, roundStep, stepSkills } from '../../pi/tool-policy';
+import { stepExcludeTools, readOnlyStep, roundStep, stepSkills } from '../../pi/tool-policy';
 import { STEP_SYSTEM_APPEND, buildStepPrompt, type PrTarget } from '../prompts';
 import { runStagedResolve } from '../staged-resolve';
 import {
@@ -184,14 +184,12 @@ export async function executeStepAgent(
 
   const stagedOptions = {
     ...runOptions,
+    excludeTools: stepExcludeTools(),
     stepRunId: stepRun.id,
     onWorkerStart,
     hostWorkspaceDir: plan.workspaceHostDir,
   };
-  const soloStepOptions =
-    topology === ExecutionMode.stages
-      ? runOptions
-      : { ...runOptions, excludeTools: soloRunExcludeTools() };
+  const soloStepOptions = { ...runOptions, excludeTools: stepExcludeTools() };
 
   let agentRun: Promise<StepExecutionResult>;
   if (topology === ExecutionMode.stages) {

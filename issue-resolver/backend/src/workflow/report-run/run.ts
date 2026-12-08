@@ -10,7 +10,7 @@ import {
   sessionDisplayName,
 } from '../../pi/session-paths';
 import { runTarget } from '../../pi/session-registry';
-import { soloRunExcludeTools } from '../../pi/tool-policy';
+import { stepExcludeTools } from '../../pi/tool-policy';
 import { stallRecoveries } from '../../pi/stall-recovery';
 import { describeReportArtifacts } from '../report-archive';
 import { STEP_SYSTEM_APPEND } from '../prompts';
@@ -80,7 +80,7 @@ export async function runReportAgent(
       issueId: input.issueId,
       registry: deps.control,
       sessionDir: issueSessionDir(input.issueId),
-      excludeTools: soloRunExcludeTools(),
+      excludeTools: stepExcludeTools(),
       systemAppend: STEP_SYSTEM_APPEND,
       sessionName: sessionDisplayName({
         step: PipelineStep.report,

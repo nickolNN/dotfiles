@@ -6,7 +6,7 @@ import type { SessionEvent, SessionStats, ThinkingLevel } from '@issue-resolver/
 import type { PiRunner } from '../pi/runner';
 import { PORT_RANGE_LABEL } from '../port-allocator';
 import { issueSessionDir, sessionDisplayName } from '../pi/session-paths';
-import { soloRunExcludeTools, stepSkills } from '../pi/tool-policy';
+import { stepExcludeTools, stepSkills } from '../pi/tool-policy';
 import { DEVOPS_SYSTEM_APPEND, withSharedFragments } from './prompts';
 import { skillRouting } from './prompts/skill-routing';
 import { messageOf } from '../util/errors';
@@ -192,7 +192,7 @@ export class PiDevOpsAgent implements DevOpsAgent {
           iterationId: this.options.iterationId,
           stepRunId: this.options.stepRunId,
           registry: this.options.registry,
-          excludeTools: soloRunExcludeTools(),
+          excludeTools: stepExcludeTools(),
           skills: stepSkills(PipelineStep.devops),
           systemAppend: DEVOPS_SYSTEM_APPEND,
           ...(this.options.issueId

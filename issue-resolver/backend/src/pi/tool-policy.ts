@@ -45,7 +45,7 @@ const STEP_SKILLS: Partial<Record<PipelineStep, readonly string[]>> = {
   [PipelineStep.devops]: ['container-environment'],
 };
 
-export function soloRunExcludeTools(): string[] {
+export function stepExcludeTools(): string[] {
   return [...ROOM_TOOL_PATTERNS];
 }
 
