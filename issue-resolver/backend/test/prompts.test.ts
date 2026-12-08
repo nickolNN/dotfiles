@@ -147,6 +147,21 @@ describe('buildStepPrompt', () => {
     expect(STEP_SYSTEM_APPEND).toContain('Prefer `codemode`');
   });
 
+  it('teaches batching as a shape, not only as a preference', () => {
+    const steps: PipelineStep[] = ['refine', 'resolve', 'review', 'test', 'pr'];
+
+    for (const step of steps) {
+      const text = prompt(step, { workingDir: '/workspaces/issue-1' }).replace(
+        /\s+/g,
+        ' ',
+      );
+      expect(text).toContain('Promise.allSettled');
+      expect(text).toContain('run independent calls at the same time');
+      expect(text).toContain('A script wrapping a **single** call');
+      expect(text).toContain('Independent calls belong in one turn');
+    }
+  });
+
   it('каждый шаг конвейера требует отчёт шага по контрактному пути', () => {
     const steps: PipelineStep[] = ['refine', 'resolve', 'review', 'test', 'pr'];
 

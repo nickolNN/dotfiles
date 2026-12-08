@@ -1828,3 +1828,39 @@ shape as `decompositionMalformed`. An absent optional counter is still `0`; a
 present-but-unreadable one is malformed. The task card shows the count of
 unreadable reports beside the delegated spend, so unaccounted tokens are visible
 rather than missing.
+
+### Batching is taught as a shape, because the preference alone did not work
+
+`capabilities.md` already told every step to prefer `codemode` over a pile of
+single calls, and the agents obeyed the letter of it: across 479 step sessions they
+reached for `codemode` on 18.6% of turns — more often than an interactive session in
+this workspace does (2.5%). The preference was not the missing piece.
+
+What differed was the shape of the script, measured over the same transcripts:
+
+| metric | interactive session | engine step agents |
+| --- | --- | --- |
+| inner `tools.*` calls per script | 2.23 | 1.41 |
+| scripts using `Promise.allSettled` | 39.3% | 10.6% |
+| scripts wrapping at most one call | 27.0% | 72.2% |
+
+Three quarters of engine `codemode` scripts wrapped a single call: they paid the
+sandbox hop and saved no turn, which is strictly worse than the plain tool the same
+prompt told them to keep for exactly that case. The prose described *when* to reach
+for the tool and never showed *how* to batch inside it.
+
+The rule now carries the shape — a `Promise.allSettled` example, the instruction to
+chain `await` only where the next call needs the previous answer, and the
+single-call script named as the anti-pattern — plus the message-level form of the
+same economy, which no fragment stated at all.
+
+The prize is measured rather than assumed: a turn carrying one tool call takes a
+median 6.4 s and a turn carrying two takes 7.2 s, so a marginal call inside a turn
+costs ~0.8 s against ~6.4 s for a turn of its own. 85.1% of the 27 974 recorded turns
+carry exactly one call, and single-call `read` turns alone are 1253 turns / 154 min
+at a mean of 269 output tokens — nearly pure round-trip cost.
+
+Two levers were rejected by the same measurement pass and must not be proposed again
+on intuition: lowering the thinking level (xhigh runs at 97.0 tok/s against high's
+71.7, with the same ~50% reasoning share), and engine orchestration overhead (the gap
+between steps is a median 0.0 s over 168 transitions).
