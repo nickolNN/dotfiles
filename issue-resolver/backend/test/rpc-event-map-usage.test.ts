@@ -55,4 +55,33 @@ describe('nested tool usage in tool_result', () => {
     expect(mapStatelessEvent(endEvent('plain text'))).not.toHaveProperty('usage');
     expect(mapStatelessEvent(endEvent(null))).not.toHaveProperty('usage');
   });
+
+  it('marks a half-readable count malformed instead of folding it to zero', () => {
+    const mapped = mapStatelessEvent(
+      endEvent({ usage: { input: 'many', output: 20, totalTokens: 154 } }),
+    );
+    expect(mapped).not.toHaveProperty('usage');
+    expect(mapped).toMatchObject({ type: 'tool_result', usageMalformed: true });
+  });
+
+  it('marks a malformed optional counter malformed rather than dropping it', () => {
+    const mapped = mapStatelessEvent(
+      endEvent({ usage: { input: 100, output: 20, totalTokens: 'lots' } }),
+    );
+    expect(mapped).not.toHaveProperty('usage');
+    expect(mapped).toMatchObject({ usageMalformed: true });
+  });
+
+  it('treats an absent optional counter as zero, not as malformed', () => {
+    const mapped = mapStatelessEvent(endEvent({ usage: { input: 100, output: 20 } }));
+    expect(mapped).toMatchObject({
+      usage: { input: 100, output: 20, cacheRead: 0, cacheWrite: 0, totalTokens: 0 },
+    });
+    expect(mapped).not.toHaveProperty('usageMalformed');
+  });
+
+  it('keeps absent usage distinct from malformed usage', () => {
+    const absent = mapStatelessEvent(endEvent({ content: [] }));
+    expect(absent).not.toHaveProperty('usageMalformed');
+  });
 });

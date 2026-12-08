@@ -71,9 +71,9 @@ function killLiveChildren(): void {
 	liveChildren.clear();
 }
 
-function defaultAgentScope(): AgentScope {
+function envAgentScope(): AgentScope | undefined {
 	const raw = process.env.PI_SUBAGENT_SCOPE;
-	return raw === "user" || raw === "project" || raw === "both" ? raw : "user";
+	return raw === "user" || raw === "project" || raw === "both" ? raw : undefined;
 }
 
 function formatTokens(count: number): string {
@@ -565,7 +565,6 @@ async function runSingleAgent(
 					cwd: effectiveCwd,
 					shell: false,
 					stdio: ["ignore", "pipe", "pipe"],
-					detached: true,
 					env: childEnv(process.env),
 				});
 				liveChildren.add(proc);
@@ -661,7 +660,9 @@ const ChainItem = Type.Object({
 });
 
 const AgentScopeSchema = StringEnum(["user", "project", "both"] as const, {
-	description: 'Which agent directories to use. Default: "user". Use "both" to include project-local agents.',
+	description:
+		'Which agent directories to use. Default: "user". Use "both" to include project-local agents. ' +
+		"Overridden by PI_SUBAGENT_SCOPE when that env var is set, so a caller cannot widen its own roster.",
 	default: "user",
 });
 
@@ -701,7 +702,7 @@ export default function (pi: ExtensionAPI) {
 		parameters: SubagentParams,
 
 		async execute(_toolCallId, params, signal, onUpdate, ctx) {
-			const agentScope: AgentScope = params.agentScope ?? defaultAgentScope();
+			const agentScope: AgentScope = envAgentScope() ?? params.agentScope ?? "user";
 			const dispatchDefaults: DispatchDefaults = {
 				model: ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : undefined,
 				thinkingLevel: ctx.thinkingLevel,
@@ -976,7 +977,7 @@ export default function (pi: ExtensionAPI) {
 		},
 
 		renderCall(args, theme, _context) {
-			const scope: AgentScope = args.agentScope ?? defaultAgentScope();
+			const scope: AgentScope = envAgentScope() ?? args.agentScope ?? "user";
 			if (args.chain && args.chain.length > 0) {
 				let text =
 					theme.fg("toolTitle", theme.bold("subagent ")) +

@@ -1639,9 +1639,24 @@ unverified.
 the whole tool selection, which would drop pi-lens; grep/find/ls are not in pi's
 default selection, so they have to be added by name.
 
-`prepareChildAgents` tolerates failure and logs, matching `dev-server.ts`. A
-workspace that cannot be written leaves the step with no children rather than
-failing the step; delegation degrades, the step does not.
+**A failed roster write is fatal exactly when it leaves a stale child.**
+`prepareChildAgents` catches the write error and then asks what is actually on
+disk: if any `.md` outside the current step's roster remains, it throws and the
+step never spawns; if the directory is absent or unreadable there is nothing to
+discover, so it logs and the step runs without children.
+
+The first version tolerated every failure, and that was wrong: the same write is
+what *removes* the previous step's children, so a failed write could leave a
+writing `worker.md` in place for a review step and make the structural guarantee
+silently false. Making every failure fatal was wrong in the other direction — it
+failed 84 tests whose fake `/workspaces/…` paths cannot be created on the host,
+where no stale child exists either. The hazard is the surviving foreign child,
+not the failed write, so that is what the check tests.
+
+**`PI_SUBAGENT_SCOPE` is a ceiling, not a default.** The extension resolves the
+scope as `env ?? params.agentScope ?? 'user'`, so a step cannot widen its own
+roster by passing `agentScope: "user"` and reaching the dotfiles `worker`. With
+the env unset, interactive use keeps the argument's freedom.
 
 It is **async and idempotent**, and that is load-bearing rather than stylistic.
 The first version used `mkdirSync`/`writeFileSync` inside `executeStepAgent`, and
@@ -1740,9 +1755,16 @@ default user scope and the wrong roster.
 A delegated child is a separate process, so signalling the step process alone
 orphans it. The local spawn uses `detached: true`, making the step a process-group
 leader, and `killProcessTree` signals `-pid` — the whole group — on finish, abort
-and timeout. The vendored subagent extension does the same for its own children
-and terminates whatever is still live on `session_shutdown`, which covers a
-graceful exit rather than only an abort.
+and timeout.
+
+**Children must not be detached.** The vendored extension spawns them without
+`detached`, so they stay in the step's group and the group signal reaches them.
+Detaching them — which the first version did, so each child could be signalled as
+its own group — put every child outside the step's group, and a `SIGKILL` on abort
+or timeout runs no shutdown handler, so `session_shutdown` never fired and the
+children survived it. The extension still tracks live children and terminates
+them on `session_shutdown`, which covers a graceful exit; the group signal is
+what covers the paths where no handler runs at all.
 
 The group signal is safe for the docker transport too, without a special case: a
 non-detached child inherits the backend's process group, so no group has its pid
@@ -1754,3 +1776,16 @@ local process is the `docker exec` client. Killing it does not reach processes
 inside the container, so a containerized step's children are not reaped by this
 mechanism. The per-task container is disposable, which is the cleanup that
 actually applies there.
+
+### Unreadable delegated usage is marked, never folded to zero
+
+`nestedToolUsage` reads a token count out of an RPC line it did not produce, so
+`CODING_STANDARDS.md`'s "Untrusted input keeps three states" applies: absent,
+valid and malformed must stay distinguishable. The first version returned
+`input ?? 0`, which turned a half-readable report into a silently smaller sum.
+It now returns a discriminated `{ kind: 'valid' | 'malformed' }`, and a malformed
+count travels as `usageMalformed` on the `tool_result` event — the same marker
+shape as `decompositionMalformed`. An absent optional counter is still `0`; a
+present-but-unreadable one is malformed. The task card shows the count of
+unreadable reports beside the delegated spend, so unaccounted tokens are visible
+rather than missing.

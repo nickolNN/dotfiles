@@ -105,6 +105,19 @@ export async function writeChildAgents(
   return dir;
 }
 
+async function foreignChildren(
+  workingDir: string,
+  step: PipelineStep,
+): Promise<string[]> {
+  const wanted = new Set(stepChildAgents(step).map((agent) => `${agent.name}.md`));
+  try {
+    const entries = await readdir(join(workingDir, '.pi', 'agents'));
+    return entries.filter((entry) => entry.endsWith('.md') && !wanted.has(entry));
+  } catch {
+    return [];
+  }
+}
+
 export async function prepareChildAgents(
   workingDir: string,
   step: PipelineStep,
@@ -112,6 +125,12 @@ export async function prepareChildAgents(
   try {
     await writeChildAgents(workingDir, step);
   } catch (error) {
+    const stale = await foreignChildren(workingDir, step);
+    if (stale.length > 0) {
+      throw new Error(
+        `step child roster cannot be rewritten, stale children remain: ${stale.join(', ')}`,
+      );
+    }
     console.error('failed to write step child agents', error);
   }
 }

@@ -315,6 +315,32 @@ limit.
   `run.<stepRunId>.s2.lead`, `<stepRunId>` for the final lead), its own SSE
   stream (`/agents/stream?agentId=`) and aggregated stats.
 
+### Delegation to subagent children
+
+Every step can delegate bounded work to its own subagent children through the
+vendored `subagent` extension. The engine writes the roster into
+`<workspace>/.pi/agents/` before spawning the step, replacing whatever the
+previous step left there, and sets `PI_SUBAGENT_SCOPE=project`, which outranks the
+tool's own `agentScope` argument: a review step has no writing `worker` on disk.
+A roster that cannot be written fails the step rather than leaving a stale child
+behind. `viewer` (only `read`) exists for every step; `recon` for refine/pr/report;
+`worker` for resolve/test/devops; `standards` and `spec` for review, each judging
+one axis in its own context and returning findings the reviewer merges into one
+list and one verdict. Children cannot delegate further, and a child's answer
+returns as text — the step still owns its deliverable and its verdict.
+
+Child token usage is added to the calling session's totals and shown on the task
+card as delegated spend. A report whose counts cannot be read is marked
+`usageMalformed` and counted separately instead of being folded into zero.
+
+Images never enter a step's context: an engine extension replaces an image tool
+result with a text notice naming the file and the `viewer` child, because an image
+left in history is re-sent on every later turn.
+
+The desktop header shows the total live LLM streams across running tasks; the task
+card shows the planned executor width of the current stage, the observed live
+streams, and the delegated spend. All three are observation, not a quota.
+
 ## Report artifacts
 
 On a terminal iteration — and on `POST /issues/:id/report` — a separate agent

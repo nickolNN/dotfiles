@@ -94,6 +94,7 @@ export type SessionEvent =
       durationMs: number | null;
       resultText: string;
       usage?: ToolUsage;
+      usageMalformed?: boolean;
     }
   | { type: 'tool_update'; toolCallId: string; toolName: string; partialText: string }
   | { type: 'compaction_start'; reason: CompactionReason }

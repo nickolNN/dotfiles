@@ -34,6 +34,7 @@ export function useLiveStreams(
                 liveStreams: streams,
                 delegatedTokens: delegated?.tokens ?? 0,
                 delegatedCalls: delegated?.calls ?? 0,
+                delegatedMalformed: delegated?.malformed ?? 0,
                 planExecutors,
               }
             : issue,
@@ -75,6 +76,7 @@ export function useLiveStreams(
             delegatedRef.current,
             issueId,
             payload.event.usage,
+            payload.event.usageMalformed === true,
           );
         }
         commit(issueId);

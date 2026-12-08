@@ -253,19 +253,27 @@ It would have prevented the measured 8.4-minute degradation and the
 - It also removes the capability: the agent sees "Image reading is disabled."
   instead of the evidence it was checking.
 
-The per-session lever is **`before_provider_request`**, which may replace the
-outgoing payload: "Returning any other value replaces the payload for later
-handlers and for the actual request" (`docs/extensions.md:864-866`). Strip image
-content there and substitute a text placeholder naming the file and the viewer
-child. Children do not load the engine's extension (it is passed explicitly with
+Two per-session levers exist, and the shipped one is **`tool_result`**, not
+`before_provider_request`. The wire hook may replace the outgoing payload
+("Returning any other value replaces the payload for later handlers and for the
+actual request", `docs/extensions.md:864-866`), but replacing it there leaves the
+image **in the session history**: every later turn re-serializes it and the hook
+has to strip it again, forever. Substituting the tool result instead means the
+image never enters history at all, so the prefix is stable from the first turn and
+there is nothing to strip a second time. `event.input` carries the real file path,
+which is what the notice names.
+
+Children do not load the engine's extension (it is passed explicitly with
 `--extension`, like the read-only guard), so the viewer still sees images.
 
-Stripping at the wire leaves history untouched and the serialized prefix stable,
-so prompt caching is not disturbed and no eviction pass is needed.
+**Residual gap, stated rather than papered over:** `tool_result` covers images
+that arrive as tool results, which is how an engine step reads a screenshot. An
+image arriving inside a `user` message would not be stripped. The engine sends
+text prompts and passes attachments as paths, so that route is not reachable in a
+pipeline run; a future caller that pastes image content into a prompt would need
+the wire hook as well.
 
 **Correction to an earlier conclusion in this work:** the bespoke image hook was
 called a reinvention of a built-in. It is not — the built-in is unreachable per
-session. The hook stands, moved from `tool_result` to `before_provider_request`.
-The separate design of "evict the image once at a stable boundary" *is*
-superseded: nothing needs evicting. Neither design was ever implemented or
-committed, so there is no code to remove.
+session. The separate design of "evict the image once at a stable boundary" *is*
+superseded: nothing needs evicting.

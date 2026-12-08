@@ -12,6 +12,7 @@ export type IssueWithActiveStep = Issue & {
   liveStreams?: number;
   delegatedTokens?: number;
   delegatedCalls?: number;
+  delegatedMalformed?: number;
   planExecutors?: number;
 };
 

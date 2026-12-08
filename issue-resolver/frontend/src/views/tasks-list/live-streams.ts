@@ -61,6 +61,7 @@ export function applyAgentSeen(
 export interface DelegatedTotals {
   tokens: number;
   calls: number;
+  malformed: number;
 }
 
 export type DelegatedByIssue = Record<string, DelegatedTotals>;
@@ -69,14 +70,16 @@ export function addDelegatedUsage(
   state: DelegatedByIssue,
   issueId: string,
   usage: { totalTokens: number } | undefined,
+  malformed = false,
 ): DelegatedByIssue {
-  if (!usage) return state;
-  const current = state[issueId] ?? { tokens: 0, calls: 0 };
+  if (!usage && !malformed) return state;
+  const current = state[issueId] ?? { tokens: 0, calls: 0, malformed: 0 };
   return {
     ...state,
     [issueId]: {
-      tokens: current.tokens + usage.totalTokens,
-      calls: current.calls + 1,
+      tokens: current.tokens + (usage?.totalTokens ?? 0),
+      calls: current.calls + (usage ? 1 : 0),
+      malformed: current.malformed + (malformed ? 1 : 0),
     },
   };
 }

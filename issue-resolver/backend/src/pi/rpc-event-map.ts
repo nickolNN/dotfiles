@@ -128,7 +128,16 @@ function retryStartEvent(
   };
 }
 
-function nestedToolUsage(result: unknown): ToolUsage | undefined {
+type NestedUsage = { kind: 'valid'; usage: ToolUsage } | { kind: 'malformed' };
+
+function optionalCounter(
+  usage: Record<string, unknown>,
+  key: string,
+): number | null {
+  return usage[key] === undefined ? 0 : numberOrNull(usage[key]);
+}
+
+function nestedToolUsage(result: unknown): NestedUsage | undefined {
   const record = asRecord(result);
   if (!record) return undefined;
   const usage = asRecord(record.usage);
@@ -136,12 +145,21 @@ function nestedToolUsage(result: unknown): ToolUsage | undefined {
   const input = numberOrNull(usage.input);
   const output = numberOrNull(usage.output);
   if (input === null && output === null) return undefined;
+  const cacheRead = optionalCounter(usage, 'cacheRead');
+  const cacheWrite = optionalCounter(usage, 'cacheWrite');
+  const totalTokens = optionalCounter(usage, 'totalTokens');
+  if (
+    input === null ||
+    output === null ||
+    cacheRead === null ||
+    cacheWrite === null ||
+    totalTokens === null
+  ) {
+    return { kind: 'malformed' };
+  }
   return {
-    input: input ?? 0,
-    output: output ?? 0,
-    cacheRead: numberOrNull(usage.cacheRead) ?? 0,
-    cacheWrite: numberOrNull(usage.cacheWrite) ?? 0,
-    totalTokens: numberOrNull(usage.totalTokens) ?? 0,
+    kind: 'valid',
+    usage: { input, output, cacheRead, cacheWrite, totalTokens },
   };
 }
 
@@ -166,7 +184,8 @@ export function mapStatelessEvent(event: RpcEvent): SessionEvent | null {
       resultText: toolResultText(event.result),
     };
     const usage = nestedToolUsage(event.result);
-    if (usage) mapped.usage = usage;
+    if (usage?.kind === 'valid') mapped.usage = usage.usage;
+    else if (usage?.kind === 'malformed') mapped.usageMalformed = true;
     return mapped;
   }
 

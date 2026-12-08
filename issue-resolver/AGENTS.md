@@ -26,6 +26,8 @@ Which document answers which question:
   API table.
 - `docs/FEATURES.md` — what the system does, in the present tense.
 - `docs/DESIGN-NOTES.md` — why, and the invariants the code cannot express.
+- `docs/SUBAGENT-REVISION.md` — the subagent topology: what delegation replaces,
+  what stages are still for, and the measured child toolsets.
 - `CODING_STANDARDS.md` — the code doctrine; `docs/REVIEW-EXCEPTIONS.md` — the
   decisions a review must not reopen.
 

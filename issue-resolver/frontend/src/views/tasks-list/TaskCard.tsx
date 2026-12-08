@@ -150,13 +150,23 @@ export default function TaskCard({
                     ⇶ {issue.liveStreams}
                   </span>
                 )}
-              {(issue.delegatedCalls ?? 0) > 0 && (
+              {((issue.delegatedCalls ?? 0) > 0 ||
+                (issue.delegatedMalformed ?? 0) > 0) && (
                 <span
                   data-testid="delegated-usage-badge"
                   className="mt-1 ml-2 inline-flex items-center gap-1 text-[#00FF41]/60 text-[11px]"
-                  title={`Делегировано субагентам в текущем шаге: ${issue.delegatedTokens} токенов за ${issue.delegatedCalls} вызовов. Уже входит в общую сумму токенов шага.`}
+                  title={`Делегировано субагентам в текущем шаге: ${issue.delegatedTokens} токенов за ${issue.delegatedCalls} вызовов. Уже входит в общую сумму токенов шага.${
+                    (issue.delegatedMalformed ?? 0) > 0
+                      ? ` Отчётов с нечитаемым расходом: ${issue.delegatedMalformed} — их токены не учтены.`
+                      : ''
+                  }`}
                 >
                   ↳ {issue.delegatedTokens} · {issue.delegatedCalls}
+                  {(issue.delegatedMalformed ?? 0) > 0 && (
+                    <span data-testid="delegated-malformed">
+                      {' '}⚠ {issue.delegatedMalformed}
+                    </span>
+                  )}
                 </span>
               )}
               {issue.status === TaskStatus.running && issue.activeModel && (

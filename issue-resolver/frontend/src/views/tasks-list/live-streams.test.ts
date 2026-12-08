@@ -81,7 +81,7 @@ describe('delegated usage', () => {
   it('accumulates tokens and calls across delegations', () => {
     let state = addDelegatedUsage({}, 'issue-1', { totalTokens: 150 });
     state = addDelegatedUsage(state, 'issue-1', { totalTokens: 40 });
-    expect(state['issue-1']).toEqual({ tokens: 190, calls: 2 });
+    expect(state['issue-1']).toEqual({ tokens: 190, calls: 2, malformed: 0 });
   });
 
   it('ignores a tool result without usage', () => {
@@ -92,8 +92,19 @@ describe('delegated usage', () => {
   it('keeps issues apart', () => {
     let state = addDelegatedUsage({}, 'issue-1', { totalTokens: 10 });
     state = addDelegatedUsage(state, 'issue-2', { totalTokens: 20 });
-    expect(state['issue-1']).toEqual({ tokens: 10, calls: 1 });
-    expect(state['issue-2']).toEqual({ tokens: 20, calls: 1 });
+    expect(state['issue-1']).toEqual({ tokens: 10, calls: 1, malformed: 0 });
+    expect(state['issue-2']).toEqual({ tokens: 20, calls: 1, malformed: 0 });
+  });
+
+  it('counts an unreadable report instead of folding it into zero tokens', () => {
+    const state = addDelegatedUsage({}, 'issue-1', undefined, true);
+    expect(state['issue-1']).toEqual({ tokens: 0, calls: 0, malformed: 1 });
+  });
+
+  it('keeps counted calls and unreadable reports apart', () => {
+    let state = addDelegatedUsage({}, 'issue-1', { totalTokens: 30 });
+    state = addDelegatedUsage(state, 'issue-1', undefined, true);
+    expect(state['issue-1']).toEqual({ tokens: 30, calls: 1, malformed: 1 });
   });
 
   it('clears one issue when its next step starts', () => {
@@ -101,6 +112,6 @@ describe('delegated usage', () => {
     state = addDelegatedUsage(state, 'issue-2', { totalTokens: 20 });
     state = clearDelegated(state, 'issue-1');
     expect(state['issue-1']).toBeUndefined();
-    expect(state['issue-2']).toEqual({ tokens: 20, calls: 1 });
+    expect(state['issue-2']).toEqual({ tokens: 20, calls: 1, malformed: 0 });
   });
 });

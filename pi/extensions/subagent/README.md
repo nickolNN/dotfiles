@@ -28,15 +28,18 @@ rules agreed for this container. Upstream behaviour is described below; these po
   excluded because the engine's read-only guard lives in the parent process and children do not load it.
   `pi_lens_activate_tools` is excluded because it can dynamically activate `ast_grep_replace`, and
   whether `--exclude-tools` catches dynamic activation is unverified.
-- **The default agent scope comes from `PI_SUBAGENT_SCOPE`.** The engine sets it per step, so a step's
-  roster is a fact rather than the agent's choice: with `project`, user-scope agents are not loaded at
-  all, so a writing `worker` is absent from a review step instead of forbidden by prose.
+- **`PI_SUBAGENT_SCOPE` is a ceiling, not a default.** When it is set it wins over the tool's
+  `agentScope` argument, so a step cannot widen its own roster: with `project`, user-scope agents are
+  not loaded at all and a writing `worker` is absent from a review step instead of forbidden by prose.
+  The engine sets it per step. Unset (interactive use), the argument chooses and `user` is the default.
 - **Children are spawned with `--no-approve`**, matching the engine, so trust-gated project-local
   resources behave deterministically in a non-interactive run.
-- **A child is a process-group leader, and cleanup reaches the whole group.** Children are spawned
-  `detached: true` and signalled with `process.kill(-pid, …)`, so an abort or a timeout kills the child's
-  own descendants too rather than orphaning them. Live children are tracked and `session_shutdown`
-  terminates whatever is still running, covering a graceful exit as well as an abort.
+- **Children share the caller's process group, so killing the caller reaps them.** Children are
+  spawned *without* `detached`, which keeps them in the group of the `pi` process that spawned them.
+  The engine spawns each step as a group leader and kills the whole group on finish, abort and timeout,
+  so a `SIGKILL` — which runs no shutdown handler — still takes the children with it. Detaching them
+  here would put each child in its own group and orphan them on exactly that path. Live children are
+  also tracked and `session_shutdown` terminates whatever is still running, covering a graceful exit.
 - **Child usage is returned to the caller.** The tool result carries `usage`, so pi adds the child's
   tokens and cost to the calling session's totals, including RPC session totals. Upstream drops them.
 - **No agent pins a model.** The upstream `claude-*` ids do not exist here, and any hardcoded id breaks
@@ -84,23 +87,24 @@ subagent/
 
 ## Installation
 
-From the repository root, symlink the files:
+From the repository root, symlink the vendored files — not the upstream examples, which pin models
+and lack the tool policy:
 
 ```bash
 # Symlink the extension (must be in a subdirectory with index.ts)
 mkdir -p ~/.pi/agent/extensions/subagent
-ln -sf "$(pwd)/packages/coding-agent/examples/extensions/subagent/index.ts" ~/.pi/agent/extensions/subagent/index.ts
-ln -sf "$(pwd)/packages/coding-agent/examples/extensions/subagent/agents.ts" ~/.pi/agent/extensions/subagent/agents.ts
+ln -sf "$(pwd)/pi/extensions/subagent/index.ts" ~/.pi/agent/extensions/subagent/index.ts
+ln -sf "$(pwd)/pi/extensions/subagent/agents.ts" ~/.pi/agent/extensions/subagent/agents.ts
 
 # Symlink agents
 mkdir -p ~/.pi/agent/agents
-for f in packages/coding-agent/examples/extensions/subagent/agents/*.md; do
+for f in pi/agents/*.md; do
   ln -sf "$(pwd)/$f" ~/.pi/agent/agents/$(basename "$f")
 done
 
 # Symlink workflow prompts
 mkdir -p ~/.pi/agent/prompts
-for f in packages/coding-agent/examples/extensions/subagent/prompts/*.md; do
+for f in pi/extensions/subagent/prompts/*.md; do
   ln -sf "$(pwd)/$f" ~/.pi/agent/prompts/$(basename "$f")
 done
 ```
