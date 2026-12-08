@@ -162,19 +162,6 @@ describe('buildStepPrompt', () => {
     }
   });
 
-  it('test: reuse existing verification assets before authoring a probe', () => {
-    const text = prompt('test', { workingDir: '/workspaces/issue-1' }).replace(
-      /\s+/g,
-      ' ',
-    );
-
-    expect(text).toContain('Inventory the verification assets before writing any');
-    expect(text).toContain('e2e/helpers/');
-    expect(text).toContain('do not reimplement it');
-    expect(text).toContain('ONE scratch directory');
-    expect(text).toContain('The harness is not the deliverable');
-  });
-
   it('tells every step to write its deliverable once, at the end', () => {
     const steps: PipelineStep[] = ['refine', 'resolve', 'review', 'test', 'pr'];
 

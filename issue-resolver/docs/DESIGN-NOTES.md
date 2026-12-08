@@ -1908,39 +1908,3 @@ work. Both passes produced a confident "6% of effort reaches product source" tha
 was an artifact of the regex. The number that survived is the one measured on
 unambiguous data: the target path of every `edit`/`write` call.
 
-### The test step rebuilds a harness that already exists
-
-A test step ran 33 minutes and the complaint was that it tests for an hour. It is
-not looping and its suites are not slow. Measured on that run:
-
-- the repository's own biometric spec on the published zip: **1.4 min**, 12 passed;
-- the full matrix (`--grep-invert [LDAP]`): **6.8 min**, 120 passed, 11 skipped;
-- all build/test invocations together: **11.8 of 33 minutes**. The rest is generation.
-
-What the generation bought: **five throwaway specs** (`probe.spec.ts` … `probe5.spec.ts`)
-in one scratch directory, **13 revisions** of them, and **32 distinct `/tmp` paths** —
-while the same capability already existed twice over:
-
-- `e2e/helpers/biometric-flow.ts` in the repository exports
-  `WebAuthn.addVirtualAuthenticator` with a `hasPrf` option (`:47`, `:230`),
-  `readErrorGeometry` (`:330`), `openBiometricSession`, `enrolThroughGate`,
-  `dismissGate`, `readBinding` — the exact actions being hand-rolled;
-- the working folder still holds `probe-biometric-acceptance.js` (36 KB, written
-  15 times in an earlier iteration) and four more `probe-*` files.
-
-`step-test.md` forbade hand-rolled harnesses and named their cost, but it never told
-the agent to look at what exists first, and its escape hatch — use the repository's
-Playwright when `agent-browser` cannot express the check — is legitimate here, because
-a virtual authenticator needs CDP. Once through that hatch, nothing bounded the work.
-
-The rule now puts an inventory first (`e2e/helpers/`, the covering spec, `probe*` at the
-working-folder root) and gives a new probe a budget: one scratch directory, and past
-two revisions the gap is a finding rather than a harness to debug.
-
-**Measurement trap worth keeping:** the first pass read "the repo suite runs in 36
-seconds" off five invocations. Those calls launched the suite in the background with
-`&`, so the tool returned in 1–3 s and the real duration only appeared in a later
-`grep` of the log. Time a backgrounded command from its log, never from the tool call
-that started it.
-
-

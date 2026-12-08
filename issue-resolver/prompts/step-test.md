@@ -42,16 +42,6 @@ insufficient rights, concurrent edit), not only the happy one.
 - Read `RUN_INSTRUCTIONS.md` in the repository before starting anything: it
   names the entry command, the backend the app talks to, and what sits behind
   auth.
-- **Inventory the verification assets before writing any.** List the repository's
-  `e2e/helpers/`, read the spec that already covers the flow you are about to
-  check, and look for `probe*` files at the working-folder root — earlier
-  iterations leave them there. A helper that already opens the session, drives
-  the gate, seeds a virtual authenticator or measures whether a message is
-  readable IS the check: run or import it, do not reimplement it. Rebuilding a
-  harness that already exists is the most expensive way to learn nothing new.
-- A new probe is a last resort with a budget: ONE scratch directory, and if it
-  needs more than two revisions to run, report the gap as a finding instead of
-  debugging the harness. The harness is not the deliverable.
 - Drive the real app with `agent-browser`'s own commands — `find role/text/label`,
   `click`, `fill`, `select`, `get text/attr/value`, `wait`, `snapshot`,
   `screenshot`. They express both interactions and assertions: rendered text,
