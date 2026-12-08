@@ -545,7 +545,7 @@ describe('RpcPiRunner — комната агента per-task (PI_AGENT_ROOM)',
     await promise;
   });
 
-  it('docker без issueId → флага -e нет', async () => {
+  it('docker без issueId → room-флага нет, scope детей остаётся', async () => {
     const child = makeFakeChild();
     spawnMock.mockReturnValue(child as unknown as ChildProcess);
 
@@ -553,7 +553,8 @@ describe('RpcPiRunner — комната агента per-task (PI_AGENT_ROOM)',
     const promise = runner.run('container-1', 'prompt');
 
     const args = spawnMock.mock.calls[0][1] as string[];
-    expect(args).not.toContain('-e');
+    expect(args.filter((arg) => arg.startsWith('PI_AGENT_ROOM='))).toHaveLength(0);
+    expect(args).toContain('PI_SUBAGENT_SCOPE=project');
 
     settle(child);
     await promise;

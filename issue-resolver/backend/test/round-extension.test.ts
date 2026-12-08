@@ -88,12 +88,13 @@ describe('round step wiring', () => {
 
   it('sessionArgs loads the extension for a round step', () => {
     const args = sessionArgs({ round: true });
-    const flag = args.indexOf('--extension');
-    expect(flag).toBeGreaterThanOrEqual(0);
-    expect(args[flag + 1]).toContain('round-extension');
+    const extensions = args.filter((_, index) => args[index - 1] === '--extension');
+    expect(extensions.some((path) => path.includes('round-extension'))).toBe(true);
   });
 
   it('sessionArgs omits the extension otherwise', () => {
-    expect(sessionArgs({})).not.toContain('--extension');
+    const args = sessionArgs({});
+    const extensions = args.filter((_, index) => args[index - 1] === '--extension');
+    expect(extensions.some((path) => path.includes('round-extension'))).toBe(false);
   });
 });

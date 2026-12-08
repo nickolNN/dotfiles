@@ -1651,3 +1651,36 @@ role and the report step's repository reading.
 to be told "Run the repository's own build and tests" in a re-verification round
 while the harness blocked it from executing anything. It now hands that item to
 the `test` step instead. The `test` step keeps the original instruction.
+
+### Images never enter a step's context
+
+`image-guard-extension.ts` hooks `tool_result` and replaces every image block with
+a text notice naming the file and the `viewer` child. It is loaded into **every**
+step session, and a missing file is fatal to the spawn, like the read-only guard.
+
+`tool_result` rather than `before_provider_request`: stripping on the wire would
+leave the image in the session history and re-send it every turn, while stripping
+the result means the image never enters history at all. The serialized prefix is
+stable from the first turn, so nothing needs evacuating later. `event.input`
+carries the tool's own arguments, so the notice can name the real path instead of
+guessing which read produced which image.
+
+The built-in `images.blockImages` setting cannot do this job. It has no CLI flag
+and no environment variable, its only setter is interactive, and the extension
+API exposes settings as a read-only copy. Turning it on globally would also blind
+`viewer` itself, which is the one agent that must see the image.
+
+Children never load engine extensions — those are passed explicitly with
+`--extension` to the step process — so `viewer` reads images normally. That
+asymmetry is the whole mechanism.
+
+Extension path resolution is **memoized**. Resolving it with `existsSync` on every
+spawn put synchronous filesystem work in the spawn path of every step, and the
+full suite started failing one port/dev-server test per run. Same failure mode as
+the synchronous roster write above: this codebase's timing-sensitive tests notice
+blocking I/O on the hot path. Resolve once per process.
+
+`stepAgentEnv` covers the local transport only. The docker transport passes env
+with explicit `-e` flags, so `PI_SUBAGENT_SCOPE=project` is listed there too —
+setting it in `stepAgentEnv` alone would leave containerized steps with the
+default user scope and the wrong roster.

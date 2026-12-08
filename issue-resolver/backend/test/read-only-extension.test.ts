@@ -241,7 +241,7 @@ describe('read-only подключается только review-шагу', () =
     expect(path).not.toBeNull();
     expect(sessionArgs({ readOnly: true })).toContain('--extension');
     expect(sessionArgs({ readOnly: true })).toContain(path);
-    expect(sessionArgs({})).not.toContain('--extension');
+    expect(sessionArgs({})).not.toContain(path);
   });
 
   it('без файла расширения спавн не состоится — гейт не деградирует до лога', async () => {

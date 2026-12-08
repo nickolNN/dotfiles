@@ -7,13 +7,27 @@ import type { PiRunOptions } from './runner';
 
 const READ_ONLY_EXTENSION_CANDIDATES = ['read-only-extension.ts', 'read-only-extension.js'];
 
-export function readOnlyExtensionPath(): string | null {
+const extensionPathCache = new Map<string, string | null>();
+
+function resolveExtensionPath(names: readonly string[]): string | null {
+  const key = names.join('|');
+  const cached = extensionPathCache.get(key);
+  if (cached !== undefined) return cached;
   const dir = dirname(fileURLToPath(import.meta.url));
-  for (const name of READ_ONLY_EXTENSION_CANDIDATES) {
+  let found: string | null = null;
+  for (const name of names) {
     const path = join(dir, name);
-    if (existsSync(path)) return path;
+    if (existsSync(path)) {
+      found = path;
+      break;
+    }
   }
-  return null;
+  extensionPathCache.set(key, found);
+  return found;
+}
+
+export function readOnlyExtensionPath(): string | null {
+  return resolveExtensionPath(READ_ONLY_EXTENSION_CANDIDATES);
 }
 
 function readOnlyExtensionArgs(): string[] {
@@ -29,12 +43,7 @@ function readOnlyExtensionArgs(): string[] {
 const ROUND_EXTENSION_CANDIDATES = ['round-extension.ts', 'round-extension.js'];
 
 export function roundExtensionPath(): string | null {
-  const dir = dirname(fileURLToPath(import.meta.url));
-  for (const name of ROUND_EXTENSION_CANDIDATES) {
-    const path = join(dir, name);
-    if (existsSync(path)) return path;
-  }
-  return null;
+  return resolveExtensionPath(ROUND_EXTENSION_CANDIDATES);
 }
 
 function roundExtensionArgs(): string[] {
@@ -42,6 +51,25 @@ function roundExtensionArgs(): string[] {
   if (path === null) {
     throw new Error(
       'pi: refine step has no round extension — refusing to spawn without the round tool',
+    );
+  }
+  return ['--extension', path];
+}
+
+const IMAGE_GUARD_EXTENSION_CANDIDATES = [
+  'image-guard-extension.ts',
+  'image-guard-extension.js',
+];
+
+export function imageGuardExtensionPath(): string | null {
+  return resolveExtensionPath(IMAGE_GUARD_EXTENSION_CANDIDATES);
+}
+
+function imageGuardExtensionArgs(): string[] {
+  const path = imageGuardExtensionPath();
+  if (path === null) {
+    throw new Error(
+      'pi: step has no image guard extension — refusing to spawn a step that can pull images into its own context',
     );
   }
   return ['--extension', path];
@@ -121,6 +149,7 @@ export function sessionArgs(options: PiRunOptions): string[] {
       ? ['--exclude-tools', options.excludeTools.join(',')]
       : []),
     ...ISOLATION_FLAGS,
+    ...imageGuardExtensionArgs(),
     ...(options.readOnly ? readOnlyExtensionArgs() : []),
     ...(options.round ? roundExtensionArgs() : []),
     ...skillArgs(options.skills),
@@ -164,6 +193,8 @@ export function spawnRpcSession(launch: RpcLaunchOptions): ChildProcess {
       '-i',
       ...(options.cwd ? ['-w', options.cwd] : []),
       ...(room ? ['-e', `PI_AGENT_ROOM=${room}`] : []),
+      '-e',
+      'PI_SUBAGENT_SCOPE=project',
       ...(skillAllow !== undefined
         ? ['-e', `PI_SKILL_ALLOW=${skillAllow}`]
         : []),
