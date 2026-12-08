@@ -1,0 +1,59 @@
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { PipelineStep } from '@issue-resolver/shared';
+import { describe, expect, it } from 'vitest';
+import { stepChildAgents, writeChildAgents } from '../src/pi/child-agents';
+import { stepAgentEnv } from '../src/pi/rpc-spawn';
+
+describe('step child agents', () => {
+  it('gives every review child a toolset that cannot execute or write', () => {
+    for (const agent of stepChildAgents(PipelineStep.review)) {
+      if (agent.name === 'viewer') continue;
+      const excluded = (agent.excludeTools ?? '').split(',');
+      expect(excluded).toContain('bash');
+      expect(excluded).toContain('write');
+      expect(excluded).toContain('edit');
+      expect(excluded).toContain('mcp__chrome_devtools__*');
+      expect(excluded).toContain('memory_write');
+    }
+  });
+
+  it('gives resolve a worker that keeps the full toolset', () => {
+    const worker = stepChildAgents(PipelineStep.resolve).find(
+      (agent) => agent.name === 'worker',
+    );
+    expect(worker).toBeDefined();
+    expect(worker?.excludeTools).toBeUndefined();
+    expect(worker?.tools).toBeUndefined();
+  });
+
+  it('offers viewer in every step with read as its only tool', () => {
+    for (const step of Object.values(PipelineStep)) {
+      const viewer = stepChildAgents(step).find((agent) => agent.name === 'viewer');
+      expect(viewer?.tools).toBe('read');
+      expect(viewer?.excludeTools).toBeUndefined();
+    }
+  });
+
+  it('writes the roster where the subagent extension discovers project agents', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'child-agents-'));
+    try {
+      const written = writeChildAgents(dir, PipelineStep.review);
+      expect(written).toBe(join(dir, '.pi', 'agents'));
+      const standards = readFileSync(join(written, 'standards.md'), 'utf-8');
+      expect(standards).toContain('name: standards');
+      expect(standards).toContain('tools: +grep,+find,+ls');
+      expect(standards).toContain('excludeTools: bash,powershell,write,edit');
+      expect(readFileSync(join(written, 'spec.md'), 'utf-8')).toContain('name: spec');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('scopes step agents to project children so a writing worker is absent from review', () => {
+    expect(stepAgentEnv({}).PI_SUBAGENT_SCOPE).toBe('project');
+    const reviewNames = stepChildAgents(PipelineStep.review).map((agent) => agent.name);
+    expect(reviewNames).not.toContain('worker');
+  });
+});

@@ -83,6 +83,7 @@ export function stepAgentEnv(
   if (room) env.PI_AGENT_ROOM = room;
   if (skillAllow !== undefined) env.PI_SKILL_ALLOW = skillAllow;
   if (autonomous) env.PI_REFINE_AUTONOMOUS = '1';
+  env.PI_SUBAGENT_SCOPE = 'project';
   env.PI_OFFLINE = '1';
   env.PI_SKIP_VERSION_CHECK = '1';
   return env;

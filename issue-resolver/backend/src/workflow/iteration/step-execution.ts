@@ -14,6 +14,7 @@ import {
   planExecutionMode,
 } from '@issue-resolver/shared';
 import type { RepoChangeDigest } from '../../git/service';
+import { prepareChildAgents } from '../../pi/child-agents';
 import { issueSessionDir, sessionDisplayName } from '../../pi/session-paths';
 import { iterationTarget, type StepAgentInfo } from '../../pi/session-registry';
 import { stallRecoveries } from '../../pi/stall-recovery';
@@ -83,6 +84,7 @@ export async function executeStepAgent(
   const agentWorkingDir = deps.local
     ? plan.workspaceHostDir
     : plan.workspaceContainerPath;
+  prepareChildAgents(plan.workspaceHostDir, step);
 
   const stateDigest = await changeDigestOf(deps.git, plan.repoPaths);
   const promptContext = {

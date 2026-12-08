@@ -1584,3 +1584,40 @@ the live surface.
   therefore tells every step to write its `decisions` into its narrative too;
   otherwise the report's "surface every autonomous decision" promise had no
   source to read.
+
+## 11. Step children (subagents)
+
+A step agent can delegate to a child through the vendored `subagent` extension.
+The engine owns the roster: `pi/child-agents.ts` writes `.pi/agents/*.md` into the
+workspace before the step spawns, and `stepAgentEnv` sets
+`PI_SUBAGENT_SCOPE=project`. Project scope loads no user-scope agents at all, so a
+step sees exactly its own children. That is what makes the read-only guarantee
+structural rather than prose: `worker` is *absent* from a review step, not
+forbidden by an instruction the model could ignore.
+
+The roster per step: `viewer` everywhere; `recon` for refine, pr and report;
+`worker` for resolve, test and devops; `standards` and `spec` for review.
+
+**A child does not inherit the parent's guards.** The read-only enforcement in
+`read-only-extension.ts` is loaded into the parent process with `--extension`;
+children never load it. Tool policy is therefore the only enforcement a child
+has, and `READ_ONLY_CHILD_EXCLUDES` must remove everything the guard would have
+blocked: `bash`, `powershell`, `write`, `edit`, `ast_grep_replace`,
+`agent-browser`, and `mcp__chrome_devtools__*`. Browser MCP is easy to miss — it
+is a tool like any other, and without the exclusion a review child can navigate
+and evaluate JS. `memory_write`, `memory_forget`, `memory_restore` and
+`scratchpad` are removed for the same reason: shared state a reviewer must not
+rewrite. `pi_lens_activate_tools` is removed because it can dynamically activate
+`ast_grep_replace`, and whether `--exclude-tools` catches dynamic activation is
+unverified.
+
+`tools: +grep,+find,+ls` uses the additive form deliberately. Plain names replace
+the whole tool selection, which would drop pi-lens; grep/find/ls are not in pi's
+default selection, so they have to be added by name.
+
+`prepareChildAgents` tolerates failure and logs, matching `dev-server.ts`. A
+workspace that cannot be written leaves the step with no children rather than
+failing the step; delegation degrades, the step does not.
+
+Host and container workspace paths are both `/workspaces/<issueId>`, so writing
+to `workspaceHostDir` is correct for either transport.
