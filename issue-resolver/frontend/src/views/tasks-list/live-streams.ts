@@ -1,3 +1,7 @@
+import { StepRunStatus } from '@issue-resolver/shared';
+import { isRecord } from '../../api/guards';
+import type { SessionEvent } from '../../api/session-events';
+
 export type IssueAgents = Record<string, string | null>;
 export type LiveStreams = Record<string, IssueAgents>;
 
@@ -52,6 +56,30 @@ export function applyAgentSeen(
   const agents = state[issueId];
   if (agents && agentKey in agents) return state;
   return { ...state, [issueId]: { ...(agents ?? {}), [agentKey]: null } };
+}
+
+export function applySessionEvent(
+  state: LiveStreams,
+  issueId: string,
+  agentKey: string,
+  event: SessionEvent,
+): LiveStreams {
+  if (event.type === 'tool_use') {
+    return applyToolUse(state, issueId, agentKey, event.toolName);
+  }
+  if (event.type === 'tool_result') {
+    return applyToolResult(state, issueId, agentKey);
+  }
+  return applyAgentSeen(state, issueId, agentKey);
+}
+
+export function isRunningStatus(data: string | undefined): boolean {
+  try {
+    const parsed: unknown = JSON.parse(data ?? '');
+    return isRecord(parsed) && parsed.status === StepRunStatus.running;
+  } catch {
+    return false;
+  }
 }
 
 export function applyIssueRunning(
