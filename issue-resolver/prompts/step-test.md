@@ -142,7 +142,7 @@ a glitch at one width.
 
 {{ATTEMPT_LIMIT}}
 
-Report the verdict by calling `step_result` (fields in the output contract below).
+Report the verdict as the output contract below describes.
 
 Also write your scenarios and findings as a narrative in
 `iterations/<n>/.test.md` — this file will be read by the report agent to

@@ -39,11 +39,10 @@ record `[[resolve]]` when the step is finished. The step verdict is not in memor
 3. Verify the integrated result end to end: build/tests/typecheck over the WHOLE
    change.
 4. Produce the deliverable described above (when the task asks for one).
-5. Decide and call `step_result` with the FINAL verdict — it writes
-   `.issue-step-result.json` at the working-folder root and ends the run:
+5. Decide the FINAL verdict and submit it as the output contract describes:
    `pass` only when the integrated change meets the task; `fail` with
    every defect in `findings`; `blocked` when you need a decision or an access
    you do not have.
 
-You are the ONLY one allowed to conclude the step, and the only one who calls
-`step_result`.
+You are the ONLY one allowed to conclude the step, and the only one who submits
+the step verdict.

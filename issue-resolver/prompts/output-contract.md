@@ -1,15 +1,18 @@
-Output contract — the `step_result` tool. Call it once as your **last action**:
-it writes `.issue-step-result.json` at the root of the working folder and ends
-the run. It takes no path, so the file cannot land inside a repository working
-copy — steps that wrote it into a clone produced runs whose verdict came from
-another step's report. Never write that file with `write` or `edit`.
+Output contract — `.issue-step-result.json` at the root of the working folder.
 
-The file it writes is the single source of truth for this step: the engine reads
-it to decide whether the step passed, and the next steps read it as your
-hand-off. Without it the step counts as incomplete.
+**If `step_result` is in your tools, call it once as your last action.** It writes
+that file for you and ends the run, and it takes no path, so the verdict cannot
+land inside a repository working copy — steps that wrote it into a clone produced
+runs whose verdict came from another step's report. Write your narrative first:
+nothing you plan to do after the call will happen. Its arguments are the fields
+below, and you do not write the file yourself.
 
-Write your narrative **before** calling `step_result` — nothing you plan to do
-after it will happen. Its arguments are the fields below.
+Without that tool, write the file yourself at the absolute path the working-folder
+block names — never inside a repository working copy.
+
+Either way the file is the single source of truth for this step: the engine reads
+it to decide whether the step passed, and the next steps read it as your hand-off.
+Without it the step counts as incomplete.
 
 ```json
 {

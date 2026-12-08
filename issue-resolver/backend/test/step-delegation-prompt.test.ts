@@ -185,11 +185,11 @@ describe('shared fragment deixis', () => {
     );
   });
 
-  it('hands the verdict file to the tool instead of a hand-written path', () => {
+  it('prefers the terminating tool and keeps a fallback for an older spawn', () => {
     for (const step of STEPS) {
       const text = prompt(step).replace(/\s+/g, ' ');
-      expect(text).toContain('step_result');
-      expect(text).toContain('Never write that file with `write` or `edit`');
+      expect(text).toContain('If `step_result` is in your tools, call it once as your last action');
+      expect(text).toContain('Without that tool, write the file yourself');
     }
   });
 });

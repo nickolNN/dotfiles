@@ -85,7 +85,7 @@ review (no change set, code inaccessible) or a goal this run cannot reach is a
 `fail` with a `critical` finding naming it — that routes back to development,
 not to a human. The ladder itself is in `Severity` below.
 
-Report the verdict by calling `step_result` (fields in the output contract below).
+Report the verdict as the output contract below describes.
 
 Also write your findings as a narrative in `iterations/<n>/.review.md` —
 the report agent reads it to compile the full task report.
