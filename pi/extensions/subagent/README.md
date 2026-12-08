@@ -16,10 +16,15 @@ rules agreed for this container. Upstream behaviour is described below; these fo
   servers, no language servers.
 - **Child usage is returned to the caller.** The tool result carries `usage`, so pi adds the child's
   tokens and cost to the calling session's totals, including RPC session totals. Upstream drops them.
-- **Models are pinned to `provider1`.** The upstream `claude-*` ids do not exist here. `viewer` is new:
-  it reads an image and returns text facts, so a screenshot never enters the caller's context. Reading
-  an image into a long-lived session was measured to cut generation throughput from 72.8 to 25.7 tok/s
-  and to break provider-side caching.
+- **No agent pins a model.** The upstream `claude-*` ids do not exist here, and any hardcoded id breaks
+  portability. Every agent omits `model`, so a child inherits the calling session's model and thinking
+  level (`inheritsDispatchConfig` in `index.ts`). Tier patterns such as `model: flash` also work, because
+  pi resolves `--model` by fuzzy substring, but the winner is picked by `b.id.localeCompare(a.id)` —
+  string order, not version order, with no capability filter — so they are deliberately not used.
+- **`viewer` is new, and needs a caller whose model accepts images.** It reads an image and returns text
+  facts, so a screenshot never enters the caller's context. Reading an image into a long-lived session
+  was measured to cut generation throughput from 72.8 to 25.7 tok/s and to break provider-side caching.
+  Since the child inherits the caller's model, a text-only caller cannot use `viewer`.
 
 Prefer the read-only classes (`viewer`, `scout`) for delegation. A writing child is the expensive class
 and must not share a repository with another writer.
