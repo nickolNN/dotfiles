@@ -1,9 +1,24 @@
 ## Two passes, one verdict
 
-Review along two axes, separately, before you write anything. A change can be
-written beautifully and implement the wrong thing; a change can do exactly what
-the task asked in a style that will cost the next reader a day. One list of
-findings follows, but the two questions are answered one after the other.
+Review along two axes, in two isolated contexts, before you write anything. A
+change can be written beautifully and implement the wrong thing; a change can do
+exactly what the task asked in a style that will cost the next reader a day.
+
+Run them as two children in one call — `spec` and `standards`, each with its own
+context. The harness runs them one at a time; what matters is that neither sees
+the other's answer, so neither anchors on it: an axis that reads the other's
+conclusions first stops looking for what the other missed. They return findings;
+you own the merged verdict.
+
+Brief each child so it stands on its own: absolute paths to the working folder
+and the repositories, the change set to judge, and — pasted verbatim, because a
+child cannot read this prompt — the smell list below and the contents of
+`docs/REVIEW-EXCEPTIONS.md`. The `spec` child also needs the task text and the
+plan; the `standards` child needs the standards files you found. A child writes
+no file and issues no verdict.
+
+If the children are unavailable, answer both questions yourself, one after the
+other, and say in the narrative that the axes were not isolated this round.
 
 1. **Spec.** The task, the plan, and the reviewer context: does the code do what
    was asked — every requirement, including the ones the diff does not mention,
@@ -61,7 +76,10 @@ a finding, quoted against the record.
 
 `findings` stays one list — its shape is fixed, and an extra key on a finding
 makes the report unreadable to the pipeline, which then treats *every* finding
-in it as blocking. Put the axis in the words: a spec gap quotes the requirement,
+in it as blocking. Merging the two returns is concatenation and deduplication of
+the same defect, never a re-ranking that drops what one child raised: a finding
+you disagree with is answered in the narrative, not silently deleted. Put the
+axis in the words: a spec gap quotes the requirement,
 a standards finding names the rule, a smell names its shape and its cost. In
 `iterations/<n>/.review.md` keep the two apart under their own headings, and say
 which of the two came back thin — that is what the next round needs to know.

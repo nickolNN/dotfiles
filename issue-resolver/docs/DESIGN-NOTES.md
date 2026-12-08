@@ -1676,6 +1676,32 @@ to be told "Run the repository's own build and tests" in a re-verification round
 while the harness blocked it from executing anything. It now hands that item to
 the `test` step instead. The `test` step keeps the original instruction.
 
+### Two review axes are two children, not two passes in one head
+
+`review-standards.md` already carried the method — the two questions, the smell
+baseline, `REVIEW-EXCEPTIONS.md`, one findings list and one verdict. What it lacked
+was isolation: it told the reviewer to answer both questions "one after the other"
+in its own context, so the second axis anchored on the first one's conclusions and
+stopped looking for what the first had missed. The axes now run as the `spec` and
+`standards` children, each in a fresh context, briefed with the baseline and the
+exceptions pasted verbatim because a child cannot read the parent prompt.
+
+**Isolation is not simultaneity.** The fork runs children one at a time
+(`MAX_CONCURRENCY = 1`), so this is one call with two tasks, not a parallel fan-out.
+The prompt says so plainly rather than claiming a speedup it does not deliver; the
+property being bought is independent judgement, not wall-clock time.
+
+Merging is concatenation and deduplication, never a re-ranking that drops what one
+child raised — the reviewer answers a finding it disagrees with in the narrative
+instead of deleting it. If the children are unavailable (the roster write is
+tolerant of a read-only workspace), the reviewer answers both itself and records
+that the axes were not isolated that round.
+
+A shared fragment must not point at its own position. `output-contract.md` said
+"the Working folder block **above** states its absolute path", which is false under
+a different composition and meaningless inside a child brief; it now refers to the
+working folder the task names by absolute path.
+
 ### Images never enter a step's context
 
 `image-guard-extension.ts` hooks `tool_result` and replaces every image block with

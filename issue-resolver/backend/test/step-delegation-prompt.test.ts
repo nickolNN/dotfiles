@@ -144,3 +144,44 @@ describe('refine sizing', () => {
     expect(text).toContain('only when a part needs its own run');
   });
 });
+
+describe('review axis isolation', () => {
+  it('runs the two axes as two children in one call', () => {
+    const text = prompt('review').replace(/\s+/g, ' ');
+    expect(text).toContain('two isolated contexts');
+    expect(text).toContain('two children in one call');
+    expect(text).toContain('The harness runs them one at a time');
+    expect(text).toContain('neither sees the other');
+    expect(text).toContain('you own the merged verdict');
+  });
+
+  it('briefs each axis with the baseline pasted verbatim', () => {
+    const text = prompt('review').replace(/\s+/g, ' ');
+    expect(text).toContain('pasted verbatim');
+    expect(text).toContain('a child cannot read this prompt');
+    expect(text).toContain('the contents of `docs/REVIEW-EXCEPTIONS.md`');
+  });
+
+  it('keeps a fallback when the children are unavailable', () => {
+    expect(prompt('review').replace(/\s+/g, ' ')).toContain(
+      'If the children are unavailable',
+    );
+  });
+
+  it('merges without re-ranking a child finding away', () => {
+    expect(prompt('review').replace(/\s+/g, ' ')).toContain(
+      'never a re-ranking that drops what one child raised',
+    );
+  });
+});
+
+describe('shared fragment deixis', () => {
+  it('names the working folder without pointing at a block above', () => {
+    for (const step of STEPS) {
+      expect(prompt(step)).not.toContain('block above states its absolute path');
+    }
+    expect(prompt('resolve').replace(/\s+/g, ' ')).toContain(
+      'working folder your task names by absolute path',
+    );
+  });
+});
