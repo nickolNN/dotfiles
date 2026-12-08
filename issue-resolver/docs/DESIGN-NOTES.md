@@ -1684,3 +1684,23 @@ blocking I/O on the hot path. Resolve once per process.
 with explicit `-e` flags, so `PI_SUBAGENT_SCOPE=project` is listed there too —
 setting it in `stepAgentEnv` alone would leave containerized steps with the
 default user scope and the wrong roster.
+
+### Killing a step kills its children
+
+A delegated child is a separate process, so signalling the step process alone
+orphans it. The local spawn uses `detached: true`, making the step a process-group
+leader, and `killProcessTree` signals `-pid` — the whole group — on finish, abort
+and timeout. The vendored subagent extension does the same for its own children
+and terminates whatever is still live on `session_shutdown`, which covers a
+graceful exit rather than only an abort.
+
+The group signal is safe for the docker transport too, without a special case: a
+non-detached child inherits the backend's process group, so no group has its pid
+as PGID, `process.kill(-pid)` fails with ESRCH, and the helper falls back to the
+single process. It never signals the backend's own group.
+
+**Limitation, stated rather than papered over:** for the docker transport the
+local process is the `docker exec` client. Killing it does not reach processes
+inside the container, so a containerized step's children are not reaped by this
+mechanism. The per-task container is disposable, which is the cleanup that
+actually applies there.

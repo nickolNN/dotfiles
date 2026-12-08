@@ -157,6 +157,23 @@ export function sessionArgs(options: PiRunOptions): string[] {
   ];
 }
 
+export function killProcessTree(
+  child: ChildProcess,
+  signal: NodeJS.Signals,
+): void {
+  const pid = child.pid;
+  if (pid !== undefined) {
+    try {
+      process.kill(-pid, signal);
+      return;
+    } catch {
+      if (!child.killed) child.kill(signal);
+      return;
+    }
+  }
+  if (!child.killed) child.kill(signal);
+}
+
 export function spawnRpcSession(launch: RpcLaunchOptions): ChildProcess {
   const { options } = launch;
   const modelArgs = options.model ? ['--model', options.model] : [];
@@ -181,6 +198,7 @@ export function spawnRpcSession(launch: RpcLaunchOptions): ChildProcess {
       {
         cwd: options.cwd,
         stdio: ['pipe', 'pipe', 'pipe'],
+        detached: true,
         env: stepAgentEnv(process.env, room, skillAllow, options.autonomous),
       },
     );

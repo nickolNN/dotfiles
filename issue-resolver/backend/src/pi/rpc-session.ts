@@ -8,6 +8,7 @@ import {
   type StepExecutionResult,
 } from '@issue-resolver/shared';
 import { RpcSessionParser } from './rpc-parser';
+import { killProcessTree } from './rpc-spawn';
 import { RpcChannel } from './rpc-protocol';
 import {
   agentStatusFor,
@@ -84,7 +85,7 @@ export function runRpcSession(run: RpcSessionRun): Promise<StepExecutionResult> 
       } catch (error) {
         console.error('pi: exit command not delivered', error);
       }
-      if (!child.killed) child.kill('SIGTERM');
+      killProcessTree(child, 'SIGTERM');
       resolve(finalResult);
     };
 
@@ -124,7 +125,7 @@ export function runRpcSession(run: RpcSessionRun): Promise<StepExecutionResult> 
         abort: () => {
           committedAbort = true;
           channel.write({ type: 'abort' });
-          child.kill('SIGKILL');
+          killProcessTree(child, 'SIGKILL');
         },
         respond: (payload) => {
           parser.recordQuestionAnswered(
@@ -162,7 +163,7 @@ export function runRpcSession(run: RpcSessionRun): Promise<StepExecutionResult> 
         if (settled) return;
         settled = true;
         cleanup(StepAgentStatus.failed);
-        child.kill('SIGKILL');
+        killProcessTree(child, 'SIGKILL');
         reject(
           new Error(
             `pi run timed out after ${options.timeoutMs}ms in ${containerName}`,
