@@ -113,6 +113,7 @@ export function buildStageWorkerPrompt(
       INTEGRATOR: singleWave ? 'the final lead' : 'the stage coordinator',
       DOWNSTREAM_AWARENESS: workerDownstreamAwareness(input.pipelineSteps).join('\n'),
     }),
+    PipelineStep.resolve,
     RESOLVE_FRAGMENTS,
   );
 }
@@ -134,8 +135,9 @@ export function buildStageCoordinatorPrompt(
       STAGE_TASK: stage.task,
       WORKER_SUMMARIES:
         summaries ||
-        'There are no worker agents for this stage: perform the stage task YOURSELF\nand produce the stage result directly.',
+        'There are no worker agents for this stage: the stage task and its outcome\nare yours. Do the work — delegating bounded reading to your own children is\nallowed — and write the stage result yourself.',
     }),
+    PipelineStep.resolve,
     [...STAGE_FRAGMENTS, ...RESOLVE_FRAGMENTS],
     { STAGE_INDEX: String(stage.index) },
   );
@@ -152,6 +154,7 @@ export function buildStageSoloPrompt(
       STAGE_NAME: stage.name,
       STAGE_TASK: stage.task,
     }),
+    PipelineStep.resolve,
     [...STAGE_FRAGMENTS, ...RESOLVE_FRAGMENTS],
     { STAGE_INDEX: String(stage.index) },
   );
@@ -187,13 +190,14 @@ export function buildStagedFinalCoordinatorPrompt(
                 `- stage ${stage.index} (${stage.name}) → \`.issue-stage-${stage.index}.json\`: ${outcome}`,
             )
             .join('\n') ||
-            'No stage reports: perform the resolve task YOURSELF and produce the step result directly.',
+            'No stage reports: the resolve task and the step result are yours. Do the work — delegating bounded reading to your own children is allowed — and write the step result yourself.',
         ].join('\n');
   return withSharedFragments(
     `${render(
       readPrompt('resolve-stages-final.md'),
       stageValues(input, { OUTCOMES: section }),
     )}\n\n${outputContract(input.workingDir)}`,
+    PipelineStep.resolve,
     RESOLVE_FRAGMENTS,
   );
 }

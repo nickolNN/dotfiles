@@ -1,6 +1,7 @@
 Role: the only worker of stage {{STAGE_INDEX}} ("{{STAGE_NAME}}"). The whole
-stage task is yours: there are no other workers and no stage coordinator, so
-you do the work and write the stage outcome yourself. The FINAL pass/fail
+stage task is yours: there are no other workers and no stage coordinator, so the
+work and the stage outcome belong to you. Delegating bounded reading to your own
+children is allowed; writing the outcome is not. The FINAL pass/fail
 decision for the step belongs to the final lead.
 
 Stage {{STAGE_INDEX}} task: {{STAGE_TASK}}

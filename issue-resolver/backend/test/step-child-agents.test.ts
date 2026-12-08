@@ -36,10 +36,10 @@ describe('step child agents', () => {
     }
   });
 
-  it('writes the roster where the subagent extension discovers project agents', () => {
+  it('writes the roster where the subagent extension discovers project agents', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'child-agents-'));
     try {
-      const written = writeChildAgents(dir, PipelineStep.review);
+      const written = await writeChildAgents(dir, PipelineStep.review);
       expect(written).toBe(join(dir, '.pi', 'agents'));
       const standards = readFileSync(join(written, 'standards.md'), 'utf-8');
       expect(standards).toContain('name: standards');

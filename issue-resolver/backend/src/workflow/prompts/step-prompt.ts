@@ -67,8 +67,11 @@ function attemptLimitBlock(): string {
   ].join('\n');
 }
 
-function verificationModeBlock(attempt?: number): string {
+function verificationModeBlock(attempt?: number, execution = true): string {
   const current = attempt ?? 1;
+  const executionStep = execution
+    ? "3. Run the repository's own build and tests."
+    : '3. Name what only execution can settle in `summary` for the `test` step — this step cannot run builds or tests.';
   if (current <= 1) {
     return [
       '## Verification mode',
@@ -89,13 +92,13 @@ function verificationModeBlock(attempt?: number): string {
     '2. Check the paths those findings name plus the code this round used to close',
     '   them. The rest of the change set was accepted in an earlier round: a',
     '   finding there is `minor`, not a blocker.',
-    "3. Run the repository's own build and tests.",
+    executionStep,
     '',
     'Anything you notice outside that surface goes into `findings` as `info`/`low`/',
     '`minor`; it is recorded but does not start another development round.',
     'Re-run the full matrix (responsive extremes, JS off, clean clone, guard',
     'mutations) only when the round changed executable code; a round that touched',
-    'only prose gets the prose re-check plus the build and tests above. When the',
+    'only prose gets the prose re-check plus the third item above. When the',
     'feedback lists no findings, treat this as the first round and run the full',
     'matrix. Say in `summary` what you re-ran and what came from the earlier pass.',
     '',
@@ -201,7 +204,7 @@ const STEP_BODIES: Record<PipelineStep, StepBodyBuilder> = {
       REVIEW_CONTEXT: input.reviewContext
         ? `Reviewer context (focus points, regression risks, or acceptance\ncriteria from the task owner) — check each of them explicitly:\n${input.reviewContext}`
         : '',
-      VERIFICATION_MODE: verificationModeBlock(input.attempt),
+      VERIFICATION_MODE: verificationModeBlock(input.attempt, false),
     }),
 
   test: (input) =>
@@ -264,5 +267,9 @@ export function buildStepPrompt(input: StepPromptInput): string {
   if (previousOutcome) lines.push('', previousOutcome);
 
   lines.push('', outputContract(input.workingDir));
-  return withSharedFragments(lines.join('\n'), STEP_FRAGMENTS[input.step] ?? []);
+  return withSharedFragments(
+    lines.join('\n'),
+    input.step,
+    STEP_FRAGMENTS[input.step] ?? [],
+  );
 }

@@ -84,7 +84,7 @@ export async function executeStepAgent(
   const agentWorkingDir = deps.local
     ? plan.workspaceHostDir
     : plan.workspaceContainerPath;
-  prepareChildAgents(plan.workspaceHostDir, step);
+  await prepareChildAgents(plan.workspaceHostDir, step);
 
   const stateDigest = await changeDigestOf(deps.git, plan.repoPaths);
   const promptContext = {

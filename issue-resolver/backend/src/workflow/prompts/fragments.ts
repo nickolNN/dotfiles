@@ -2,6 +2,7 @@ import { join } from 'node:path';
 
 import type { PipelineStep } from '@issue-resolver/shared';
 import type { RepoChangeDigest } from '../../git/service';
+import { stepChildAgents } from '../../pi/child-agents';
 import { readPrompt, render } from './loader';
 
 export interface PrTarget {
@@ -215,17 +216,30 @@ export function grouped(value: number): string {
   return value.toLocaleString('en-US').replace(/,/g, ' ');
 }
 
-const SHARED_FRAGMENTS = ['step-scope.md', 'capabilities.md', 'memory-rules.md'];
+const SHARED_FRAGMENTS = [
+  'step-scope.md',
+  'capabilities.md',
+  'memory-rules.md',
+  'delegation.md',
+];
+
+export function childRosterBlock(step: PipelineStep): string {
+  return stepChildAgents(step)
+    .map((agent) => `- \`${agent.name}\` — ${agent.description}`)
+    .join('\n');
+}
 
 export function withSharedFragments(
   prompt: string,
+  step: PipelineStep,
   extra: readonly string[] = [],
   values: Record<string, string> = {},
 ): string {
+  const shared = { CHILD_ROSTER: childRosterBlock(step), ...values };
   return [
     prompt,
-    ...extra.map((name) => render(readPrompt(name), values).trim()),
-    ...SHARED_FRAGMENTS.map((name) => readPrompt(name).trim()),
+    ...extra.map((name) => render(readPrompt(name), shared).trim()),
+    ...SHARED_FRAGMENTS.map((name) => render(readPrompt(name), shared).trim()),
   ].join('\n\n');
 }
 
@@ -239,6 +253,8 @@ export const STEP_SYSTEM_APPEND = [
   'The deliverable of this run is `.issue-step-result.json` in the working folder.',
   'A summary in chat is not a deliverable: do not substitute prose for that file,',
   'and do not paste the plan, the report, or the diff into chat instead of writing it.',
+  'A child you delegate to is the opposite case: its text answer is its result,',
+  'and you write the deliverable from what it returns.',
   CODEMODE_DIRECTIVE,
 ].join(' ');
 

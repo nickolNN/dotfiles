@@ -111,15 +111,19 @@ four questions from the input and your orientation:
    dozen files plus one test loop. Past that it re-reads, contradicts itself, and
    spends the run rebuilding context. Judge volume from what orientation already
    showed you: files to touch, layers to cross (UI + state + API + fixtures),
-   build and test cycles to run. Work that outgrows the working set splits even
-   when no part is independent — order its parts into `stages`.
+   build and test cycles to run. Work that outgrows the working set does not
+   automatically become `stages`: one executor can delegate bounded reading to its
+   own children and keep the edit in one head. Order its parts into `stages` when
+   a part needs its own run — its own skills, its own resume point, or a genuinely
+   independent stretch of work — not merely because the file count is large.
 
 Default is `single`. Splitting is a cost, not a bonus: every extra agent costs a
 hand-off, a shared-file conflict risk, and a coordinator pass, and a split that
 does not match the real shape of the work makes the result worse than one agent
 would have produced. Plan more executors when the answers above demand it: answers
 1 and 2 give you parallel parts, answer 4 gives you a change too big for one
-working set — split that one into ordered stages.
+working set — let one executor delegate its reading first, and order parts into
+stages only when a part needs its own run.
 
 {{PARALLELISM}}
 

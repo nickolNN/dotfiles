@@ -130,8 +130,9 @@ Where evidence lives is part of the contract:
 
 ### Read the repository — Answer is investigation, not a transcript
 
-Verify and deepen the narratives by reading the repository yourself; do not
-merely compile `.<step>.md` files:
+Verify and deepen the narratives by reading the repository — yourself or through
+a read-only child whose answer you quote; do not merely compile `.<step>.md`
+files:
 
 - **Reading is unrestricted**: any file, `git log`, `git show`, `git diff`,
   `grep` — read-only.

@@ -31,6 +31,11 @@ below, point by point.
 
 ## Read-only, enforced
 
+Your children are read-only too: their toolset carries no `bash`, no `write`, no
+`edit` and no browser, so they cannot execute anything either. Delegate reading
+to them freely — the guarantee below holds for them by construction, not by the
+harness that guards you.
+
 This step runs no code, and the harness enforces it: `bash` calls that execute
 something — package managers (`npm`, `pnpm`, `yarn`, `npx`), runtimes (`node`,
 `tsx`, `python3`), build/lint/test runners (`vite`, `vitest`, `eslint`, `jest`,

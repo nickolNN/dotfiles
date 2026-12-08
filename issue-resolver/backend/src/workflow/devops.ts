@@ -132,7 +132,10 @@ export function loadDevOpsPrompt(
     credentials,
   );
   const routing = skillRouting(PipelineStep.devops);
-  return withSharedFragments(routing ? `${body}\n\n${routing}` : body);
+  return withSharedFragments(
+    routing ? `${body}\n\n${routing}` : body,
+    PipelineStep.devops,
+  );
 }
 
 

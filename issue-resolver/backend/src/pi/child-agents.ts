@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { PipelineStep } from '@issue-resolver/shared';
 
@@ -127,18 +127,30 @@ function renderChild(agent: ChildAgent): string {
   return `---\n${lines.join('\n')}\n---\n\n${agent.body}\n`;
 }
 
-export function writeChildAgents(workingDir: string, step: PipelineStep): string {
+async function writeIfChanged(path: string, body: string): Promise<void> {
+  const current = await readFile(path, 'utf-8').catch(() => null);
+  if (current === body) return;
+  await writeFile(path, body, 'utf-8');
+}
+
+export async function writeChildAgents(
+  workingDir: string,
+  step: PipelineStep,
+): Promise<string> {
   const dir = join(workingDir, '.pi', 'agents');
-  mkdirSync(dir, { recursive: true });
+  await mkdir(dir, { recursive: true });
   for (const agent of stepChildAgents(step)) {
-    writeFileSync(join(dir, `${agent.name}.md`), renderChild(agent), 'utf-8');
+    await writeIfChanged(join(dir, `${agent.name}.md`), renderChild(agent));
   }
   return dir;
 }
 
-export function prepareChildAgents(workingDir: string, step: PipelineStep): void {
+export async function prepareChildAgents(
+  workingDir: string,
+  step: PipelineStep,
+): Promise<void> {
   try {
-    writeChildAgents(workingDir, step);
+    await writeChildAgents(workingDir, step);
   } catch (error) {
     console.error('failed to write step child agents', error);
   }

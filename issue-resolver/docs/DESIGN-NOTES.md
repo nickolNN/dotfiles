@@ -1619,5 +1619,35 @@ default selection, so they have to be added by name.
 workspace that cannot be written leaves the step with no children rather than
 failing the step; delegation degrades, the step does not.
 
+It is **async and idempotent**, and that is load-bearing rather than stylistic.
+The first version used `mkdirSync`/`writeFileSync` inside `executeStepAgent`, and
+the full suite went from clean to one failing port/dev-server test per run — a
+different one each time, each passing in isolation. Synchronous filesystem work
+in the step hot path blocks the event loop long enough to move the timing those
+tests depend on. `node:fs/promises` plus a read-compare-write keeps the step from
+blocking, and a repeat step whose roster is unchanged performs no write at all.
+
 Host and container workspace paths are both `/workspaces/<issueId>`, so writing
 to `workspaceHostDir` is correct for either transport.
+
+### The delegation fragment
+
+`prompts/delegation.md` is a shared fragment, so every step and every staged
+resolve role gets it. It carries `{{CHILD_ROSTER}}`, and `withSharedFragments`
+takes the step as a **required** argument and renders the roster from
+`stepChildAgents`. Required, not optional: `renderPlaceholders` leaves an unknown
+placeholder in the text verbatim, so an optional argument would let a literal
+`{{CHILD_ROSTER}}` reach a model. The type checker now forces every call site to
+name its step.
+
+The fragment states the ownership rule the old prompts got backwards. A step must
+write its deliverable file and must not paste prose instead of it — but a child's
+text answer *is* its result, so `STEP_SYSTEM_APPEND` now says both halves.
+"perform the task YOURSELF" became ownership of the task and its outcome, with
+delegation of bounded reading explicitly allowed; the same for the solo stage
+role and the report step's repository reading.
+
+`verificationModeBlock` takes an `execution` flag. Review passes `false`: it used
+to be told "Run the repository's own build and tests" in a re-verification round
+while the harness blocked it from executing anything. It now hands that item to
+the `test` step instead. The `test` step keeps the original instruction.
