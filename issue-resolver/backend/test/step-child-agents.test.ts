@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PipelineStep } from '@issue-resolver/shared';
@@ -46,6 +46,22 @@ describe('step child agents', () => {
       expect(standards).toContain('tools: +grep,+find,+ls');
       expect(standards).toContain('excludeTools: bash,powershell,write,edit');
       expect(readFileSync(join(written, 'spec.md'), 'utf-8')).toContain('name: spec');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('leaves no writing worker behind when a later step is read-only', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'child-agents-seq-'));
+    try {
+      await writeChildAgents(dir, PipelineStep.resolve);
+      expect(readdirSync(join(dir, '.pi', 'agents'))).toContain('worker.md');
+
+      const written = await writeChildAgents(dir, PipelineStep.review);
+      const left = readdirSync(written).sort();
+
+      expect(left).toEqual(['spec.md', 'standards.md', 'viewer.md']);
+      expect(left).not.toContain('worker.md');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

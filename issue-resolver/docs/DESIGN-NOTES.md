@@ -1595,6 +1595,14 @@ step sees exactly its own children. That is what makes the read-only guarantee
 structural rather than prose: `worker` is *absent* from a review step, not
 forbidden by an instruction the model could ignore.
 
+**The roster is replaced, not accumulated.** Every step writes into the same
+`.pi/agents/` directory, so writing only the current step's files would leave the
+previous step's children discoverable — a `worker.md` written during `resolve`
+survived into `review` and quietly voided the guarantee above. `writeChildAgents`
+therefore deletes every `.md` it does not own for this step before writing. The
+regression test runs two steps in sequence and asserts on the directory, not on
+the in-memory list: the list was correct while the directory was wrong.
+
 The roster per step: `viewer` everywhere; `recon` for refine, pr and report;
 `worker` for resolve, test and devops; `standards` and `spec` for review.
 

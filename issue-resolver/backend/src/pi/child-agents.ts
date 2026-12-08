@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { PipelineStep } from '@issue-resolver/shared';
 
@@ -139,7 +139,14 @@ export async function writeChildAgents(
 ): Promise<string> {
   const dir = join(workingDir, '.pi', 'agents');
   await mkdir(dir, { recursive: true });
-  for (const agent of stepChildAgents(step)) {
+  const agents = stepChildAgents(step);
+  const wanted = new Set(agents.map((agent) => `${agent.name}.md`));
+  for (const entry of await readdir(dir)) {
+    if (entry.endsWith('.md') && !wanted.has(entry)) {
+      await rm(join(dir, entry), { force: true });
+    }
+  }
+  for (const agent of agents) {
     await writeIfChanged(join(dir, `${agent.name}.md`), renderChild(agent));
   }
   return dir;
