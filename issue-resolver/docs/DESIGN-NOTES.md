@@ -239,7 +239,7 @@ dependencies". Cardinality 0 or 1 per issue, held by the partial unique index
   a broken object store.
 - Every recognised checkout gets the hygiene (`core.longpaths`, `index.lock`
   removal), non-fatally: a read-only reference must not abort a prepare.
-- Two failure reasons, joined by `; ` in `step_runs.feedback`:
+- Two failure reasons, joined by a semicolon and a space in `step_runs.feedback`:
   `клон отсутствует: <name>` for absence, `клон неполный (shallow/blobless): <name>`
   for a clone that cannot serve as the working directory. One string for both
   sends the operator looking for a directory that is right there.
@@ -649,6 +649,17 @@ URL afterwards.
   `agent-browser batch` per scenario. A missing element after two attempts is a
   finding, not a retry loop. It is the turn count, not the command time, that
   costs the half hour.
+- The tester inventories existing verification assets before authoring anything:
+  the helper layer, the covering spec, `probe*` left by an earlier round. The
+  covering spec runs first. Forbidding hand-written harnesses was not enough —
+  the prompt never said to look at the ready ones, so a step re-implemented a
+  virtual authenticator that `e2e/helpers/biometric-flow.ts` already exported.
+- The tester has a stopping condition, and `ATTEMPT_LIMIT` is not it (that counts
+  the engine's pipeline attempts). Coverage of the acceptance criteria ends the
+  step: a baseline defect is recorded once, a broken self-written probe gets one
+  fix attempt, two reproductions are enough, and the step never ends mid-edit of a
+  probe. Without it almost half a test round went into debugging its own harness
+  after the verdict was already known.
 - Prompts are read through an mtime-keyed cache (`prompts/loader.ts`), so a prompt
   edit lands on the next step without a backend restart.
 - **`review` must not execute anything, and the rule is a tool gate, not a prompt

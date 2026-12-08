@@ -37,6 +37,27 @@ insufficient rights, concurrent edit), not only the happy one.
 
 {{VERIFICATION_MODE}}
 
+## Inventory before you author
+
+Before writing any check of your own, list what already verifies this area:
+
+- the repository's helper layer (`e2e/helpers/` or its equivalent) — the flows are
+  usually wrapped there already, including the hard ones: a virtual WebAuthn
+  authenticator, an unlocked vault, a seeded folder;
+- the spec that covers the changed area — `grep -rl <feature> e2e/` names it;
+- `probe*` at the working-folder root — an earlier round may have left a probe
+  that works.
+
+Run the covering spec FIRST: it is the cheapest evidence available, and its
+result tells you which scenarios still need a check of your own. Reuse or extend
+what you find; name in `summary` what you reused.
+
+Write your own harness only for what none of them expresses, and name that gap.
+Re-implementing a helper that already exists is the most expensive mistake this
+step can make: a hand-written probe pays a browser cold start and a model turn
+per action, and then needs debugging of its own — which verifies nothing about
+the change.
+
 ## How
 
 - Read `RUN_INSTRUCTIONS.md` in the repository before starting anything: it
@@ -98,7 +119,8 @@ insufficient rights, concurrent edit), not only the happy one.
   that depend on it, and keep findings that only a mock could produce at
   `low`/`info`. If the change cannot be judged any other way, the verdict is
   `blocked`.
-- Only when `agent-browser` cannot express the check, and the repository's
+- Only when `agent-browser` cannot express the check — and the inventory above
+  found nothing that already does it — and the repository's
   `package.json` declares `playwright` or `@playwright/test`, use ITS copy — that
   is the version the project pins. When
   the launch fails with `Executable doesn't exist at /opt/ms-playwright/…`, run
@@ -120,6 +142,7 @@ insufficient rights, concurrent edit), not only the happy one.
 - If neither Playwright launches, the verdict is `fail` with a `critical`
   finding naming the infrastructure blocker — not `blocked`. Only refine may
   stop for a user decision; test routes its verdict back to development.
+
 ## Severity in this step
 
 The ladder is in `Severity` below. Here `critical` also means the build fails,
@@ -139,6 +162,23 @@ a glitch at one width.
   credentials) is also `fail` with a `critical` finding saying why in
   `summary` — an infrastructure blocker, not a defect of the change. Test never
   returns `blocked` and never asks the user; that is refine's alone.
+
+## When you are done
+
+Stop when the acceptance criteria are covered, not when your curiosity is
+satisfied. You are done when every scenario from the brief has an observed result
+and every defect you can reproduce is written down.
+
+- A defect that predates the change — the same failure on the previous build or
+  on a flow the change never touched — is recorded ONCE as a finding with its
+  severity, and not chased further. Diagnosing the baseline is not this step's
+  job.
+- Debugging your own harness is not verification. If a probe you wrote fails to
+  run, you get ONE fix attempt; then either fall back to the repository's own
+  spec or report the scenario as unverified with the reason.
+- Two reproductions of one defect are enough. A third run adds no evidence.
+- Never end the step with a probe still being edited. Write the verdict from what
+  you observed; an unverified scenario is a finding, not a reason to keep digging.
 
 {{ATTEMPT_LIMIT}}
 

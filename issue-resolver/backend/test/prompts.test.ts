@@ -176,6 +176,33 @@ describe('buildStepPrompt', () => {
     }
   });
 
+  it('makes the tester inventory existing verification assets before authoring', () => {
+    const text = prompt('test', { workingDir: '/workspaces/issue-1' }).replace(
+      /\s+/g,
+      ' ',
+    );
+
+    expect(text).toContain('Inventory before you author');
+    expect(text).toContain('e2e/helpers/');
+    expect(text).toContain('Run the covering spec FIRST');
+    expect(text).toContain('Reuse or extend what you find');
+    expect(text).toContain('name that gap');
+  });
+
+  it('gives the tester a stopping condition', () => {
+    const text = prompt('test', { workingDir: '/workspaces/issue-1' }).replace(
+      /\s+/g,
+      ' ',
+    );
+
+    expect(text).toContain('When you are done');
+    expect(text).toContain('not when your curiosity is satisfied');
+    expect(text).toContain('recorded ONCE');
+    expect(text).toContain('Debugging your own harness is not verification');
+    expect(text).toContain('ONE fix attempt');
+    expect(text).toContain('Never end the step with a probe still being edited');
+  });
+
   it('каждый шаг конвейера требует отчёт шага по контрактному пути', () => {
     const steps: PipelineStep[] = ['refine', 'resolve', 'review', 'test', 'pr'];
 
