@@ -1864,3 +1864,47 @@ Two levers were rejected by the same measurement pass and must not be proposed a
 on intuition: lowering the thinking level (xhigh runs at 97.0 tok/s against high's
 71.7, with the same ~50% reasoning share), and engine orchestration overhead (the gap
 between steps is a median 0.0 s over 168 transitions).
+
+### A deliverable is written once, at the end — not maintained while working
+
+The complaint that reached this rule was "it keeps repeating the same actions".
+Measured, that was false: iteration 6 shows 45/45 unique calls in refine, 151/138 in
+resolve, 97/96 in review, 78/77 in test, 81/81 and 50/50 in the second pass, and no
+bash command repeated three times anywhere. What the user was seeing is a different
+shape — the tail of a step spent on its own paperwork.
+
+Timestamps of every narrative write inside one resolve of 145 minutes:
+
+```text
++87 min  KOSD-MANUAL-CHECKLIST.md   (x4 by +91)
++108 min .resolve.md              (x2)
++120 min KOSD-MANUAL-CHECKLIST.md, .resolve.md
++140 min .resolve.md
++142 min .resolve.md
+```
+
+The code was finished by minute 87. The remaining **55 minutes — 38% of the step** —
+went into ten successive rewrites of a narrative and a manual checklist. The test
+step of the same iteration spent its last 15 of 91 minutes the same way.
+
+Across all 62 file writes of that iteration: 32% engine report artifacts
+(`.resolve.md`, `.review.md`, `.test.md`, `.issue-step-result.json`), 24% product
+source, 15% throwaway probes under `/tmp`, 13% hand-written documents in the repo
+(`KOSD-MANUAL-CHECKLIST.md` alone written six times), 8% other repo files, 8% product
+e2e. Three fifths of the output was not the product.
+
+So the contract now states the timing, which it previously left implicit: a narrative
+is a hand-off, not a work log; compose it once after the work is done, and do not
+return to revise it. The rule is in `output-contract.md` rather than in the four step
+prompts that name a narrative, so every step inherits one authoritative wording.
+`step_result` removes the other half of the same churn — the hand-written
+`.issue-step-result.json` — by owning that file itself.
+
+**A classifier built for this measurement lied twice, and both lies are worth
+recording.** Bucketing a turn by its command text first missed every `cd <long abs
+path> && …` line, because the path prefix consumed the match window; stripping the
+prefix then made commands mentioning both `/tmp` and the workspace look like scratch
+work. Both passes produced a confident "6% of effort reaches product source" that
+was an artifact of the regex. The number that survived is the one measured on
+unambiguous data: the target path of every `edit`/`write` call.
+

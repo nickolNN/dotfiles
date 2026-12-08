@@ -162,6 +162,20 @@ describe('buildStepPrompt', () => {
     }
   });
 
+  it('tells every step to write its deliverable once, at the end', () => {
+    const steps: PipelineStep[] = ['refine', 'resolve', 'review', 'test', 'pr'];
+
+    for (const step of steps) {
+      const text = prompt(step, { workingDir: '/workspaces/issue-1' }).replace(
+        /\s+/g,
+        ' ',
+      );
+      expect(text).toContain('Write each deliverable once, at the end');
+      expect(text).toContain('not a work log');
+      expect(text).toContain('Do not maintain it while you work');
+    }
+  });
+
   it('каждый шаг конвейера требует отчёт шага по контрактному пути', () => {
     const steps: PipelineStep[] = ['refine', 'resolve', 'review', 'test', 'pr'];
 

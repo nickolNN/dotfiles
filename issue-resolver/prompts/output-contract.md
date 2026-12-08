@@ -10,6 +10,14 @@ below, and you do not write the file yourself.
 Without that tool, write the file yourself at the absolute path the working-folder
 block names — never inside a repository working copy.
 
+**Write each deliverable once, at the end.** The narrative
+`iterations/<n>/.<step>.md` is a hand-off, not a work log: compose it after the
+work is finished, in one write. Do not maintain it while you work, and do not come
+back to revise it — every extra pass is a turn spent on the report instead of the
+task. The same holds for any document the task tells you to update: finish the
+change first, then write the document once. Working notes belong in your own
+context or a scratch file, never in a deliverable.
+
 Either way the file is the single source of truth for this step: the engine reads
 it to decide whether the step passed, and the next steps read it as your hand-off.
 Without it the step counts as incomplete.
