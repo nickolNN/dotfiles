@@ -1595,6 +1595,22 @@ step sees exactly its own children. That is what makes the read-only guarantee
 structural rather than prose: `worker` is *absent* from a review step, not
 forbidden by an instruction the model could ignore.
 
+**Lyric in `prompts/`, policy in code.** A child's body lives in
+`prompts/child-<name>.md` and the shared tail in `prompts/child-return-rules.md`,
+read through the same loader as every other prompt. `child-agents.ts` keeps only
+what is not prose: the name, the routing description, `tools`/`excludeTools`, and
+which step gets which child. The split is deliberate in both directions — bodies
+were first written as TypeScript string constants, which put prompt text outside
+the one directory where all prompt text lives and made it invisible to anyone
+editing prompts; and the toolset must not move into markdown, because it is the
+same policy `readOnlyStep` enforces and has to travel with that code.
+
+The generated file is neither a copy nor a symlink: `renderChild` composes
+frontmatter from the policy and the body from the prompt file, and writes a plain
+file only when the content differs. `readPromptAsync` exists because the loader's
+synchronous reader would put blocking I/O back on the step spawn path — the same
+mistake that made timing-sensitive tests fail elsewhere in this section.
+
 **The roster is replaced, not accumulated.** Every step writes into the same
 `.pi/agents/` directory, so writing only the current step's files would leave the
 previous step's children discoverable — a `worker.md` written during `resolve`

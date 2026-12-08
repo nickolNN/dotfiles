@@ -5,6 +5,7 @@ import { PipelineStep } from '@issue-resolver/shared';
 import { describe, expect, it } from 'vitest';
 import { stepChildAgents, writeChildAgents } from '../src/pi/child-agents';
 import { stepAgentEnv } from '../src/pi/rpc-spawn';
+import { readPrompt } from '../src/workflow/prompts/loader';
 
 describe('step child agents', () => {
   it('gives every review child a toolset that cannot execute or write', () => {
@@ -71,5 +72,29 @@ describe('step child agents', () => {
     expect(stepAgentEnv({}).PI_SUBAGENT_SCOPE).toBe('project');
     const reviewNames = stepChildAgents(PipelineStep.review).map((agent) => agent.name);
     expect(reviewNames).not.toContain('worker');
+  });
+
+  it('takes child bodies from prompts/ alongside every other prompt', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'child-agents-body-'));
+    try {
+      const written = await writeChildAgents(dir, PipelineStep.review);
+      const rules = readPrompt('child-return-rules.md');
+      for (const agent of stepChildAgents(PipelineStep.review)) {
+        const body = readPrompt(`child-${agent.name}.md`);
+        const file = readFileSync(join(written, `${agent.name}.md`), 'utf-8');
+        expect(file).toContain(body);
+        expect(file).toContain(rules);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('has a prompt file for every child of every step', () => {
+    for (const step of Object.values(PipelineStep)) {
+      for (const agent of stepChildAgents(step)) {
+        expect(readPrompt(`child-${agent.name}.md`).length).toBeGreaterThan(0);
+      }
+    }
   });
 });

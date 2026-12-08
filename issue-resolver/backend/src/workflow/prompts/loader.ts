@@ -1,4 +1,5 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
+import { readFile, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -21,6 +22,19 @@ export function readPrompt(filename: string): string {
     return cached.body;
   }
   const raw = readFileSync(path, 'utf-8');
+  const body = stripPromptHeader(raw);
+  _cache.set(filename, { mtimeMs, size, body });
+  return body;
+}
+
+export async function readPromptAsync(filename: string): Promise<string> {
+  const path = join(PROMPTS_DIR, filename);
+  const { mtimeMs, size } = await stat(path);
+  const cached = _cache.get(filename);
+  if (cached !== undefined && cached.mtimeMs === mtimeMs && cached.size === size) {
+    return cached.body;
+  }
+  const raw = await readFile(path, 'utf-8');
   const body = stripPromptHeader(raw);
   _cache.set(filename, { mtimeMs, size, body });
   return body;

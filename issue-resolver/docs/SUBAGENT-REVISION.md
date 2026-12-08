@@ -218,11 +218,23 @@ processes / 4.4 s. A read-only child carrying pi-lens costs the full amount,
 because pi-lens starts an LSP. Two pi-lens instances sharing one workspace cache
 have **not** been measured for contention.
 
-Implementation status: the fork changes are in place and verified by live
-invocation — `excludeTools` frontmatter, the mandatory exclusions, the
-`PI_AGENT_ROOM` strip, `--no-approve`, and the `PI_SUBAGENT_SCOPE` default. The
-engine-side roster, the prompt fragment, the sizing rewrite and the image hook are
-not yet written.
+Implementation status: **all of it is in place.** The fork changes are verified by
+live invocation — `excludeTools` frontmatter, the mandatory exclusions, the
+`PI_AGENT_ROOM` strip, `--no-approve`, the `PI_SUBAGENT_SCOPE` default, and
+process-group cleanup of children. The engine-side roster, the delegation
+fragment, the sizing rewrite and the image hook are written, tested and committed;
+see `DESIGN-NOTES.md` §11 for the invariants they carry.
+
+Child bodies live in `prompts/child-<name>.md` with the shared tail in
+`prompts/child-return-rules.md`, read through the ordinary prompt loader. Only the
+non-prose part — name, routing description, `tools`/`excludeTools`, and the
+step-to-child mapping — stays in `pi/child-agents.ts`. Bodies were first written as
+TypeScript constants; that put prompt text outside the directory where every other
+prompt lives, and was moved.
+
+Still unmeasured, and not blocking: two pi-lens instances contending for one
+workspace cache, the duty cycle of real children, and whether `--exclude-tools`
+catches dynamic tool activation.
 
 ## 6. Images: the built-in setting is not reachable per session
 
