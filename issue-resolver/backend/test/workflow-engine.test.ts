@@ -424,7 +424,7 @@ describe('runIteration — один шаг', () => {
     });
 
     expect(pi.calls[0].prompt).toContain(
-      '/workspaces/issue-1/a — base `release-7`, create MR: yes',
+      '/workspaces/issue-1/a — repository_url `https://example.com/a.git`, base `release-7`, create MR: yes',
     );
     expect(pi.calls[0].prompt).toContain('git status --porcelain');
     expect(pi.calls[0].prompt).not.toContain('<base>...HEAD');

@@ -94,8 +94,8 @@ describe('buildStepPrompt', () => {
 
   it('refine/resolve: репозитории помечены create MR из задачи, а не спрашиваются', () => {
     const targets: PrTarget[] = [
-      { path: '/workspaces/issue-1/app', baseBranch: 'dev', createMr: true },
-      { path: '/workspaces/issue-1/lib', baseBranch: 'dev', createMr: false },
+      { path: '/workspaces/issue-1/app', repoUrl: 'https://git.example.com/scm/project/app.git', baseBranch: 'dev', createMr: true },
+      { path: '/workspaces/issue-1/lib', repoUrl: 'https://git.example.com/scm/project/lib.git', baseBranch: 'dev', createMr: false },
     ];
 
     for (const step of ['refine', 'resolve', 'test'] as PipelineStep[]) {
@@ -111,7 +111,7 @@ describe('buildStepPrompt', () => {
   it('refine/resolve: репозиторий без цели публикации остаётся без разметки MR', () => {
     const text = prompt('resolve', {
       prTargets: [
-        { path: '/workspaces/issue-1/app', baseBranch: 'dev', createMr: true },
+        { path: '/workspaces/issue-1/app', repoUrl: 'https://git.example.com/scm/project/app.git', baseBranch: 'dev', createMr: true },
       ],
     });
 
@@ -123,7 +123,7 @@ describe('buildStepPrompt', () => {
   it('refine: цель публикации для пути вне рабочей копии молча игнорируется', () => {
     const text = prompt('refine', {
       prTargets: [
-        { path: '/workspaces/other/repo', baseBranch: 'dev', createMr: true },
+        { path: '/workspaces/other/repo', repoUrl: 'https://git.example.com/scm/project/repo.git', baseBranch: 'dev', createMr: true },
       ],
     });
 
@@ -135,7 +135,7 @@ describe('buildStepPrompt', () => {
     const text = prompt('refine', {
       repoPaths: [],
       prTargets: [
-        { path: '/workspaces/issue-1/app', baseBranch: 'dev', createMr: true },
+        { path: '/workspaces/issue-1/app', repoUrl: 'https://git.example.com/scm/project/app.git', baseBranch: 'dev', createMr: true },
       ],
     });
 
@@ -174,6 +174,23 @@ describe('buildStepPrompt', () => {
       expect(text).toContain('not a work log');
       expect(text).toContain('Do not maintain it while you work');
     }
+  });
+
+  it('gives the pr step the exact repository_url the backend matches on', () => {
+    const url = 'https://git.example.com/scm/project/app.git';
+    const text = prompt('pr', {
+      prTargets: [
+        {
+          path: '/workspaces/issue-1/app',
+          repoUrl: url,
+          baseBranch: 'dev',
+          createMr: true,
+        },
+      ],
+    });
+
+    expect(text).toContain('use the exact URL from the Targets block');
+    expect(text).toContain('repository_url `' + url + '`');
   });
 
   it('makes the tester inventory existing verification assets before authoring', () => {
@@ -258,13 +275,18 @@ describe('buildStepPrompt', () => {
   it('pr: разметка create MR сосуществует с блоком целей (base-ветка не потеряна)', () => {
     const text = prompt('pr', {
       prTargets: [
-        { path: '/workspaces/issue-1/app', baseBranch: 'release-7', createMr: true },
+        {
+          path: '/workspaces/issue-1/app',
+          repoUrl: 'https://git.example.com/scm/project/app.git',
+          baseBranch: 'release-7',
+          createMr: true,
+        },
       ],
     });
 
     expect(text).toContain('- /workspaces/issue-1/app — create MR: yes');
     expect(text).toContain(
-      '- /workspaces/issue-1/app — base `release-7`, create MR: yes',
+      '- /workspaces/issue-1/app — repository_url `https://git.example.com/scm/project/app.git`, base `release-7`, create MR: yes',
     );
   });
 
@@ -1007,7 +1029,7 @@ describe('prompt hygiene — роль видит всё, что нужно им�
     const withTargets: StagePromptInput = {
       ...full,
       prTargets: [
-        { path: '/workspaces/issue-1/app', baseBranch: 'dev', createMr: true },
+        { path: '/workspaces/issue-1/app', repoUrl: 'https://git.example.com/scm/project/app.git', baseBranch: 'dev', createMr: true },
       ],
     };
     const texts = [
@@ -1045,7 +1067,7 @@ describe('prompt hygiene — роль видит всё, что нужно им�
           attachmentPaths: ['attachments/spec.pdf'],
           reviewContext: 'контекст ревьюера',
           prTargets: [
-            { path: '/workspaces/issue-1/app', baseBranch: 'main', createMr: true },
+            { path: '/workspaces/issue-1/app', repoUrl: 'https://git.example.com/scm/project/app.git', baseBranch: 'main', createMr: true },
           ],
         }),
       ),
@@ -1154,13 +1176,20 @@ describe('prompt hygiene — роль видит всё, что нужно им�
   it('pr: диф рабочего дерева (коммитит бэкенд после шага) + цели публикации', () => {
     const text = prompt('pr', {
       prTargets: [
-        { path: '/workspaces/issue-1/app', baseBranch: 'release-7', createMr: true },
+        {
+          path: '/workspaces/issue-1/app',
+          repoUrl: 'https://git.example.com/scm/project/app.git',
+          baseBranch: 'release-7',
+          createMr: true,
+        },
       ],
     });
 
     expect(text).toContain('git status --porcelain');
     expect(text).toContain('nothing is committed yet');
-    expect(text).toContain('/workspaces/issue-1/app — base `release-7`, create MR: yes');
+    expect(text).toContain(
+      '/workspaces/issue-1/app — repository_url `https://git.example.com/scm/project/app.git`, base `release-7`, create MR: yes',
+    );
     expect(text).not.toContain('<base>...HEAD');
   });
 

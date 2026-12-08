@@ -115,12 +115,14 @@ function prTargetsBlock(targets?: PrTarget[]): string {
   if (!targets || targets.length === 0) {
     return 'No repositories in this task — there is nothing to publish.';
   }
-  return [
-    ...targets.map(
-      (target) =>
-        `- ${target.path} — base \`${target.baseBranch}\`, create MR: ${target.createMr ? 'yes' : 'no (the result stays as files in the working folder)'}`,
-    ),
-  ].join('\n');
+  return targets
+    .map((target) => {
+      const publish = target.createMr
+        ? 'yes'
+        : 'no (the result stays as files in the working folder)';
+      return `- ${target.path} — repository_url \`${target.repoUrl}\`, base \`${target.baseBranch}\`, create MR: ${publish}`;
+    })
+    .join('\n');
 }
 
 function iterationNarrativesBlock(iterationCount: number): string {

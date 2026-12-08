@@ -57,6 +57,7 @@ export async function runIteration(
     );
     return {
       path: workspace.path,
+      repoUrl: workspace.repoUrl,
       baseBranch: repo?.base_branch ?? workspace.branch,
       createMr: repo?.create_mr ?? false,
     };

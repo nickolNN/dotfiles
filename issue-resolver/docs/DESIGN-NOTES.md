@@ -662,6 +662,12 @@ URL afterwards.
   after the verdict was already known.
 - Prompts are read through an mtime-keyed cache (`prompts/loader.ts`), so a prompt
   edit lands on the next step without a backend restart.
+- `PrTarget` carries `repoUrl` and the pr Targets block prints it: the backend
+  matches `merge_requests` entries by `repository_url` (`pr-publish.ts`), so the
+  prompt's "use the exact URL from the Targets block" is satisfiable only if the
+  block emits one. `runner.ts` already holds `workspace.repoUrl` to look the row
+  up — dropping it there sent the agent hunting the URL through the engine's own
+  source, REST API and SQLite file.
 - **`review` must not execute anything, and the rule is a tool gate, not a prompt
   sentence** — a model trusts the tool it has over a sentence in a long prompt.
   `readOnlyStep` marks review and `sessionArgs` loads `read-only-extension.ts`,

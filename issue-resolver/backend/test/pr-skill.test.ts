@@ -24,8 +24,8 @@ const base = {
   pipelineSteps: undefined,
   devServerPort: null,
   prTargets: [
-    { path: '/workspaces/issue-1/app', baseBranch: 'develop', createMr: true },
-    { path: '/workspaces/issue-1/lib', baseBranch: 'develop', createMr: true },
+    { path: '/workspaces/issue-1/app', repoUrl: 'https://git.example.com/scm/project/app.git', baseBranch: 'develop', createMr: true },
+    { path: '/workspaces/issue-1/lib', repoUrl: 'https://git.example.com/scm/project/lib.git', baseBranch: 'develop', createMr: true },
   ] as PrTarget[],
   workerCount: undefined,
   iterationCount: undefined,

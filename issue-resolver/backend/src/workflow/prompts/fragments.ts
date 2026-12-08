@@ -7,6 +7,7 @@ import { readPrompt, render } from './loader';
 
 export interface PrTarget {
   path: string;
+  repoUrl: string;
   baseBranch: string;
   createMr: boolean;
 }
