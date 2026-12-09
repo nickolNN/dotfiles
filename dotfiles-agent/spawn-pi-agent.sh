@@ -350,6 +350,20 @@ if [ -d "${SKILLS_DIR}" ]; then
   docker cp "${SKILLS_DIR}/." "${CONTAINER}:/home/agent/.agents/skills/"
 fi
 
+# The image snapshots pi/extensions/subagent as COPIES, so a repo edit to the
+# extension stays invisible until a rebuild: the step agent runs stale code
+# while the prompts already name children only the new code knows. Link the
+# mounted repo version when it is present, keep the baked copy otherwise.
+docker exec "${CONTAINER}" bash -c '
+  src=/home/agent/workspace/pi/extensions/subagent
+  dst=/home/agent/.pi/agent/extensions/subagent
+  if [ -f "$src/index.ts" ] && [ -f "$src/agents.ts" ]; then
+    mkdir -p "$dst"
+    ln -sf "$src/index.ts" "$dst/index.ts"
+    ln -sf "$src/agents.ts" "$dst/agents.ts"
+  fi
+' >/dev/null 2>&1 || true
+
 # Remote skills are baked at build time and the repo overlay cannot add them,
 # so a skill that entered the Dockerfile list after the last image build is
 # missing here in silence. Make it a warning (never a failure) — pipeline step

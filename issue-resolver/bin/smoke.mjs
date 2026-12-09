@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const BASE = process.env.SMOKE_API ?? 'http://localhost:8080/issue-resolver/api/v1';
 const STEPS = (process.env.SMOKE_STEPS ?? 'refine,resolve,review,test').split(',');
@@ -62,6 +63,34 @@ function fixture() {
 
 const started = Date.now();
 const log = (m) => console.log(`[${Math.round((Date.now() - started) / 1000)}s] ${m}`);
+
+function preflight() {
+  const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+  const agentDir = process.env.PI_CODING_AGENT_DIR || join(homedir(), '.pi', 'agent');
+  const problems = [];
+  for (const name of ['index.ts', 'agents.ts']) {
+    const source = join(repoRoot, 'pi', 'extensions', 'subagent', name);
+    const installed = join(agentDir, 'extensions', 'subagent', name);
+    let same = false;
+    try {
+      same = readFileSync(installed, 'utf8') === readFileSync(source, 'utf8');
+    } catch {
+      same = false;
+    }
+    if (!same) problems.push(`${installed} differs from ${source}`);
+  }
+  if (problems.length > 0) {
+    console.error('PREFLIGHT FAIL: the installed subagent extension is not the repo one.');
+    for (const p of problems) console.error(`  ${p}`);
+    console.error('A step agent would run stale code. Link it:');
+    console.error(`  ln -sf ${join(repoRoot, 'pi/extensions/subagent/index.ts')} ${join(agentDir, 'extensions/subagent/index.ts')}`);
+    console.error(`  ln -sf ${join(repoRoot, 'pi/extensions/subagent/agents.ts')} ${join(agentDir, 'extensions/subagent/agents.ts')}`);
+    process.exit(1);
+  }
+  log('preflight: installed subagent extension matches the repo');
+}
+
+preflight();
 
 const repo = fixture();
 const created = await post('/issues', {

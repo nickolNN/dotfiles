@@ -391,6 +391,19 @@ container and prints a `WARNING` with the missing names plus a pointer to
 `build.sh`. It never fails the launch — a partial image should be loud, not
 fatal.
 
+**The subagent extension is re-linked on every launch.** The Dockerfile stages
+`pi/` with `tar`, so `pi/extensions/subagent/{index,agents}.ts` land in the agent
+dir as **copies**: a repo edit to the extension then stays invisible until a
+rebuild, and a step agent runs stale code while the prompts already name
+children only the new code knows. That is exactly how a roster change reached
+the prompts but not the tool — the agent got `Unknown agent` for every child and
+silently fell back to the operator's own agents. `agent-spawn` / `agent-attach`
+therefore symlink the mounted repo version over the baked copies when
+`/home/agent/workspace/pi/extensions/subagent/` is present, and leave the copies
+alone when it is not. `issue-resolver/bin/smoke.mjs` refuses to run when the
+installed extension differs from the repo one, so the drift cannot pass
+unnoticed again.
+
 ### Repo skills (`agent-skills/`)
 
 | Skill | Purpose |
