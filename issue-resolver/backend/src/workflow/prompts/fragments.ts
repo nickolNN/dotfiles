@@ -2,7 +2,7 @@ import { join } from 'node:path';
 
 import type { PipelineStep } from '@issue-resolver/shared';
 import type { RepoChangeDigest } from '../../git/service';
-import { stepChildAgents } from '../../pi/child-agents';
+import { childAgentId, stepChildAgents } from '../../pi/child-agents';
 import { readPrompt, render } from './loader';
 
 export interface PrTarget {
@@ -226,7 +226,7 @@ const SHARED_FRAGMENTS = [
 
 export function childRosterBlock(step: PipelineStep): string {
   return stepChildAgents(step)
-    .map((agent) => `- \`${agent.name}\` — ${agent.description}`)
+    .map((agent) => `- \`${childAgentId(agent.name)}\` — ${agent.description}`)
     .join('\n');
 }
 

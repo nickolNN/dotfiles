@@ -1,6 +1,9 @@
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import type { NormalizedStage } from '@issue-resolver/shared';
 import { PipelineStep } from '@issue-resolver/shared';
 import { describe, expect, it } from 'vitest';
+import { stepChildAgents } from '../src/pi/child-agents';
 import {
   buildStageCoordinatorPrompt,
   buildStageSoloPrompt,
@@ -204,6 +207,27 @@ describe('pr step: the description is a file', () => {
       'only where the hand-off does not tell you what that file\'s change does',
     );
     expect(text).not.toContain('read them in full');
+  });
+});
+
+describe('every prompt names children by their real id', () => {
+  const promptsDir = join(__dirname, '..', '..', 'prompts');
+  const shortNames = [
+    ...new Set(
+      Object.values(PipelineStep).flatMap((step) =>
+        stepChildAgents(step).map((agent) => agent.name),
+      ),
+    ),
+  ];
+
+  it('leaves no unprefixed child name in any prompt', () => {
+    for (const file of readdirSync(promptsDir)) {
+      if (!file.endsWith('.md')) continue;
+      const text = readFileSync(join(promptsDir, file), 'utf-8');
+      for (const name of shortNames) {
+        expect(text, `${file} names \`${name}\``).not.toContain(`\`${name}\``);
+      }
+    }
   });
 });
 

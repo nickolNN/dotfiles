@@ -126,13 +126,18 @@ export function stepAgentEnv(
   skillAllow?: string,
   autonomous?: boolean,
   childConcurrency?: number,
+  childAllow?: string,
+  childRosterDir?: string,
 ): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...base };
   for (const key of LAUNCHER_ENV_KEYS) delete env[key];
   if (room) env.PI_AGENT_ROOM = room;
   if (skillAllow !== undefined) env.PI_SKILL_ALLOW = skillAllow;
   if (autonomous) env.PI_REFINE_AUTONOMOUS = '1';
-  env.PI_SUBAGENT_SCOPE = 'project';
+  env.PI_SUBAGENT_SCOPE = 'user';
+  env.PI_SUBAGENT_ALLOW = childAllow ?? '';
+  if (childRosterDir) env.PI_SUBAGENT_ROSTER_DIR = childRosterDir;
+  else delete env.PI_SUBAGENT_ROSTER_DIR;
   env.PI_SUBAGENT_MAX_CONCURRENCY = String(
     childConcurrency ?? childConcurrencyFor(1),
   );
@@ -230,6 +235,8 @@ export function spawnRpcSession(launch: RpcLaunchOptions): ChildProcess {
           skillAllow,
           options.autonomous,
           options.childConcurrency,
+          options.childAllow,
+          options.childRosterDir,
         ),
       },
     );
@@ -243,7 +250,12 @@ export function spawnRpcSession(launch: RpcLaunchOptions): ChildProcess {
       ...(options.cwd ? ['-w', options.cwd] : []),
       ...(room ? ['-e', `PI_AGENT_ROOM=${room}`] : []),
       '-e',
-      'PI_SUBAGENT_SCOPE=project',
+      'PI_SUBAGENT_SCOPE=user',
+      '-e',
+      `PI_SUBAGENT_ALLOW=${options.childAllow ?? ''}`,
+      ...(options.childRosterDir
+        ? ['-e', `PI_SUBAGENT_ROSTER_DIR=${options.childRosterDir}`]
+        : []),
       '-e',
       `PI_SUBAGENT_MAX_CONCURRENCY=${options.childConcurrency ?? childConcurrencyFor(1)}`,
       ...(skillAllow !== undefined

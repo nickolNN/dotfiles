@@ -3,7 +3,9 @@ import { loadConfig } from './config';
 import { createDb, dbPathFromEnv } from './db/client';
 import { reconcileInterruptedRuns } from './db/reconcile';
 import { buildDepsFromEnv } from './deps';
+import { writeChildRoster } from './pi/child-agents';
 import { resumePendingIterations } from './workflow/iteration-queue';
+import { DEFAULT_WORKSPACE_ROOT } from './workspace/paths';
 
 const config = loadConfig();
 for (const [key, val] of Object.entries(config)) {
@@ -18,7 +20,10 @@ const port = Number(process.env.PORT) || DEFAULT_PORT;
 const db = createDb(dbPathFromEnv(process.env));
 reconcileInterruptedRuns(db);
 
-const app = buildApp(db, buildDepsFromEnv(process.env));
+const deps = buildDepsFromEnv(process.env);
+await writeChildRoster(deps.workspaceRoot ?? DEFAULT_WORKSPACE_ROOT);
+
+const app = buildApp(db, deps);
 
 try {
   await app.listen({ host: HOST, port });

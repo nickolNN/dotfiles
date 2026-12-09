@@ -1,11 +1,18 @@
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PipelineStep } from '@issue-resolver/shared';
 import { describe, expect, it } from 'vitest';
-import { stepChildAgents, writeChildAgents } from '../src/pi/child-agents';
-import { stepAgentEnv } from '../src/pi/rpc-spawn';
+import {
+  childAgentId,
+  childRosterDirFor,
+  stepChildAgents,
+  stepChildAllow,
+  writeChildRoster,
+} from '../src/pi/child-agents';
 import { readPrompt } from '../src/workflow/prompts/loader';
+
+const ALL_IDS = ['ir-recon', 'ir-spec', 'ir-standards', 'ir-viewer', 'ir-worker'];
 
 describe('step child agents', () => {
   it('gives every review child a toolset that cannot execute or write', () => {
@@ -37,56 +44,62 @@ describe('step child agents', () => {
     }
   });
 
-  it('writes the roster where the subagent extension discovers project agents', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'child-agents-'));
+  it('prefixes every child id so it cannot collide with an operator agent', () => {
+    for (const step of Object.values(PipelineStep)) {
+      for (const agent of stepChildAgents(step)) {
+        expect(childAgentId(agent.name)).toBe(`ir-${agent.name}`);
+      }
+    }
+  });
+
+  it('writes one shared roster outside any task folder', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'child-roster-'));
     try {
-      const written = await writeChildAgents(dir, PipelineStep.review);
-      expect(written).toBe(join(dir, '.pi', 'agents'));
-      const standards = readFileSync(join(written, 'standards.md'), 'utf-8');
-      expect(standards).toContain('name: standards');
+      const written = await writeChildRoster(root);
+
+      expect(written).toBe(childRosterDirFor(root));
+      expect(written).toBe(join(root, '.child-roster'));
+      expect(readdirSync(written).sort()).toEqual(ALL_IDS.map((id) => `${id}.md`));
+      expect(existsSync(join(root, '.pi'))).toBe(false);
+
+      const standards = readFileSync(join(written, 'ir-standards.md'), 'utf-8');
+      expect(standards).toContain('name: ir-standards');
       expect(standards).toContain('tools: +grep,+find,+ls');
       expect(standards).toContain('excludeTools: bash,powershell,write,edit');
-      expect(readFileSync(join(written, 'spec.md'), 'utf-8')).toContain('name: spec');
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true });
     }
   });
 
-  it('leaves no writing worker behind when a later step is read-only', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'child-agents-seq-'));
+  it('is idempotent and drops a child that no longer exists', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'child-roster-idem-'));
     try {
-      await writeChildAgents(dir, PipelineStep.resolve);
-      expect(readdirSync(join(dir, '.pi', 'agents'))).toContain('worker.md');
+      const dir = await writeChildRoster(root);
+      const before = readFileSync(join(dir, 'ir-viewer.md'), 'utf-8');
+      writeFileSync(join(dir, 'ir-retired.md'), 'stale', 'utf-8');
 
-      const written = await writeChildAgents(dir, PipelineStep.review);
-      const left = readdirSync(written).sort();
+      await writeChildRoster(root);
 
-      expect(left).toEqual(['spec.md', 'standards.md', 'viewer.md']);
-      expect(left).not.toContain('worker.md');
+      expect(readFileSync(join(dir, 'ir-viewer.md'), 'utf-8')).toBe(before);
+      expect(readdirSync(dir).sort()).toEqual(ALL_IDS.map((id) => `${id}.md`));
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true });
     }
-  });
-
-  it('scopes step agents to project children so a writing worker is absent from review', () => {
-    expect(stepAgentEnv({}).PI_SUBAGENT_SCOPE).toBe('project');
-    const reviewNames = stepChildAgents(PipelineStep.review).map((agent) => agent.name);
-    expect(reviewNames).not.toContain('worker');
   });
 
   it('takes child bodies from prompts/ alongside every other prompt', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'child-agents-body-'));
+    const root = mkdtempSync(join(tmpdir(), 'child-roster-body-'));
     try {
-      const written = await writeChildAgents(dir, PipelineStep.review);
+      const dir = await writeChildRoster(root);
       const rules = readPrompt('child-return-rules.md');
-      for (const agent of stepChildAgents(PipelineStep.review)) {
-        const body = readPrompt(`child-${agent.name}.md`);
-        const file = readFileSync(join(written, `${agent.name}.md`), 'utf-8');
-        expect(file).toContain(body);
+      for (const id of ALL_IDS) {
+        const name = id.replace(/^ir-/, '');
+        const file = readFileSync(join(dir, `${id}.md`), 'utf-8');
+        expect(file).toContain(readPrompt(`child-${name}.md`));
         expect(file).toContain(rules);
       }
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true });
     }
   });
 
@@ -95,6 +108,32 @@ describe('step child agents', () => {
       for (const agent of stepChildAgents(step)) {
         expect(readPrompt(`child-${agent.name}.md`).length).toBeGreaterThan(0);
       }
+    }
+  });
+});
+
+describe('stepChildAllow', () => {
+  it('names exactly the children of its step, prefixed', () => {
+    expect(stepChildAllow(PipelineStep.resolve)).toBe('ir-viewer,ir-worker');
+    expect(stepChildAllow(PipelineStep.review)).toBe('ir-viewer,ir-standards,ir-spec');
+    expect(stepChildAllow(PipelineStep.refine)).toBe('ir-viewer,ir-recon');
+  });
+
+  it('keeps a writing worker out of a read-only step', () => {
+    const readOnly = [
+      PipelineStep.review,
+      PipelineStep.refine,
+      PipelineStep.pr,
+      PipelineStep.report,
+    ];
+    for (const step of readOnly) {
+      expect(stepChildAllow(step).split(',')).not.toContain('ir-worker');
+    }
+  });
+
+  it('allows viewer in every step', () => {
+    for (const step of Object.values(PipelineStep)) {
+      expect(stepChildAllow(step).split(',')).toContain('ir-viewer');
     }
   });
 });

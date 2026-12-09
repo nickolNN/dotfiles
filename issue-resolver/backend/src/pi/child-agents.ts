@@ -67,14 +67,40 @@ const STEP_CHILDREN: Record<PipelineStep, readonly ChildAgent[]> = {
   [PipelineStep.devops]: [VIEWER, WORKER],
 };
 
+export const CHILD_AGENT_PREFIX = 'ir-';
+export const CHILD_ROSTER_DIR_NAME = '.child-roster';
+
+export const childAgentId = (name: string): string =>
+  `${CHILD_AGENT_PREFIX}${name}`;
+
+export const childRosterDirFor = (workspaceRoot: string): string =>
+  join(workspaceRoot, CHILD_ROSTER_DIR_NAME);
+
 export function stepChildAgents(step: PipelineStep): ChildAgent[] {
   return [...STEP_CHILDREN[step]];
 }
 
+export function stepChildAllow(step: PipelineStep): string {
+  return stepChildAgents(step)
+    .map((agent) => childAgentId(agent.name))
+    .join(',');
+}
+
+const ALL_CHILDREN: readonly ChildAgent[] = [
+  ...new Map(
+    Object.values(STEP_CHILDREN)
+      .flat()
+      .map((agent) => [agent.name, agent]),
+  ).values(),
+];
+
 async function renderChild(agent: ChildAgent): Promise<string> {
   const body = await readPromptAsync(`child-${agent.name}.md`);
   const rules = await readPromptAsync('child-return-rules.md');
-  const lines = [`name: ${agent.name}`, `description: ${agent.description}`];
+  const lines = [
+    `name: ${childAgentId(agent.name)}`,
+    `description: ${agent.description}`,
+  ];
   if (agent.tools !== undefined) lines.push(`tools: ${agent.tools}`);
   if (agent.excludeTools !== undefined) lines.push(`excludeTools: ${agent.excludeTools}`);
   return `---\n${lines.join('\n')}\n---\n\n${body}\n\n${rules}\n`;
@@ -86,51 +112,20 @@ async function writeIfChanged(path: string, body: string): Promise<void> {
   await writeFile(path, body, 'utf-8');
 }
 
-export async function writeChildAgents(
-  workingDir: string,
-  step: PipelineStep,
-): Promise<string> {
-  const dir = join(workingDir, '.pi', 'agents');
+export async function writeChildRoster(workspaceRoot: string): Promise<string> {
+  const dir = childRosterDirFor(workspaceRoot);
   await mkdir(dir, { recursive: true });
-  const agents = stepChildAgents(step);
-  const wanted = new Set(agents.map((agent) => `${agent.name}.md`));
+  const wanted = new Set(ALL_CHILDREN.map((agent) => `${childAgentId(agent.name)}.md`));
   for (const entry of await readdir(dir)) {
     if (entry.endsWith('.md') && !wanted.has(entry)) {
       await rm(join(dir, entry), { force: true });
     }
   }
-  for (const agent of agents) {
-    await writeIfChanged(join(dir, `${agent.name}.md`), await renderChild(agent));
+  for (const agent of ALL_CHILDREN) {
+    await writeIfChanged(
+      join(dir, `${childAgentId(agent.name)}.md`),
+      await renderChild(agent),
+    );
   }
   return dir;
-}
-
-async function foreignChildren(
-  workingDir: string,
-  step: PipelineStep,
-): Promise<string[]> {
-  const wanted = new Set(stepChildAgents(step).map((agent) => `${agent.name}.md`));
-  try {
-    const entries = await readdir(join(workingDir, '.pi', 'agents'));
-    return entries.filter((entry) => entry.endsWith('.md') && !wanted.has(entry));
-  } catch {
-    return [];
-  }
-}
-
-export async function prepareChildAgents(
-  workingDir: string,
-  step: PipelineStep,
-): Promise<void> {
-  try {
-    await writeChildAgents(workingDir, step);
-  } catch (error) {
-    const stale = await foreignChildren(workingDir, step);
-    if (stale.length > 0) {
-      throw new Error(
-        `step child roster cannot be rewritten, stale children remain: ${stale.join(', ')}`,
-      );
-    }
-    console.error('failed to write step child agents', error);
-  }
 }

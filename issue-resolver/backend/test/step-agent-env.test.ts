@@ -47,7 +47,34 @@ describe('stepAgentEnv', () => {
     const env = stepAgentEnv({ PATH: '/usr/bin' });
 
     expect(env.PI_SUBAGENT_MAX_CONCURRENCY).toBe('4');
-    expect(env.PI_SUBAGENT_SCOPE).toBe('project');
+  });
+
+  it('берёт детей из operator-owned ростера, а не из project-каталога задачи', () => {
+    const env = stepAgentEnv(
+      { PATH: '/usr/bin' },
+      'issue-1',
+      undefined,
+      undefined,
+      2,
+      'ir-viewer,ir-recon',
+      '/workspaces/.child-roster',
+    );
+
+    expect(env.PI_SUBAGENT_SCOPE).toBe('user');
+    expect(env.PI_SUBAGENT_ALLOW).toBe('ir-viewer,ir-recon');
+    expect(env.PI_SUBAGENT_ROSTER_DIR).toBe('/workspaces/.child-roster');
+    expect(env.PI_SUBAGENT_MAX_CONCURRENCY).toBe('2');
+  });
+
+  it('без явного списка не даёт ни одного ребёнка и не наследует чужой ростер', () => {
+    const env = stepAgentEnv({
+      PATH: '/usr/bin',
+      PI_SUBAGENT_ALLOW: 'ir-worker',
+      PI_SUBAGENT_ROSTER_DIR: '/tmp/foreign',
+    });
+
+    expect(env.PI_SUBAGENT_ALLOW).toBe('');
+    expect(env.PI_SUBAGENT_ROSTER_DIR).toBeUndefined();
   });
 
   it('autonomous refine выставляет PI_REFINE_AUTONOMOUS, интерактивный — нет', () => {

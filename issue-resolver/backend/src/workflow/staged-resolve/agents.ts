@@ -1,4 +1,4 @@
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { readTextFileOrNull } from '../../util/files';
 import type {
   NormalizedStage,
@@ -12,6 +12,7 @@ import {
   StepReportStatus,
   parseStepReport,
 } from '@issue-resolver/shared';
+import { childRosterDirFor, stepChildAllow } from '../../pi/child-agents';
 import { childConcurrencyFor } from '../../pi/child-concurrency';
 import type { PiRunner } from '../../pi/runner';
 import { issueSessionDir, sessionDisplayName } from '../../pi/session-paths';
@@ -105,6 +106,10 @@ export function runAgent(
     cwd: options.cwd,
     excludeTools: options.excludeTools,
     childConcurrency: childConcurrencyFor(executors),
+    childAllow: stepChildAllow(PipelineStep.resolve),
+    ...(options.cwd
+      ? { childRosterDir: childRosterDirFor(dirname(options.cwd)) }
+      : {}),
     stepRunId: run.stepRunId,
     iterationId: options.iterationId,
     issueId: options.issueId,

@@ -1,5 +1,8 @@
+import { PipelineStep } from '@issue-resolver/shared';
 import { describe, expect, it } from 'vitest';
+import { stepChildAllow } from '../src/pi/child-agents';
 import {
+  imageNotice,
   imageSourcePath,
   stripImages,
   type ToolResultLike,
@@ -32,9 +35,25 @@ describe('image guard', () => {
     expect(types).toEqual(['text', 'text']);
     const notice = patch?.content[1].text ?? '';
     expect(notice).toContain('/workspaces/issue-1/screenshots/report.png');
-    expect(notice).toContain('viewer');
+    expect(notice).toContain('`ir-viewer`');
     expect(notice).toContain('subagent');
     expect(JSON.stringify(patch)).not.toContain('aGVsbG8=');
+  });
+
+  it('names only children every step is allowed to call', () => {
+    const notices = [
+      imageNotice('read', 1, '/workspaces/issue-1/screenshots/a.png'),
+      imageNotice('capture', 2, null),
+    ];
+    for (const notice of notices) {
+      const ids = [...notice.matchAll(/`(ir-[a-z]+)`/g)].map((match) => match[1]);
+      expect(ids.length).toBeGreaterThan(0);
+      for (const step of Object.values(PipelineStep)) {
+        for (const id of ids) {
+          expect(stepChildAllow(step).split(',')).toContain(id);
+        }
+      }
+    }
   });
 
   it('keeps the text the tool produced alongside the image', () => {

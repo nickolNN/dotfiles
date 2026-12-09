@@ -74,7 +74,7 @@ describe('delegation fragment', () => {
       const text = prompt(step);
       expect(text).toContain('subagent');
       for (const agent of stepChildAgents(step)) {
-        expect(text).toContain(`\`${agent.name}\``);
+        expect(text).toContain(`\`ir-${agent.name}\``);
         expect(text).toContain(agent.description);
       }
     }
@@ -92,17 +92,17 @@ describe('delegation fragment', () => {
     ];
     for (const text of stageTexts) {
       expect(text).not.toContain('{{CHILD_ROSTER}}');
-      expect(text).toContain('`viewer`');
-      expect(text).toContain('`worker`');
+      expect(text).toContain('`ir-viewer`');
+      expect(text).toContain('`ir-worker`');
     }
   });
 
   it('offers a writing worker to resolve but not to review', () => {
-    expect(prompt('resolve')).toContain('`worker`');
+    expect(prompt('resolve')).toContain('`ir-worker`');
     const review = prompt('review');
-    expect(review).not.toContain('`worker`');
-    expect(review).toContain('`standards`');
-    expect(review).toContain('`spec`');
+    expect(review).not.toContain('`ir-worker`');
+    expect(review).toContain('`ir-standards`');
+    expect(review).toContain('`ir-spec`');
   });
 
   it('tells every step to hand images to viewer instead of reading them', () => {

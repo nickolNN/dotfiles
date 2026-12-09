@@ -703,6 +703,8 @@ export default function (pi: ExtensionAPI) {
 			"Modes: single (agent + task), parallel (tasks array), chain (sequential with {previous} placeholder).",
 			`Default agent scope is "user" (from ${path.join(getAgentDir(), "agents")}).`,
 			`To enable project-local agents in ${CONFIG_DIR_NAME}/agents, set agentScope: "both" (or "project").`,
+			"PI_SUBAGENT_ROSTER_DIR adds an operator-owned directory that loads regardless of scope and needs no trust confirmation.",
+			"PI_SUBAGENT_ALLOW, when set, is a ceiling: only those comma-separated agent names are visible, and an empty value allows none.",
 		].join(" "),
 		parameters: SubagentParams,
 

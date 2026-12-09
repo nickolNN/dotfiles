@@ -1,8 +1,9 @@
-import { mkdirSync, mkdtempSync, readdirSync } from 'node:fs';
+import { existsSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { PipelineStep, type Iteration, type StepRun } from '@issue-resolver/shared';
 import { describe, expect, it } from 'vitest';
+import type { PiRunOptions } from '../src/pi/runner';
 import { InMemorySseHub } from '../src/sse/hub';
 import type { WorkflowDeps } from '../src/workflow/iteration/contracts';
 import {
@@ -25,16 +26,17 @@ const iteration = {
   worker_count: 1,
 } as unknown as Iteration;
 
-function planFor(dir: string, step: PipelineStep, seen: string[][]): StepExecutionPlan {
+function planFor(dir: string, step: PipelineStep, seen: PiRunOptions[]): StepExecutionPlan {
   const deps = {
+    local: true,
     sse: new InMemorySseHub(),
     store: {
       appendStepRunEvent: async () => undefined,
       updateStepRun: async (id: string) => ({ id }),
     },
     pi: {
-      run: async () => {
-        seen.push(readdirSync(join(dir, '.pi', 'agents')).sort());
+      run: async (_container: string, _prompt: string, options?: PiRunOptions) => {
+        seen.push(options ?? {});
         return { step, exitCode: 0, report: null, stdout: '', stderr: '' };
       },
     },
@@ -69,34 +71,51 @@ function requestFor(step: PipelineStep): StepExecutionRequest {
   };
 }
 
+function run(dir: string, step: PipelineStep, seen: PiRunOptions[]): Promise<unknown> {
+  return executeStepAgent(planFor(dir, step, seen), requestFor(step));
+}
+
 describe('step roster wiring', () => {
-  it('has written the roster by the time the step agent is spawned', async () => {
+  it('hands the step its own allow-list and the shared roster directory', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'roster-wiring-'));
-    const seen: string[][] = [];
-    await executeStepAgent(planFor(dir, PipelineStep.resolve, seen), requestFor(PipelineStep.resolve));
+    const seen: PiRunOptions[] = [];
+
+    await run(dir, PipelineStep.resolve, seen);
 
     expect(seen).toHaveLength(1);
-    expect(seen[0]).toEqual(['viewer.md', 'worker.md']);
+    expect(seen[0].childAllow).toBe('ir-viewer,ir-worker');
+    expect(seen[0].childRosterDir).toBe(join(dirname(dir), '.child-roster'));
   });
 
-  it('spawns a review step with no writing worker on disk', async () => {
+  it('gives a read-only step an allow-list without a writing worker', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'roster-wiring-'));
-    const seen: string[][] = [];
-    await executeStepAgent(planFor(dir, PipelineStep.resolve, seen), requestFor(PipelineStep.resolve));
-    await executeStepAgent(planFor(dir, PipelineStep.review, seen), requestFor(PipelineStep.review));
+    const seen: PiRunOptions[] = [];
 
-    expect(seen[1]).toEqual(['spec.md', 'standards.md', 'viewer.md']);
+    await run(dir, PipelineStep.review, seen);
+
+    expect(seen[0].childAllow).toBe('ir-viewer,ir-standards,ir-spec');
+    expect(seen[0].childAllow?.split(',')).not.toContain('ir-worker');
   });
 
-  it('refuses to run a step that would inherit a stale writing child', async () => {
+  it('writes nothing into the task folder', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'roster-wiring-'));
-    mkdirSync(join(dir, '.pi', 'agents', 'worker.md'), { recursive: true });
-    const seen: string[][] = [];
+    const seen: PiRunOptions[] = [];
 
-    await expect(
-      executeStepAgent(planFor(dir, PipelineStep.review, seen), requestFor(PipelineStep.review)),
-    ).rejects.toThrow(/stale children remain/);
-    expect(seen).toHaveLength(0);
+    await run(dir, PipelineStep.resolve, seen);
+    await run(dir, PipelineStep.review, seen);
+
+    expect(existsSync(join(dir, '.pi'))).toBe(false);
+    expect(existsSync(join(dir, '.child-roster'))).toBe(false);
   });
 
+  it('points every step of every task at one shared roster', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'roster-wiring-shared-'));
+    const seen: PiRunOptions[] = [];
+
+    await run(join(root, 'issue-1'), PipelineStep.resolve, seen);
+    await run(join(root, 'issue-2'), PipelineStep.review, seen);
+
+    expect(seen[0].childRosterDir).toBe(seen[1].childRosterDir);
+    expect(seen[0].childRosterDir).toBe(join(root, '.child-roster'));
+  });
 });

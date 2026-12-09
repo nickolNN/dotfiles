@@ -45,12 +45,12 @@ export function imageNotice(
   ];
   if (path !== null) {
     lines.push(
-      `Delegate it: call \`subagent\` with agent \`viewer\`, give it the absolute path ${path}`,
+      `Delegate it: call \`subagent\` with agent \`ir-viewer\`, give it the absolute path ${path}`,
       'and the question you need answered about the image. Work from its text answer.',
     );
   } else {
     lines.push(
-      `This tool did not name a file path. Delegate the capture to the \`viewer\` child`,
+      `This tool did not name a file path. Delegate the capture to the \`ir-viewer\` child`,
       'and work from its text answer instead of pulling the image into your own context.',
     );
   }

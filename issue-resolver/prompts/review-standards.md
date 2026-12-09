@@ -4,7 +4,7 @@ Review along two axes, in two isolated contexts, before you write anything. A
 change can be written beautifully and implement the wrong thing; a change can do
 exactly what the task asked in a style that will cost the next reader a day.
 
-Run them as two children in one call — `spec` and `standards`, each with its own
+Run them as two children in one call — `ir-spec` and `ir-standards`, each with its own
 context. They may run at the same time; what matters is that neither sees
 the other's answer, so neither anchors on it: an axis that reads the other's
 conclusions first stops looking for what the other missed. They return findings;
@@ -13,8 +13,8 @@ you own the merged verdict.
 Brief each child so it stands on its own: absolute paths to the working folder
 and the repositories, the change set to judge, and — pasted verbatim, because a
 child cannot read this prompt — the smell list below and the contents of
-`docs/REVIEW-EXCEPTIONS.md`. The `spec` child also needs the task text and the
-plan; the `standards` child needs the standards files you found. A child writes
+`docs/REVIEW-EXCEPTIONS.md`. The `ir-spec` child also needs the task text and the
+plan; the `ir-standards` child needs the standards files you found. A child writes
 no file and issues no verdict.
 
 If the children are unavailable, answer both questions yourself, one after the

@@ -1,3 +1,4 @@
+import { dirname } from 'node:path';
 import {
   IssueRunKind,
   PipelineStep,
@@ -9,6 +10,7 @@ import {
   issueSessionDir,
   sessionDisplayName,
 } from '../../pi/session-paths';
+import { childRosterDirFor, stepChildAllow } from '../../pi/child-agents';
 import { runTarget } from '../../pi/session-registry';
 import { stepExcludeTools } from '../../pi/tool-policy';
 import { stallRecoveries } from '../../pi/stall-recovery';
@@ -74,6 +76,8 @@ export async function runReportAgent(
   try {
     const reportRun = deps.pi.run(input.containerName, input.prompt, {
       cwd: input.hostDir,
+      childAllow: stepChildAllow(PipelineStep.report),
+      childRosterDir: childRosterDirFor(dirname(input.hostDir)),
       model: input.model,
       thinkingLevel: input.thinkingLevel,
       stepRunId: reportRunId,

@@ -800,10 +800,21 @@ URL afterwards.
 
 ## 11. Step children (subagents)
 
-- The engine owns the roster: `pi/child-agents.ts` writes `.pi/agents/*.md` before
-  the step spawns and `stepAgentEnv` sets `PI_SUBAGENT_SCOPE=project`. Project
-  scope loads no user-scope agents, so `worker` is *absent* from a review step
-  rather than forbidden by prose.
+- **One shared roster, one allow-list per step.** `writeChildRoster` renders every
+  child once at backend startup into `<workspaceRoot>/.child-roster`; the step
+  spawn passes `PI_SUBAGENT_ROSTER_DIR` plus `PI_SUBAGENT_ALLOW=stepChildAllow(step)`
+  and `PI_SUBAGENT_SCOPE=user`. Child bodies are static, so copying them per task
+  bought nothing; the per-step subset is an allow-list, not which files exist.
+- **A generated roster must not be `project`-scoped.** pi treats `<cwd>/.pi/agents`
+  as repo-controlled and untrusted, and `findNearestProjectAgentsDir` walks up to
+  the filesystem root. A fresh task folder is untrusted, so the first delegation
+  raised `ctx.ui.confirm`; `confirm` is a dialog method our RPC forwards as a
+  `question`, which only a human can answer — refine had one, every other step
+  would have hung. The roster dir loads as operator-owned (`source: 'user'`), so
+  the gate cannot select it, and no ancestor directory is consulted.
+- Child ids carry the `ir-` prefix (`childAgentId`) because the operator roster in
+  `pi/agents/` already has its own `viewer` and `worker` with different bodies.
+  Every name a prompt or a notice prints must be the prefixed id.
 - **Lyric in `prompts/`, policy in code.** A child's body is
   `prompts/child-<name>.md` plus `prompts/child-return-rules.md`;
   `child-agents.ts` keeps only name, routing description, `tools`/`excludeTools`
@@ -812,11 +823,12 @@ URL afterwards.
 - `renderChild` composes frontmatter from policy and body from the prompt file,
   writing only when content differs. `readPromptAsync` exists because synchronous
   I/O on the spawn path blocks the event loop and reddens timing-sensitive tests.
-- **The roster is replaced, not accumulated.** `writeChildAgents` deletes every
-  `.md` it does not own for this step, or a `worker.md` from resolve survives into
-  review. The regression test asserts on the directory, not the in-memory list.
-- Roster: `viewer` everywhere; `recon` for refine/pr/report; `worker` for
-  resolve/test/devops; `standards` and `spec` for review.
+- **The roster is replaced, not accumulated.** `writeChildRoster` deletes every
+  `.md` it does not own, so a retired child cannot linger. It writes only when
+  content differs, and it is the only writer — concurrent steps share one
+  immutable directory and cannot race.
+- Roster: `ir-viewer` everywhere; `ir-recon` for refine/pr/report; `ir-worker` for
+  resolve/test/devops; `ir-standards` and `ir-spec` for review.
 - **A child does not inherit the parent's guards** — extensions are passed to the
   step process only. Tool policy is the child's only enforcement, so
   `READ_ONLY_CHILD_EXCLUDES` must remove everything the guard would block: `bash`,
@@ -825,12 +837,13 @@ URL afterwards.
   `scratchpad`, and `pi_lens_activate_tools` (it can activate `ast_grep_replace`).
 - `tools: +grep,+find,+ls` is additive on purpose: plain names replace the whole
   selection and would drop pi-lens.
-- **A failed roster write is fatal exactly when it leaves a stale child.**
-  `prepareChildAgents` checks the disk: a foreign `.md` remaining throws; an
-  absent or unreadable directory logs and the step runs without children. The
-  hazard is the surviving foreign child, not the failed write.
-- `PI_SUBAGENT_SCOPE` is a ceiling, not a default (`env ?? params.agentScope ??
-  'user'`), so a step cannot widen its own roster.
+- **A stale file can no longer widen a step.** The allow-list is the gate, so the
+  old disk check (`prepareChildAgents`, fatal on a surviving foreign child) is
+  gone: a step calls only the names it was given, whatever lies on disk.
+- `PI_SUBAGENT_SCOPE` and `PI_SUBAGENT_ALLOW` are ceilings, not defaults
+  (`env ?? params.agentScope ?? 'user'`), so a step cannot widen its own roster.
+  `stepAgentEnv` sets the allow-list to `''` when a caller passes none —
+  fail-closed, and it never inherits a foreign `PI_SUBAGENT_ROSTER_DIR`.
 - Child concurrency is divided, not fixed:
   `childConcurrencyFor(executors) = max(1, floor(4 / executors))`
   (`pi/child-concurrency.ts`) → `PiRunOptions.childConcurrency` →
@@ -841,7 +854,15 @@ URL afterwards.
 - Host and container workspace paths are both `/workspaces/<issueId>`, so writing
   to `workspaceHostDir` is correct for either transport. `stepAgentEnv` covers the
   local transport only — the docker branch passes env with explicit `-e`, so
-  every variable set there must be listed there too.
+  every variable set there must be listed there too. The roster path is derived
+  from `dirname(cwd)`, which is already transport-correct, because the host root
+  and the container root (`/workspaces`) differ.
+- The guard test imports the real extension (`pi/extensions/subagent/agents.ts`)
+  and executes discovery: a roster agent must come back `user`-owned, an
+  allow-list must hide everything else, and a repo-controlled agent must stay
+  `project`-owned. Asserting the env value alone missed the confirmation gate
+  entirely. `bash pi/extensions/subagent/link-pi-deps.sh` makes the extension's
+  bare imports resolvable outside pi's own process.
 
 ### Delegation and the two review axes
 
@@ -854,7 +875,7 @@ URL afterwards.
 - `verificationModeBlock` takes an `execution` flag; review passes `false` and
   hands runtime verification to the test step instead of being told to run a
   build it cannot run.
-- The two review axes run as the `spec` and `standards` children in fresh
+- The two review axes run as the `ir-spec` and `ir-standards` children in fresh
   contexts, briefed with the baseline and exceptions pasted verbatim because a
   child cannot read the parent prompt. A review runs alone, so it gets the full
   child cap and the axes run simultaneously.
@@ -885,7 +906,7 @@ URL afterwards.
 ### Images never enter a step's context
 
 - `image-guard-extension.ts` hooks `tool_result` and replaces every image block
-  with a notice naming the file and the `viewer` child. Loaded into every step;
+  with a notice naming the file and the `ir-viewer` child. Loaded into every step;
   a missing file is fatal to the spawn.
 - `tool_result`, not `before_provider_request`: stripping on the wire leaves the
   image in history and re-sends it every turn. `event.input` carries the tool's

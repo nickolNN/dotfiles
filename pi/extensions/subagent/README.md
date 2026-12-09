@@ -112,7 +112,16 @@ mkdir -p ~/.pi/agent/prompts
 for f in pi/extensions/subagent/prompts/*.md; do
   ln -sf "$(pwd)/$f" ~/.pi/agent/prompts/$(basename "$f")
 done
+
+# Resolve the extension's own imports for editors and vitest
+bash pi/extensions/subagent/link-pi-deps.sh
 ```
+
+The extension runs inside the globally installed pi, so its bare imports resolve
+only in that process. `link-pi-deps.sh` links the same packages into
+`pi/extensions/subagent/node_modules` (gitignored) so `tsc` and the issue-resolver
+guard test that imports `agents.ts` see one copy. Set `PI_GLOBAL_NODE_MODULES` if
+the global install lives elsewhere.
 
 ## Security Model
 
@@ -125,6 +134,17 @@ This tool executes a separate `pi` subprocess with a delegated system prompt and
 To enable project-local agents, pass `agentScope: "both"` (or `"project"`). Only do this for repositories you trust.
 
 When running interactively, the tool prompts for confirmation before running project-local agents unless the session trust context reports trusted and the agents come from that session project's `.pi/agents` directory. Agents loaded from another task `cwd` still require confirmation. Set `confirmProjectAgents: false` to disable confirmation.
+
+**Operator-owned roster** (`PI_SUBAGENT_ROSTER_DIR`) is a directory the launcher
+writes itself. It loads regardless of `agentScope` and its agents are `user`-owned,
+so the confirmation above never selects them. Use it for a generated roster: a
+freshly created working directory is untrusted, and a `project`-scoped agent there
+would raise a dialog that a non-interactive run has nobody to answer.
+
+**Allow-list** (`PI_SUBAGENT_ALLOW`) is a ceiling, not a default: when set, only
+those comma-separated names are discoverable, and an empty value allows none. A
+caller cannot widen it by asking for another `agentScope`. It restricts the roster
+without rewriting files, so concurrent runs sharing one roster cannot race.
 
 ## Usage
 

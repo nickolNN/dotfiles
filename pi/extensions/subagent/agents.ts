@@ -128,12 +128,30 @@ function findNearestProjectAgentsDir(cwd: string): string | null {
 	}
 }
 
+function envRosterDir(): string | undefined {
+	const raw = process.env.PI_SUBAGENT_ROSTER_DIR;
+	return raw && raw.length > 0 ? raw : undefined;
+}
+
+function envAgentAllow(): Set<string> | undefined {
+	const raw = process.env.PI_SUBAGENT_ALLOW;
+	if (raw === undefined) return undefined;
+	return new Set(
+		raw
+			.split(",")
+			.map((name) => name.trim())
+			.filter((name) => name.length > 0),
+	);
+}
+
 export function discoverAgents(cwd: string, scope: AgentScope): AgentDiscoveryResult {
 	const userDir = path.join(getAgentDir(), "agents");
 	const projectAgentsDir = findNearestProjectAgentsDir(cwd);
 
 	const userAgents = scope === "project" ? [] : loadAgentsFromDir(userDir, "user");
 	const projectAgents = scope === "user" || !projectAgentsDir ? [] : loadAgentsFromDir(projectAgentsDir, "project");
+	const rosterDir = envRosterDir();
+	const rosterAgents = rosterDir ? loadAgentsFromDir(rosterDir, "user") : [];
 
 	const agentMap = new Map<string, AgentConfig>();
 
@@ -145,8 +163,12 @@ export function discoverAgents(cwd: string, scope: AgentScope): AgentDiscoveryRe
 	} else {
 		for (const agent of projectAgents) agentMap.set(agent.name, agent);
 	}
+	for (const agent of rosterAgents) agentMap.set(agent.name, agent);
 
-	return { agents: Array.from(agentMap.values()), projectAgentsDir };
+	const allow = envAgentAllow();
+	const agents = Array.from(agentMap.values()).filter((agent) => !allow || allow.has(agent.name));
+
+	return { agents, projectAgentsDir };
 }
 
 export function formatAgentList(agents: AgentConfig[], maxItems: number): { text: string; remaining: number } {

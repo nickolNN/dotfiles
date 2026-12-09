@@ -12,7 +12,7 @@ question about one area of the repository, a second opinion on a diff, a survey
 of files you do not need to hold in your head. Keep the judgement, the plan and
 the deliverable yourself — a child reports facts, you decide what they mean.
 
-**Never read an image yourself.** Hand the absolute path to `viewer` with the
+**Never read an image yourself.** Hand the absolute path to `ir-viewer` with the
 question you need answered, and work from its text answer. An image left in your
 own context is re-sent on every later turn and slows all of them.
 

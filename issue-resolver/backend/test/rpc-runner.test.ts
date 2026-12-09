@@ -554,7 +554,8 @@ describe('RpcPiRunner — комната агента per-task (PI_AGENT_ROOM)',
 
     const args = spawnMock.mock.calls[0][1] as string[];
     expect(args.filter((arg) => arg.startsWith('PI_AGENT_ROOM='))).toHaveLength(0);
-    expect(args).toContain('PI_SUBAGENT_SCOPE=project');
+    expect(args).toContain('PI_SUBAGENT_SCOPE=user');
+    expect(args).toContain('PI_SUBAGENT_ALLOW=');
 
     settle(child);
     await promise;
