@@ -103,7 +103,7 @@ const created = await post('/issues', {
     {
       repository_url: `file://${repo}`,
       base_branch: 'main',
-      create_mr: false,
+      create_mr: process.env.SMOKE_CREATE_MR === '1',
       dev_server: false,
       bootstrap_enabled: false,
     },
