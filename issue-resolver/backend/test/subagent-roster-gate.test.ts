@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { discoverAgents } from '../../../pi/extensions/subagent/agents';
+import { writeChildRoster } from '../src/pi/child-agents';
 
 const ENV_KEYS = [
   'PI_SUBAGENT_ALLOW',
@@ -93,6 +94,26 @@ describe('subagent roster reaches a step agent without a trust dialog', () => {
 
     expect(names).toEqual(['ir-viewer']);
     expect(names).not.toContain('ancestor');
+  });
+});
+
+describe('the roster the engine writes is parseable', () => {
+  it('discovers every rendered child through the real frontmatter parser', async () => {
+    const written = await writeChildRoster(join(root, 'real'));
+    process.env.PI_SUBAGENT_ROSTER_DIR = written;
+
+    const names = discoverAgents(cwd, 'user')
+      .agents.map((agent) => agent.name)
+      .filter((name) => name.startsWith('ir-'))
+      .sort();
+
+    expect(names).toEqual([
+      'ir-recon',
+      'ir-spec',
+      'ir-standards',
+      'ir-viewer',
+      'ir-worker',
+    ]);
   });
 });
 

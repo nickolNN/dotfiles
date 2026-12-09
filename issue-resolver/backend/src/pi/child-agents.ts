@@ -99,10 +99,12 @@ async function renderChild(agent: ChildAgent): Promise<string> {
   const rules = await readPromptAsync('child-return-rules.md');
   const lines = [
     `name: ${childAgentId(agent.name)}`,
-    `description: ${agent.description}`,
+    `description: ${JSON.stringify(agent.description)}`,
   ];
-  if (agent.tools !== undefined) lines.push(`tools: ${agent.tools}`);
-  if (agent.excludeTools !== undefined) lines.push(`excludeTools: ${agent.excludeTools}`);
+  if (agent.tools !== undefined) lines.push(`tools: ${JSON.stringify(agent.tools)}`);
+  if (agent.excludeTools !== undefined) {
+    lines.push(`excludeTools: ${JSON.stringify(agent.excludeTools)}`);
+  }
   return `---\n${lines.join('\n')}\n---\n\n${body}\n\n${rules}\n`;
 }
 

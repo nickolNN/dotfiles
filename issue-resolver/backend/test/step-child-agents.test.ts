@@ -64,8 +64,8 @@ describe('step child agents', () => {
 
       const standards = readFileSync(join(written, 'ir-standards.md'), 'utf-8');
       expect(standards).toContain('name: ir-standards');
-      expect(standards).toContain('tools: +grep,+find,+ls');
-      expect(standards).toContain('excludeTools: bash,powershell,write,edit');
+      expect(standards).toContain('tools: "+grep,+find,+ls"');
+      expect(standards).toContain('excludeTools: "bash,powershell,write,edit');
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

@@ -820,6 +820,13 @@ URL afterwards.
   `child-agents.ts` keeps only name, routing description, `tools`/`excludeTools`
   and the step mapping. The toolset must not move into markdown — it is the same
   policy `readOnlyStep` enforces.
+- **Frontmatter scalars are quoted.** `renderChild` emits `JSON.stringify` for
+  `description`, `tools` and `excludeTools`: a description like
+  `Review axis two: does the change…` is invalid YAML as a plain scalar, and
+  `parseFrontmatter` throws out of `discoverAgents` — the whole roster becomes
+  unusable, not just that child. The review axes carried such colons from the
+  start, so their children never loaded. The guard renders the real roster and
+  discovers it through the real parser.
 - `renderChild` composes frontmatter from policy and body from the prompt file,
   writing only when content differs. `readPromptAsync` exists because synchronous
   I/O on the spawn path blocks the event loop and reddens timing-sensitive tests.
