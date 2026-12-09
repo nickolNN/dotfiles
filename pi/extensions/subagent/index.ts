@@ -33,15 +33,13 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { Container, Markdown, Spacer, Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
-import { type AgentConfig, type AgentScope, discoverAgents } from "./agents.ts";
+import { type AgentConfig, type AgentScope, CHILD_EXCLUDED_TOOLS, discoverAgents } from "./agents.ts";
 
 const MAX_PARALLEL_TASKS = 8;
 const DEFAULT_MAX_CONCURRENCY = 4;
 const COLLAPSED_ITEM_COUNT = 10;
 const PER_TASK_OUTPUT_CAP = 50 * 1024;
 const TRUNCATION_NOTICE_RESERVE = 256;
-const CHILD_EXCLUDED_TOOLS = ["subagent", "room_*", "question", "round", "goal_*"];
-
 function maxConcurrency(): number {
 	const raw = Number(process.env.PI_SUBAGENT_MAX_CONCURRENCY);
 	return Number.isInteger(raw) && raw > 0 ? raw : DEFAULT_MAX_CONCURRENCY;

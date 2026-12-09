@@ -8,6 +8,8 @@ import { CONFIG_DIR_NAME, getAgentDir, parseFrontmatter } from "@earendil-works/
 
 export type AgentScope = "user" | "project" | "both";
 
+export const CHILD_EXCLUDED_TOOLS = ["subagent", "room_*", "question", "round", "goal_*"];
+
 export interface AgentConfig {
 	name: string;
 	description: string;

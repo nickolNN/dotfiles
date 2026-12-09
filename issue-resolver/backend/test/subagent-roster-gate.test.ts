@@ -2,7 +2,10 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { discoverAgents } from '../../../pi/extensions/subagent/agents';
+import {
+  CHILD_EXCLUDED_TOOLS,
+  discoverAgents,
+} from '../../../pi/extensions/subagent/agents';
 import { writeChildRoster } from '../src/pi/child-agents';
 
 const ENV_KEYS = [
@@ -94,6 +97,14 @@ describe('subagent roster reaches a step agent without a trust dialog', () => {
 
     expect(names).toEqual(['ir-viewer']);
     expect(names).not.toContain('ancestor');
+  });
+});
+
+describe('a child can neither delegate further nor ask the human', () => {
+  it('excludes every dialog-raising and delegating tool', () => {
+    for (const tool of ['subagent', 'question', 'round', 'goal_*', 'room_*']) {
+      expect(CHILD_EXCLUDED_TOOLS).toContain(tool);
+    }
   });
 });
 

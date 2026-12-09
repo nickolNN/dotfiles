@@ -18,7 +18,7 @@
 | `frontend/` | React 19 + Vite 6 + Tailwind 4 SPA (тема Matrix/hackerman) |
 | `prompts/` | Тексты шагов конвейера и разовых прогонов (devops, retro) |
 | `frontend/e2e/` | Playwright на мок-стеке: `flows/` (жизненный цикл, bootstrap-тоггл/лог, вопрос, статусы, обрыв SSE, отчёт, две задачи), `scenarios/` (мок-ответы агента), `backend/` (HTTP-сценарии) |
-| `bin/` | Операционные скрипты: `up.sh`, `service.sh`, `pw-browsers.sh`, `embed-screenshots.mjs`, `skill-usage.mjs` |
+| `bin/` | Операционные скрипты: `up.sh`, `service.sh`, `smoke.mjs`, `pw-browsers.sh`, `embed-screenshots.mjs`, `skill-usage.mjs` |
 
 ## Запуск
 
@@ -58,6 +58,17 @@ cd frontend && npx playwright test
   `browserType.launch: Executable doesn't exist at /opt/ms-playwright/…`.
   Скрипт идемпотентен и сам копируется в рабочую папку задачи как
   `pw-browsers.sh` — его и вызывают промпты `devops` и `test`.
+- **`bin/smoke.mjs`** — сквозной прогон **настоящей** задачи через живой backend,
+  без моков: создаёт временный git-репозиторий с `calc.js`, заводит задачу
+  «добавь `subtract`», ведёт конвейер и отвечает за человека **только на
+  интерактивном refine**. Вопрос на любом другом шаге — это дефект (шаг повиснет
+  в ожидании человека), и прогон печатает `VIOLATION` и падает. Вердикт `SMOKE
+  PASS` требует: статус задачи `completed`, каждый заказанный шаг `success`,
+  ноль вопросов вне refine, ноль `failed`. Репозиторий удаляется, рабочая папка
+  задачи остаётся для разбора. Переменные: `SMOKE_API` (адрес API),
+  `SMOKE_STEPS` (по умолчанию `refine,resolve,review,test`; `report` не шаг
+  конвейера — он запускается сам после итерации), `SMOKE_TIMEOUT_MS`,
+  `SMOKE_KEEP=1` (сохранить временный репозиторий).
 - **`bin/skill-usage.mjs [--days N | --since YYYY-MM-DD]`** — что реально
   использовалось на шагах конвейера: читает логи сессий pi и печатает по шагу
   число сессий, вызовов инструментов, сколько сессий открыли файл скилла,
