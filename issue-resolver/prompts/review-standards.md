@@ -17,6 +17,18 @@ child cannot read this prompt — the smell list below and the contents of
 plan; the `ir-standards` child needs the standards files you found. A child writes
 no file and issues no verdict.
 
+Brief them narrowly. Per finding give only the decisive `file:line` pointers the
+previous review report already names, and ask for one verdict plus one decisive
+quote per finding. Never ask a child to enumerate, sweep or audit beyond the
+named files: a whole-repository sweep is a finding for the next iteration, not a
+task for this round. A child that cannot decide an item from the named files
+returns UNVERIFIED with a reason, and you record that as unverified, not as a
+defect.
+
+After the children return, spot-check at most three contested claims yourself.
+A child's cited `file:line` is evidence; re-reading every file they named pays
+for the same hour twice.
+
 If the children are unavailable, answer both questions yourself, one after the
 other, and say in the narrative that the axes were not isolated this round.
 

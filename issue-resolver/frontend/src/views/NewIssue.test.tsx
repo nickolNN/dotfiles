@@ -607,7 +607,7 @@ describe('NewIssue', () => {
     });
   });
 
-  it('селектор thinking level disabled без выбранной модели; с моделью — её thinkingLevels', async () => {
+  it('селектор thinking level disabled без выбранной модели; с моделью — полный список уровней pi', async () => {
     stubApi({ models: thinkingModels });
 
     render(<NewIssue />);
@@ -631,7 +631,7 @@ describe('NewIssue', () => {
       within(resolveLevel)
         .getAllByRole('option')
         .map((option) => option.textContent),
-    ).toEqual(['По умолчанию', 'off', 'low', 'high']);
+    ).toEqual(['По умолчанию', 'off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
   });
 
   it('выбор thinking level для выбранной модели → payload.step_thinking_levels', async () => {
@@ -659,7 +659,7 @@ describe('NewIssue', () => {
     });
   });
 
-  it('смена модели сбрасывает несовместимый thinking level', async () => {
+  it('смена модели сохраняет выбранный thinking level и полный список уровней', async () => {
     const fetchMock = stubApi({ models: thinkingModels });
 
     render(<NewIssue />);
@@ -678,19 +678,18 @@ describe('NewIssue', () => {
     expect(levelSelect.value).toBe('high');
 
     fireEvent.change(modelSelect, { target: { value: 'm2' } });
-    expect(levelSelect.value).toBe('');
+    expect(levelSelect.value).toBe('high');
     expect(
-      within(levelSelect).queryByRole('option', { name: 'high' }),
-    ).toBeNull();
-    expect(
-      within(levelSelect).getByRole('option', { name: 'max' }),
-    ).toBeInTheDocument();
+      within(levelSelect)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual(['По умолчанию', 'off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
 
     fireEvent.click(screen.getByRole('button', { name: 'Запустить' }));
 
     await waitFor(() => {
       const body = issuePostBody(fetchMock);
-      expect(body.step_thinking_levels).toBeUndefined();
+      expect(body.step_thinking_levels).toEqual({ resolve: 'high' });
     });
   });
 

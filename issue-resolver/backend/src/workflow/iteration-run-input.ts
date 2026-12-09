@@ -1,9 +1,10 @@
 import { eq } from 'drizzle-orm';
-import type { Iteration } from '@issue-resolver/shared';
+import type { Iteration, PipelineStep } from '@issue-resolver/shared';
 import { TaskStatus } from '@issue-resolver/shared';
 import type { Db } from '../db/client';
 import { getRepositoryTestCredentials } from '../repositories/repositories.repo';
 import { listAttachableRelPaths } from '../repositories/issue-files.repo';
+import { listStepRunsByIteration } from '../repositories/step-runs.repo';
 import { issues } from '../db/schema';
 import { DEFAULT_WORKSPACE_ROOT } from '../workspace/paths';
 import { dbStepRunStore } from './db-adapters';
@@ -95,9 +96,19 @@ export async function buildRunIterationInput(
     ? getRepositoryTestCredentials(db, devRepo.repository_url)
     : null;
 
+  const priorRuns = await listStepRunsByIteration(db, input.iteration.id);
+  const initialAttempts: Partial<Record<PipelineStep, number>> = {};
+  for (const run of priorRuns) {
+    initialAttempts[run.step] = Math.max(
+      initialAttempts[run.step] ?? 0,
+      run.attempt,
+    );
+  }
+
   return {
     issue: input.issue,
     iteration,
+    initialAttempts,
     repositories: input.repositories,
     preparedRepoWorkspaces: input.repoWorkspaces,
     model: input.model,

@@ -1,7 +1,6 @@
 import {
   MAX_PIPELINE_ATTEMPTS,
   maxExecutorsFor,
-  REFINED_PLAN_CHAR_LIMIT,
   type DesiredResult,
   PipelineStep,
 } from '@issue-resolver/shared';
@@ -12,7 +11,6 @@ import {
   DEPENDENCIES_PREPARED,
   credentialsBlock,
   devServerBlock,
-  grouped,
   outputContract,
   parallelismBlock,
   pipelineLine,
@@ -185,7 +183,6 @@ const STEP_BODIES: Record<PipelineStep, StepBodyBuilder> = {
     const cap = maxExecutorsFor(input.workerCount);
     return render(readPrompt('step-refine.md'), {
       MAX_EXECUTORS: String(cap),
-      PLAN_CHAR_LIMIT: grouped(REFINED_PLAN_CHAR_LIMIT),
       PARALLELISM: parallelismBlock(cap),
       DOWNSTREAM_AWARENESS: refinePipelineAwareness(input.pipelineSteps).join('\n'),
     });

@@ -55,6 +55,7 @@ export interface StepExecutionRequest {
   model?: string;
   thinkingLevel?: string;
   autonomous?: boolean;
+  resumeWorkers?: boolean;
 }
 
 export interface StepExecutionOutcome {
@@ -203,6 +204,8 @@ export async function executeStepAgent(
     onWorkerStart,
     onStageStart,
     hostWorkspaceDir: plan.workspaceHostDir,
+    resumeWorkers: request.resumeWorkers,
+    iterationNumber: iteration.number,
   };
   const soloStepOptions = { ...runOptions, excludeTools: stepExcludeTools() };
 

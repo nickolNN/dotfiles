@@ -505,7 +505,7 @@ describe('TaskDetail', () => {
     });
   });
 
-  it('«Новая итерация»: thinking level disabled без модели, с моделью — её уровни', async () => {
+  it('«Новая итерация»: thinking level disabled без модели, с моделью — полный список уровней pi', async () => {
     const issue = makeIssue();
     const iterations: Iteration[] = [makeIteration({ status: TaskStatus.completed })];
     const fetchMock = vi.fn((input: RequestInfo | URL) => {
@@ -542,7 +542,7 @@ describe('TaskDetail', () => {
       within(levelSelect)
         .getAllByRole('option')
         .map((option) => option.textContent),
-    ).toEqual(['По умолчанию', 'off', 'low', 'high']);
+    ).toEqual(['По умолчанию', 'off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
   });
 
   it('«Новая итерация» шлёт step_thinking_levels для модели с выбранным уровнем', async () => {
@@ -605,7 +605,7 @@ describe('TaskDetail', () => {
     });
   });
 
-  it('«Новая итерация»: смена модели сбрасывает несовместимый thinking level', async () => {
+  it('«Новая итерация»: смена модели сохраняет выбранный thinking level и полный список уровней', async () => {
     const issue = makeIssue();
     const iterations: Iteration[] = [makeIteration({ status: TaskStatus.completed })];
     const fetchMock = vi.fn((input: RequestInfo | URL) => {
@@ -634,13 +634,12 @@ describe('TaskDetail', () => {
     expect(levelSelect.value).toBe('high');
 
     fireEvent.change(modelSelect, { target: { value: 'm2' } });
-    expect(levelSelect.value).toBe('');
+    expect(levelSelect.value).toBe('high');
     expect(
-      within(levelSelect).queryByRole('option', { name: 'high' }),
-    ).toBeNull();
-    expect(
-      within(levelSelect).getByRole('option', { name: 'max' }),
-    ).toBeInTheDocument();
+      within(levelSelect)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual(['По умолчанию', 'off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
   });
 
   it('«По умолчанию» и снятый шаг не попадают в step_thinking_levels', async () => {

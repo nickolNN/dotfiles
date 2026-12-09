@@ -4,11 +4,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type {
   ExecutionPlan,
-  PipelineStep,
   StepExecutionResult,
 } from '@issue-resolver/shared';
 import {
   ExecutionMode,
+  PipelineStep,
   StepAgentRole,
   StepReportStatus,
   TaskStatus,
@@ -22,7 +22,12 @@ import { FakeGitService } from '../src/git/service';
 import { FakePiRunner, type PiRunCall } from '../src/pi/runner';
 import { sessionArgs } from '../src/pi/rpc-spawn';
 import { InMemoryStepSessionRegistry } from '../src/pi/session-registry';
-import { ROOM_TOOL_PATTERNS, stepExcludeTools } from '../src/pi/tool-policy';
+import {
+  MEMORY_TOOL_PATTERNS,
+  ROOM_TOOL_PATTERNS,
+  readOnlyStep,
+  stepExcludeTools,
+} from '../src/pi/tool-policy';
 import { FakeMrClient } from '../src/pr/mr';
 import { InMemorySseHub } from '../src/sse/hub';
 import {
@@ -149,15 +154,24 @@ async function runStepAgents(
 }
 
 function expectRoomToolsExcluded(calls: PiRunCall[]): void {
-  expect(stepExcludeTools()).toEqual(ROOM_TOOL_PATTERNS);
+  const expected = [...ROOM_TOOL_PATTERNS, ...MEMORY_TOOL_PATTERNS];
+  expect(stepExcludeTools()).toEqual(expected);
+  expect(stepExcludeTools()).toEqual(expect.arrayContaining(MEMORY_TOOL_PATTERNS));
   for (const call of calls) {
-    expect(call.options?.excludeTools).toEqual(ROOM_TOOL_PATTERNS);
+    expect(call.options?.excludeTools).toEqual(expected);
     const args = sessionArgs(call.options ?? {});
     const flag = args.indexOf('--exclude-tools');
     expect(flag).toBeGreaterThan(-1);
-    expect(args[flag + 1]).toBe(ROOM_TOOL_PATTERNS.join(','));
+    expect(args[flag + 1]).toBe(expected.join(','));
   }
 }
+
+describe('readOnlyStep', () => {
+  it('report — read-only, resolve — исполняет', () => {
+    expect(readOnlyStep(PipelineStep.report)).toBe(true);
+    expect(readOnlyStep(PipelineStep.resolve)).toBe(false);
+  });
+});
 
 describe('room_* недоступен агенту шага в любой топологии', () => {
   it('single: агент resolve стартует с исключением room_*', async () => {

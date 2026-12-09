@@ -196,6 +196,13 @@ restart resumes a queued iteration instead of leaving it waiting. A `pending`
 iteration can be aborted from the card, which is also how a queued draft is called
 off.
 
+A backend restart also recovers an interrupted `running`/`preparing` iteration:
+its unfinished step is marked failed (`process restarted`) and the run resumes
+from that step — or from the next pipeline step when every recorded step already
+succeeded, and straight to `completed` when the pipeline was exhausted.
+`POST /iterations/:id/resume` answers immediately after validation; the resumed
+run continues in the background.
+
 ## Workspace preparation
 
 Runs when the issue starts, and again for the changed rows when its repositories are
@@ -337,13 +344,27 @@ Child token usage is added to the calling session's totals and shown on the task
 card as delegated spend. A report whose counts cannot be read is marked
 `usageMalformed` and counted separately instead of being folded into zero.
 
+While a delegation runs, the tool narrates one progress line and the engine turns
+the extension's own per-child detail into a roster the UI can read: each child is
+shown in the step's session view with its name, status (pending, running, done,
+failed, aborted), turn and token counters, model, and a one-line tail of what it
+said last (`subagentDelegation` in `backend/src/pi/rpc-events.ts`, carried on the
+`tool_update` event as `delegation`, rendered by
+`components/session-view/DelegationBlock.tsx`). Only that summary crosses the
+stream — a child's transcript never leaves the parent's event. At most eight
+children are listed, matching `MAX_PARALLEL_TASKS`; the rest are counted in
+`dropped` and named as such. When a step agent's extension is older than this and
+reports no detail, the roster falls back to the numbers in the narrated line.
+
 Images never enter a step's context: an engine extension replaces an image tool
 result with a text notice naming the file and the `viewer` child, because an image
 left in history is re-sent on every later turn.
 
 The desktop header shows the total live LLM streams across running tasks; the task
 card shows the planned executor width of the current stage, the observed live
-streams, and the delegated spend. All three are observation, not a quota.
+streams, and the delegated spend. All three are observation, not a quota. While an
+agent is delegating, its stream count is the number of children running now, not
+the one blocked parent — a step with three live children counts as three.
 
 ## Report artifacts
 
@@ -358,18 +379,6 @@ Every terminal iteration also writes `report-<n>.md` at the task root — the
 engine's mechanical log (step statuses and the raw step reports). It is the
 fallback source for an iteration whose agents left no narrative, and the report
 agent is told to prefer the narratives over it.
-
-The report agent also tidies the shared memory before it writes (see
-`prompts/step-report.md`): memory is re-read at the start of every session and
-shared across tasks on the same repositories, and the report is the last step of
-the pipeline, so it owns the cleanup. It reads first, then removes what
-`memory-rules.md` forbids — round verdicts, a second entry for the same fact,
-statements a later entry contradicts, inventories the repository already
-carries — with `memory_forget` (a match string, reversible through
-`memory_restore`), merges near-duplicates through `memory_write`, and keeps every
-`#decision` that still governs the code and every `#lesson` whose trap can
-recur. The count goes into the narrative (`memory: N removed, M merged`), never
-into the memory itself.
 
 The page is single-file and opens from `file://`: inline CSS with light and dark
 themes, a `<dialog>` lightbox, markdown rendered through an escaping subset (raw
@@ -610,7 +619,11 @@ with the scenarios that depend on it named and their findings kept at
 `GET /models` reads `MODELS_JSON` and answers `[{ id: 'user-default', name:
 'Default' }]` when it is empty or broken. A chosen `model` is stored on the
 iteration and passed to the pi runner; the report run resolves its model through
-`reportModelFor` instead (see above).
+`reportModelFor` instead (see above). Steps without an explicit model get
+catalog-checked per-step model and thinking defaults at iteration creation
+from the saved settings row (`GET/PUT /settings/step-models`, edited in
+Settings «Модели шагов по умолчанию»); precedence, catalog checks and
+fallbacks are in `docs/DESIGN-NOTES.md`.
 
 ## UI
 
@@ -629,6 +642,21 @@ agent (worker 1..N, stage lead, final lead). Run output and transcripts live
 behind «Развернуть» in one shared modal frame (`components/ModalShell.tsx`), and
 every run kind renders through `components/RunOutcome.tsx` — a new kind is a
 `prefix`, not a fourth renderer.
+
+The artifacts modal (`components/ArtifactsModal.tsx`) is a tree, not a flat list:
+folders collapse and each row carries the file count and byte total of its subtree,
+a search box filters by path substring (every word must appear somewhere in the
+path) and auto-expands what it matched, and the folder of the selected file stays
+open when the search is cleared. Root folders come before root files because a real
+workspace held 2531 files with 126 of them loose at the root. «развернуть всё»
+renders all 2531 rows without a perceptible stall.
+
+The inline attachment lists (`components/IssueFilesList.tsx`, under the task
+header and in every iteration card) carry the same idea in one line: a filter box
+matches the file name and its path, case-insensitively, shows `N из M`, and says
+«Ничего не найдено по «…»» instead of leaving an empty block. Counts of files use
+`formatFileCount` (`lib/format.ts`) so the Russian ending follows the last digits:
+`1 файл`, `2 файла`, `11 файлов`, `2531 файл`.
 
 A finished run is hydrated once per `(runId, updatedAt)`, not on every poll: the
 key lives in `hydrateLaggingRun`, is marked when the fetch starts and released if

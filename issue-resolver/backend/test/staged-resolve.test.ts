@@ -148,9 +148,8 @@ describe('runStagedResolve — последовательные этапы', () 
     expect(pi.calls[2].prompt).toContain('s1w1');
     expect(pi.calls[2].prompt).toContain('s1w2');
     expect(pi.calls[2].prompt).toContain('.issue-stage-1.json');
-    expect(pi.calls[2].prompt).toContain('## Memory');
-    expect(pi.calls[2].prompt).toContain('memory_search');
-    expect(pi.calls[2].prompt).toContain('#decision');
+    expect(pi.calls[2].prompt).not.toContain('## Memory');
+    expect(pi.calls[2].prompt).not.toContain('memory_search');
     expect(pi.calls[2].prompt).not.toContain('.issue-worker-result-');
 
     expect(pi.calls[3].prompt).toContain('Починка');
@@ -162,8 +161,7 @@ describe('runStagedResolve — последовательные этапы', () 
     expect(pi.calls[4].prompt).not.toContain('report.md');
     expect(pi.calls[4].prompt).not.toContain('report.html');
     expect(pi.calls[4].prompt).toContain('.issue-step-result.json');
-    expect(pi.calls[4].prompt).toContain('## Memory');
-    expect(pi.calls[4].prompt).toContain('#decision');
+    expect(pi.calls[4].prompt).not.toContain('## Memory');
 
     expect(control.listAgents('iter-1').map((agent) => agent.stage)).toEqual([
       1, 1, 1, 2, null,

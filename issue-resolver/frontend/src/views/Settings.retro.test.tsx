@@ -109,7 +109,7 @@ describe('Settings — память и ретро', () => {
     expect(screen.getByTestId('retro-model')).toBeInTheDocument();
     expect(screen.getByTestId('retro-sessions')).toHaveValue(10);
     expect(screen.getByTestId('retro-instructions')).toBeInTheDocument();
-    expect(await screen.findByText('Qwen Test')).toBeInTheDocument();
+    expect((await screen.findAllByText('Qwen Test')).length).toBeGreaterThan(0);
   });
 
   it('запуск отправляет модель, лимит сессий и инструкции в запрос', async () => {

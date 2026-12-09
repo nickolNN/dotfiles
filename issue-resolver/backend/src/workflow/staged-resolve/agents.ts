@@ -162,6 +162,19 @@ export function stageOutcome(
   return agentSummary(result, hostWorkspaceDir, fileName) ?? `(see ${fileName})`;
 }
 
+export function completedWorkerSummary(
+  hostWorkspaceDir: string,
+  stageIndex: number,
+  workerIndex: number,
+): string | null {
+  const fileName = `.issue-stage-${stageIndex}-worker-${workerIndex}.json`;
+  const text = readTextFileOrNull(join(hostWorkspaceDir, fileName));
+  if (text === null) return null;
+  const report = parseStepReport(text);
+  if (report?.status !== StepReportStatus.pass) return null;
+  return report.summary.trim() || `(see ${fileName})`;
+}
+
 export async function runWorkersParallel(
   pi: PiRunner,
   input: StagedResolveInput,

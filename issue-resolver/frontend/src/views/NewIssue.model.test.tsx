@@ -22,7 +22,7 @@ const createdIssue: Issue = {
 };
 
 const models: ModelDescriptor[] = [
-  { id: 'm1', name: 'Model One' },
+  { id: 'm1', name: 'Model One', thinkingLevels: ['off', 'high'] },
   { id: 'm2' },
 ];
 
@@ -54,9 +54,20 @@ const SAVED_REPO: SavedRepo = {
   updatedAt: '2026-10-12T00:00:00.000Z',
 };
 
-function stubFetch() {
+function stubFetch(
+  preset: Record<string, string> = {},
+  thinkingPreset: Record<string, string> = {},
+) {
   const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
+    if (url.endsWith('/settings/step-models')) {
+      return Promise.resolve(
+        jsonResponse({
+          step_models: preset,
+          step_thinking_levels: thinkingPreset,
+        }),
+      );
+    }
     if (url.endsWith('/models')) {
       return Promise.resolve(jsonResponse(models));
     }
@@ -208,6 +219,98 @@ describe('NewIssue — селектор модели (per-step)', () => {
     await waitFor(() => {
       const body = postBody(fetchMock);
       expect(body.step_models).toBeUndefined();
+    });
+  });
+});
+
+describe('NewIssue — предзаполнение из сохранённого пресета', () => {
+  it('пресет из настроек подставляется в селекты и уходит в POST', async () => {
+    const fetchMock = stubFetch({ resolve: 'm1', report: 'm2' });
+
+    render(<NewIssue />);
+    await screen.findAllByRole('option', { name: 'Model One' });
+
+    await waitFor(() => {
+      expect(
+        screen.getByLabelText('Модель для шага Исполнение'),
+      ).toHaveValue('m1');
+    });
+    expect(screen.getByTestId('report-model-input')).toHaveValue('m2');
+
+    await fillRequired();
+    fireEvent.click(screen.getByRole('button', { name: 'Запустить' }));
+
+    await waitFor(() => {
+      const body = postBody(fetchMock);
+      expect(body.step_models).toEqual({ resolve: 'm1', report: 'm2' });
+    });
+  });
+
+  it('правка пользователя перебивает пресет', async () => {
+    const fetchMock = stubFetch({ resolve: 'm1', report: 'm2' });
+
+    render(<NewIssue />);
+    await waitFor(() => {
+      expect(
+        screen.getByLabelText('Модель для шага Исполнение'),
+      ).toHaveValue('m1');
+    });
+
+    fireEvent.change(screen.getByLabelText('Модель для шага Исполнение'), {
+      target: { value: 'm2' },
+    });
+    await fillRequired();
+    fireEvent.click(screen.getByRole('button', { name: 'Запустить' }));
+
+    await waitFor(() => {
+      const body = postBody(fetchMock);
+      expect(body.step_models).toEqual({ resolve: 'm2', report: 'm2' });
+    });
+  });
+
+  it('thinking из пресета подставляется в селект и уходит в POST', async () => {
+    const fetchMock = stubFetch({ resolve: 'm1' }, { resolve: 'high' });
+
+    render(<NewIssue />);
+    await waitFor(() => {
+      expect(
+        screen.getByLabelText('Модель для шага Исполнение'),
+      ).toHaveValue('m1');
+    });
+    expect(
+      screen.getByLabelText('Уровень размышления для шага Исполнение'),
+    ).toHaveValue('high');
+
+    await fillRequired();
+    fireEvent.click(screen.getByRole('button', { name: 'Запустить' }));
+
+    await waitFor(() => {
+      const body = postBody(fetchMock);
+      expect(body.step_models).toEqual({ resolve: 'm1' });
+      expect(body.step_thinking_levels).toEqual({ resolve: 'high' });
+    });
+  });
+
+  it('правка thinking пользователем перебивает пресет', async () => {
+    const fetchMock = stubFetch({ resolve: 'm1' }, { resolve: 'high' });
+
+    render(<NewIssue />);
+    await waitFor(() => {
+      expect(
+        screen.getByLabelText('Уровень размышления для шага Исполнение'),
+      ).toHaveValue('high');
+    });
+
+    fireEvent.change(
+      screen.getByLabelText('Уровень размышления для шага Исполнение'),
+      { target: { value: 'off' } },
+    );
+    await fillRequired();
+    fireEvent.click(screen.getByRole('button', { name: 'Запустить' }));
+
+    await waitFor(() => {
+      const body = postBody(fetchMock);
+      expect(body.step_thinking_levels).toEqual({ resolve: 'off' });
     });
   });
 });

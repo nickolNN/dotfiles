@@ -68,8 +68,7 @@ describe('IssueFilesList (inline)', () => {
     expect(onDelete).toHaveBeenCalledWith('f1');
   });
 
-  it('удаление и скачивание не всплывают к родителю (не выбирают итерацию)', () => {
-    const onDelete = vi.fn();
+  it('удаление и скачивание не всплывают к родителю (не выбирают итерацию)', () => {    const onDelete = vi.fn();
     const onParentClick = vi.fn();
     render(
       <div onClick={onParentClick}>
@@ -87,5 +86,60 @@ describe('IssueFilesList (inline)', () => {
     });
     fireEvent.click(download);
     expect(onParentClick).not.toHaveBeenCalled();
+  });
+});
+
+describe('IssueFilesList — поиск', () => {
+  const FILES = [
+    makeFile({ id: 'f1', name: 'spec.md' }),
+    makeFile({
+      id: 'f2',
+      name: 'review-iteration-32.md',
+      rel_path: 'attachments/review-iteration-32.md',
+    }),
+    makeFile({ id: 'f3', name: 'LOG.txt', rel_path: 'logs/run-1/LOG.txt' }),
+  ];
+
+  const type = (value: string): void => {
+    fireEvent.change(screen.getByTestId('issue-file-search'), {
+      target: { value },
+    });
+  };
+
+  it('оставляет только совпадения по имени и показывает счётчик', () => {
+    render(<IssueFilesList files={FILES} />);
+    expect(screen.getByTestId('issue-file-count')).toHaveTextContent(
+      '3 файла',
+    );
+
+    type('iteration');
+
+    expect(screen.getAllByTestId('issue-file')).toHaveLength(1);
+    expect(screen.getByText('review-iteration-32.md')).toBeInTheDocument();
+    expect(screen.getByTestId('issue-file-count')).toHaveTextContent('1 из 3');
+  });
+
+  it('нечувствителен к регистру и ищет и по пути тоже', () => {
+    render(<IssueFilesList files={FILES} />);
+
+    type('log');
+    expect(screen.getAllByTestId('issue-file')).toHaveLength(1);
+
+    type('run-1');
+    expect(screen.getByText('LOG.txt')).toBeInTheDocument();
+  });
+
+  it('при пустом результате прячет список, при сбросе возвращает всё', () => {
+    render(<IssueFilesList files={FILES} />);
+
+    type('нет-такого');
+    expect(screen.queryByTestId('issue-files-inline')).toBeNull();
+    expect(screen.getByTestId('issue-file-empty')).toHaveTextContent(
+      'нет-такого',
+    );
+
+    type('');
+    expect(screen.getAllByTestId('issue-file')).toHaveLength(3);
+    expect(screen.queryByTestId('issue-file-empty')).toBeNull();
   });
 });

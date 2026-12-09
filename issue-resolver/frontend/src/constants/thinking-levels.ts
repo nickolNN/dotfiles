@@ -8,8 +8,7 @@ export function isThinkingLevel(value: string): value is ThinkingLevel {
 }
 
 export function thinkingLevelsFor(
-  model: ModelDescriptor | undefined,
+  _model: ModelDescriptor | undefined,
 ): readonly ThinkingLevel[] {
-  const levels = model?.thinkingLevels;
-  return levels && levels.length > 0 ? levels : ['off'];
+  return THINKING_LEVELS;
 }

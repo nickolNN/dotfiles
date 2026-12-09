@@ -21,6 +21,7 @@ export interface StepAttemptArgs {
   model?: string;
   thinkingLevel?: ThinkingLevel;
   autonomous?: boolean;
+  resumeWorkers?: boolean;
 }
 
 export interface StepAttempt {
@@ -73,6 +74,7 @@ export async function runStepAttempt(
       model,
       thinkingLevel,
       autonomous: args.autonomous,
+      resumeWorkers: args.resumeWorkers,
     });
   } catch (error) {
     const message = await recordStepCrash({

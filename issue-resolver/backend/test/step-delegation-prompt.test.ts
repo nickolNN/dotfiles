@@ -137,11 +137,13 @@ describe('review execution boundary', () => {
 });
 
 describe('refine sizing', () => {
-  it('prefers delegating reading over splitting into stages', () => {
+  it('sizes the shape by separability, redo cost and coherence', () => {
     const text = prompt('refine').replace(/\s+/g, ' ');
-    expect(text).toContain('does not automatically become `stages`');
-    expect(text).toContain('delegate bounded reading to its own children');
-    expect(text).toContain('only when a part needs its own run');
+    expect(text).toContain(
+      'several separable deliverables → several `stages` of ONE executor each',
+    );
+    expect(text).toContain('independent parts that are cheap to redo → one wave');
+    expect(text).toContain('a genuinely coherent small change → `single`');
   });
 });
 

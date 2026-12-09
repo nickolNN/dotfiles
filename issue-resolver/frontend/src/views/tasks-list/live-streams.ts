@@ -1,11 +1,28 @@
-import { StepRunStatus, numberOrNull } from '@issue-resolver/shared';
+import {
+  StepRunStatus,
+  numberOrNull,
+  DelegatedChildStatus,
+} from '@issue-resolver/shared';
+import type { DelegationProgress } from '@issue-resolver/shared';
 import { isRecord } from '../../api/guards';
 import type { SessionEvent } from '../../api/session-events';
 
-export type IssueAgents = Record<string, string | null>;
+export interface AgentActivity {
+  /** Tool the agent is blocked in; null means the agent is generating. */
+  tool: string | null;
+  /**
+   * Subagents the delegating tool reported as running, null until it says.
+   * Meaningful only while `tool` is `DELEGATING_TOOL`.
+   */
+  children: number | null;
+}
+
+export type IssueAgents = Record<string, AgentActivity>;
 export type LiveStreams = Record<string, IssueAgents>;
 
 export const DELEGATING_TOOL = 'subagent';
+
+const IDLE: AgentActivity = { tool: null, children: null };
 
 export function agentKeyOf(stepRunId?: string, agentId?: string): string {
   return `${stepRunId ?? ''}|${agentId ?? ''}`;
@@ -14,8 +31,11 @@ export function agentKeyOf(stepRunId?: string, agentId?: string): string {
 export function countStreams(agents: IssueAgents | undefined): number {
   if (!agents) return 0;
   let streams = 0;
-  for (const tool of Object.values(agents)) {
-    if (tool === null || tool === DELEGATING_TOOL) streams += 1;
+  for (const activity of Object.values(agents)) {
+    if (activity.tool === null) streams += 1;
+    else if (activity.tool === DELEGATING_TOOL) {
+      streams += activity.children ?? 1;
+    }
   }
   return streams;
 }
@@ -34,7 +54,10 @@ export function applyToolUse(
 ): LiveStreams {
   return {
     ...state,
-    [issueId]: { ...(state[issueId] ?? {}), [agentKey]: toolName },
+    [issueId]: {
+      ...(state[issueId] ?? {}),
+      [agentKey]: { tool: toolName, children: null },
+    },
   };
 }
 
@@ -45,7 +68,7 @@ export function applyToolResult(
 ): LiveStreams {
   const agents = state[issueId];
   if (!agents || !(agentKey in agents)) return state;
-  return { ...state, [issueId]: { ...agents, [agentKey]: null } };
+  return { ...state, [issueId]: { ...agents, [agentKey]: IDLE } };
 }
 
 export function applyAgentSeen(
@@ -55,7 +78,55 @@ export function applyAgentSeen(
 ): LiveStreams {
   const agents = state[issueId];
   if (agents && agentKey in agents) return state;
-  return { ...state, [issueId]: { ...(agents ?? {}), [agentKey]: null } };
+  return { ...state, [issueId]: { ...(agents ?? {}), [agentKey]: IDLE } };
+}
+
+const RUNNING_CHILDREN = /(\d+)\s+running/;
+
+/**
+ * The `subagent` tool narrates its parallel children once per tick:
+ * `Parallel: 2/3 done, 1 running, 0 pending...`. A mode that narrates no
+ * count — one delegated child, a chain — yields null, and the caller then
+ * counts the delegation itself.
+ */
+export function parseRunningChildren(partialText: string): number | null {
+  const match = RUNNING_CHILDREN.exec(partialText);
+  return match ? Number(match[1]) : null;
+}
+
+/**
+ * Children generating right now. The structured report the engine attaches is
+ * exact; the narrated line is the fallback for a step agent whose extension
+ * predates it.
+ */
+export function runningChildren(
+  delegation: DelegationProgress | undefined,
+  partialText: string,
+): number | null {
+  if (!delegation) return parseRunningChildren(partialText);
+  return delegation.children.filter(
+    (child) => child.status === DelegatedChildStatus.running,
+  ).length;
+}
+
+export function applyDelegationProgress(
+  state: LiveStreams,
+  issueId: string,
+  agentKey: string,
+  partialText: string,
+  delegation?: DelegationProgress,
+): LiveStreams {
+  const children = runningChildren(delegation, partialText);
+  const current = state[issueId]?.[agentKey];
+  if (children === null || current?.tool !== DELEGATING_TOOL) return state;
+  if (current.children === children) return state;
+  return {
+    ...state,
+    [issueId]: {
+      ...state[issueId],
+      [agentKey]: { ...current, children },
+    },
+  };
 }
 
 export interface DelegatedTotals {
@@ -105,6 +176,15 @@ export function applySessionEvent(
   }
   if (event.type === 'tool_result') {
     return applyToolResult(state, issueId, agentKey);
+  }
+  if (event.type === 'tool_update' && event.toolName === DELEGATING_TOOL) {
+    return applyDelegationProgress(
+      state,
+      issueId,
+      agentKey,
+      event.partialText,
+      event.delegation,
+    );
   }
   return applyAgentSeen(state, issueId, agentKey);
 }

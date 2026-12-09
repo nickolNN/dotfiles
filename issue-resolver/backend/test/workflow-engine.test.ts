@@ -2120,7 +2120,7 @@ describe('runIteration — resolve как комната (multi-agent)', () => {
     expect(trace(store)).toEqual([
       'refine#1:failed',
       'refine#2:success',
-      'resolve#2:success',
+      'resolve#1:success',
     ]);
     expect(store.runs[0].feedback).toContain(
       'stage at position 1 of 1 declares 3 parallel executors',
@@ -2146,7 +2146,7 @@ describe('runIteration — resolve как комната (multi-agent)', () => {
     expect(trace(store)).toEqual([
       'refine#1:failed',
       'refine#2:success',
-      'resolve#2:success',
+      'resolve#1:success',
     ]);
     expect(store.runs[0].feedback).toContain(
       'stage at position 1 of 1 declares 4 parallel executors',
@@ -2251,7 +2251,7 @@ describe('runIteration — resolve как комната (multi-agent)', () => {
     expect(trace(store)).toEqual([
       'refine#1:failed',
       'refine#2:success',
-      'resolve#2:success',
+      'resolve#1:success',
     ]);
   });
 

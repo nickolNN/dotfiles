@@ -23,16 +23,16 @@ describe('step child agents', () => {
       expect(excluded).toContain('write');
       expect(excluded).toContain('edit');
       expect(excluded).toContain('mcp__chrome_devtools__*');
-      expect(excluded).toContain('memory_write');
+      expect(excluded).toContain('memory_*');
     }
   });
 
-  it('gives resolve a worker that keeps the full toolset', () => {
+  it('gives resolve a worker that keeps the full toolset minus shared memory', () => {
     const worker = stepChildAgents(PipelineStep.resolve).find(
       (agent) => agent.name === 'worker',
     );
     expect(worker).toBeDefined();
-    expect(worker?.excludeTools).toBeUndefined();
+    expect(worker?.excludeTools).toBe('memory_*');
     expect(worker?.tools).toBeUndefined();
   });
 

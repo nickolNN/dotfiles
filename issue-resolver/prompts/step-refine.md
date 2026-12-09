@@ -16,6 +16,11 @@ Read the context below and the uploaded files. Then orient in the repositories �
 enough to say which feature area owns the work and whether the capability
 already exists.
 
+Read `TASK-NOTES.md` at the task workspace root, if present, and the
+repository's own `AGENTS.md` and docs BEFORE sizing: they carry the operational
+facts (dev server, port, execution nuances) and the conventions earlier
+iterations and tasks already paid for.
+
 Each working path in the repositories block is marked `create MR: yes/no` — that
 flag comes from the task owner (the MR checkboxes in the issue form) and already
 answers which repositories must get an MR. Do not ask the user for that list.
@@ -111,19 +116,20 @@ four questions from the input and your orientation:
    dozen files plus one test loop. Past that it re-reads, contradicts itself, and
    spends the run rebuilding context. Judge volume from what orientation already
    showed you: files to touch, layers to cross (UI + state + API + fixtures),
-   build and test cycles to run. Work that outgrows the working set does not
-   automatically become `stages`: one executor can delegate bounded reading to its
-   own children and keep the edit in one head. Order its parts into `stages` when
-   a part needs its own run — its own skills, its own resume point, or a genuinely
-   independent stretch of work — not merely because the file count is large.
+   build and test cycles to run. Split trigger: if the working set cannot stay
+   inside roughly 150k tokens of context for one executor, split.
 
-Default is `single`. Splitting is a cost, not a bonus: every extra agent costs a
-hand-off, a shared-file conflict risk, and a coordinator pass, and a split that
-does not match the real shape of the work makes the result worse than one agent
-would have produced. Plan more executors when the answers above demand it: answers
-1 and 2 give you parallel parts, answer 4 gives you a change too big for one
-working set — let one executor delegate its reading first, and order parts into
-stages only when a part needs its own run.
+Pick the shape by what the work is:
+
+- several separable deliverables → several `stages` of ONE executor each — the
+  preferred shape: each stage is resumable and stays inside one working set;
+- independent parts that are cheap to redo → one wave (a single stage with
+  several executors);
+- a genuinely coherent small change → `single`.
+
+A stage is a deliverable with its own check, not a file or a micro-edit: merge
+tiny ordered edits into one stage. The number of stages follows the dependency
+chain, not the file count.
 
 {{PARALLELISM}}
 
@@ -153,13 +159,12 @@ follows it deterministically, so a wrong shape is a wrong run.
   is how a big change is handed to a sequence of agents, each staying inside its
   own working set.
 
-Pick by the shape of the work: independent parts that can be built at the same
-time → `stages` with ONE stage and one `decomposition` entry per part (one
-parallel wave, the final lead integrates the workers directly); ordered parts
-where each needs the previous one's result, or a change too big for one working
-set → `stages` with several stages; one coherent change a single agent keeps in
-its head and within its working set → `single`. A plan with one stage and one
-executor is `single` — the engine rejects it.
+Pick by the shape of the work, as sized above: several separable deliverables →
+`stages` with several stages of ONE executor each; independent parts that are
+cheap to redo → `stages` with ONE stage and one `decomposition` entry per part
+(one parallel wave, the final lead integrates the workers directly); one
+coherent small change a single agent keeps within its working set → `single`.
+A plan with one stage and one executor is `single` — the engine rejects it.
 
 Do NOT plan a trailing "integration" / "acceptance" / "lead" stage: the engine
 always adds its own final lead after the last stage, so such a stage is a second
@@ -168,9 +173,15 @@ or verify something concrete of its own.
 
 Split so that sub-tasks are file-disjoint (two agents in one file conflict) and
 each is verifiable on its own — the ownership map is the one place file paths
-belong. One stage with several executors is a wave and cannot resume: if the
-resolve step runs again, every worker in that wave starts from scratch, so a
-wave is the right shape only when its parts are cheap to redo.
+belong. One stage with several executors is a wave: a self-retry or crash resume skips
+only the workers that already succeeded, while a feedback-driven re-run
+restarts every worker — so a wave is the right shape only when its parts are
+cheap to redo.
+
+Before you emit the `execution` object, check once that a wave's `decomposition`
+entries are balanced in volume: a strong imbalance means the parts are not
+peers — choose stages, not a wave. One check, no loops, no numeric character
+limits.
 
 Only the coordinator (lead) makes the final pass/fail decision for the execution
 step; workers report their own sub-task.
@@ -196,15 +207,19 @@ belongs in the brief.
 - risks worth knowing before starting.
 
 Each `decomposition` entry and each stage `task` is that worker's slice of the brief:
-what it owns and its finish line. Keep it short because the worker also receives
-the full `plan.md`.
+what it owns and its finish line. Keep it short: each worker receives only its own
+brief, while the full `plan.md` stays readable on disk.
 
-The engine inlines the leading {{PLAN_CHAR_LIMIT}} characters of `plan.md` into the
-executor's prompt, cutting at a section boundary and naming the sections that fell
-outside; everything past that the executor reads from the file itself. So write the
-brief as long as the task needs — length is never a rejection, and measuring or
-trimming it is not your job. Keep the decisions and the split near the top, so a
-truncated brief still carries what the executor must not get wrong.
+For every executor you plan, write its own brief file
+`iterations/<n>/brief-s<i>-w<n>.md` (`<i>` the stage index, `<n>` the worker number
+inside that stage; a single-executor stage uses `w1`): exactly the context that
+executor needs — its slice of the decisions, the files it owns, its finish line.
+The engine inlines that file into the executor's prompt instead of the whole
+brief; a solo executor or lead without a brief file gets the head of `plan.md`
+and reads the rest from disk. Write `plan.md` as long as the task needs — length
+is never a rejection, and measuring or trimming it is not your job. Keep the
+decisions and the split near the top of `plan.md`, so a head excerpt still
+carries what an executor must not get wrong.
 
 `.issue-step-result.json` carries `execution` (decided in step 3), `summary`
 (the gist of the brief) and `scenarios` (how the result will be checked).
@@ -217,11 +232,14 @@ previous iteration did not. The decisions themselves already live in `plan.md`;
 restating them here is a second copy that drifts. It explains reasoning, not
 code — no line references and no quoted source there either.
 
-Memory is not a third copy: `plan.md` holds this task's decisions, so memory gets
-only what a later task on this repository would need and could not read from the
-code — a `#convention` nobody wrote down, a `#lesson` that cost time. Writing
-this task's decisions into memory makes two sources that disagree after the next
-iteration.
+Knowledge has two homes. Task-specific operational facts — the dev server, its
+port, execution nuances — go to `TASK-NOTES.md` at the task workspace root:
+steps append to it, and refine and resolve read it across iterations.
+Repository-specific conventions and traps go to the repository's own `AGENTS.md`
+or docs in the same change, so they land in the same commit. Promoting task
+knowledge into repository docs across tasks happens only on the user's explicit
+word. `plan.md` still holds this task's decisions — neither home is a second
+copy of them.
 
 Plan entries state the behaviour change, the area that owns it, and how the
 executor confirms it — as observable behaviour, not as an edit. Order entries by

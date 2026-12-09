@@ -4,7 +4,10 @@ import { createDb, dbPathFromEnv } from './db/client';
 import { reconcileInterruptedRuns } from './db/reconcile';
 import { buildDepsFromEnv } from './deps';
 import { writeChildRoster } from './pi/child-agents';
-import { resumePendingIterations } from './workflow/iteration-queue';
+import {
+  resumeOrphanedIterations,
+  resumePendingIterations,
+} from './workflow/iteration-queue';
 import { DEFAULT_WORKSPACE_ROOT } from './workspace/paths';
 
 const config = loadConfig();
@@ -18,7 +21,7 @@ const HOST = '127.0.0.1';
 const port = Number(process.env.PORT) || DEFAULT_PORT;
 
 const db = createDb(dbPathFromEnv(process.env));
-reconcileInterruptedRuns(db);
+reconcileInterruptedRuns(db, { leaveOrphanedIterations: true });
 
 const deps = buildDepsFromEnv(process.env);
 await writeChildRoster(deps.workspaceRoot ?? DEFAULT_WORKSPACE_ROOT);
@@ -34,4 +37,7 @@ try {
 
 void resumePendingIterations(db, app.iterationRunDeps).catch((error) =>
   console.error('[queue] resumePendingIterations failed', error),
+);
+void resumeOrphanedIterations(db, app.iterationRunDeps).catch((error) =>
+  console.error('[queue] resumeOrphanedIterations failed', error),
 );

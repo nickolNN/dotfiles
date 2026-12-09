@@ -52,6 +52,53 @@ commit messages (`git log -S'<symbol>'`).
 - Starting an iteration has exactly one implementation:
   `workflow/start-iteration.ts`. Issue create, issue start, repeat and the queue
   all call it; a hand-rolled fourth copy is how the call sites drifted apart.
+- **Per-step default models and thinking live in the DB, not in git**
+  (`workflow/step-model-defaults.ts`). The stored defaults are the
+  `default_step_models` row of the `settings` table — a `{ stepModels, stepThinkingLevels }` JSON
+  written through `GET/PUT /settings/step-models` and the Settings UI; a legacy
+  bare `StepModels` JSON still reads, with an empty thinking map. Model ids are
+  full `provider/id` strings exactly as the local catalog lists them: matching
+  is exact full-id equality, with no bare-id or suffix fallback. An empty or
+  absent stored map is exactly the pre-feature behaviour. `createNextIteration`
+  merges issue-level then iteration-level `step_models` (explicit always wins
+  and is never validated), then fills a stored value only when its full id
+  exists in the model catalog (`deps.modelSource`); an absent id is omitted so
+  the runner's `step_models[step] ?? model` fallback chain applies unchanged.
+  Thinking merges the same way — explicit issue-level then iteration-level
+  `step_thinking_levels` win — but needs no catalog check: a stored thinking
+  value is kept only when the step's model made it into the merged map, and is
+  dropped when that model was omitted. The merged maps are stored on the
+  iteration row, so repeats and resumes inherit them; a missing or failing
+  catalog never throws and never blocks creation, and corrupt stored defaults
+  read as empty. Running iterations and their rows are never rewritten. The
+  Settings section is plain per-step model and thinking selects plus Save —
+  there is no built-in preset. The new-task form pre-fills its step model and
+  thinking selects from the saved defaults, and user edits win. UI thinking
+  options mirror pi's TUI: `thinkingLevelsFor` returns the full `ThinkingLevel`
+  list for every model and the chosen level survives model switches — a model's
+  `thinkingLevelMap` only translates the level at request time.
+- **Boot recovery owns interrupted iterations; reconcile clears only what cannot
+  run.** Server boot calls `reconcileInterruptedRuns(db, { leaveOrphanedIterations: true })`,
+  which leaves `running`/`preparing` iterations and their `running`/`pending`
+  step_runs for `resumeOrphanedIterations` (called right after
+  `resumePendingIterations`, void + catch). At boot no engine is alive, so every
+  such row is an orphan — except iterations `startNextPendingIteration` started in
+  this process, which it records and recovery skips; without that guard the
+  freshly started pending iteration would be recovered a second time. Per orphan:
+  an interrupted step_run is marked failed with feedback `process restarted` and
+  the iteration resumes from that step; when every step_run is terminal, a last
+  success advances through shared `nextStepDecision` (the `advanceFrom` path) over
+  the canonical pipeline — an exhausted pipeline marks the iteration `completed`
+  instead of resuming, any other last step resumes from itself, and a preparing
+  iteration with no step_runs resumes from the first step. Attempt numbers seed
+  from the DB (`initialAttempts`), so a retry never collides with
+  `step_runs UNIQUE(iteration_id, step, attempt)`, and wave resume skips
+  already-passed workers. Terminal iterations are never touched, so a second boot
+  with nothing orphaned does nothing. The default reconcile mode (no option) still
+  flips interrupted runs to failed — that is the e2e/test-harness contract.
+  `POST /iterations/:id/resume` validates synchronously (400/409) and then launches
+  fire-and-forget: awaiting the whole run made the HTTP call hang until the
+  iteration ended.
 - Statuses are frozen objects in `shared/src/status.ts`, never bare literals.
   Three coexist and are easy to mix: `TaskStatus`, `StepRunStatus`,
   `StepReportStatus`. `StepRunOutcome` (`shared/src/step-result.ts`) is the only
@@ -388,11 +435,6 @@ URL afterwards.
 - Warnings reach the UI through `/report/status` and the `x-artifact-warning`
   header. Header values are ASCII, so a non-ASCII warning is percent-encoded —
   otherwise Node rejects the header and `/result` answers `500`.
-- The report step is the only one that compacts long-term memory: the pipeline
-  ends there and memory is re-read by every later session. Deletion-first and
-  reversible (`memory_forget` returns a recovery id). A `#decision` that still
-  governs code, a `#lesson` whose trap can recur, and other repositories' entries
-  must survive.
 - The report run renders through the **same card as a pipeline step**
   (`RunOutcome` / `RunStatsLine`). Its `report` field holds artifact flags, so the
   card synthesizes the verdict from run status.
@@ -438,6 +480,15 @@ URL afterwards.
   gate spends refine's own self-retry budget (`MAX_SELF_RETRIES.refine`, shared with
   refine crashes); once spent, `resolve` never starts.
 - Stages are renumbered 1..N; order is stage executors → coordinator → next stage.
+- Per-worker wave resume is an explicit one-shot flag, never inferred from
+  feedback text: `runner.ts` sets `resumeWorkers` only on resolve's own crash or
+  failed self-retry and clears it after the next attempt, so first runs and
+  feedback-driven `retry_resolve`/`replan` restart every worker. A worker is
+  skipped only when its `.issue-stage-<i>-worker-<n>.json` parses with status
+  `pass`; its recorded summary is reused for the lead, which still runs after
+  the wave. A single wave deliberately writes no `.issue-stage-<i>.json`
+  aggregate: stage-level resume reads that file, and writing it would skip the
+  whole wave on a feedback-driven re-run.
 - If **all** wave/stage agents returned `pass`, `resolve` is never `aborted`.
 - The coordinator is not started when there is nothing to coordinate.
 - Per-repository failure reasons are reported separately, never collapsed.
@@ -971,3 +1022,27 @@ URL afterwards.
   into several MRs. JSON `description` stays a fallback for a run that wrote no
   file. Escaping long Markdown into a JSON string is what drove the agent to
   invent a draft file and assemble the JSON through a shell heredoc.
+
+## Step agents have no long-term memory (`tool-policy.ts`)
+
+`stepExcludeTools()` excludes `memory_*` in addition to `room_*`, so every
+pipeline agent (and devops) starts with `--exclude-tools room_*,memory_*`.
+Measured 2026-12-09: the memory tools themselves cost almost nothing (744 calls
+≈ 12.9 min across 507 sessions; 36 calls ≈ 1.8 min that day). The damage is the
+*content* a `memory_search` returns, not its latency: a refine search pulled an
+agent-authored "Standing doc rule from the user" out of the shared store and
+turned a two-sentence "check the docs for contradictions" iteration into a
+four-worker audit (99 min on one worker, 16 throwaway python scripts, 108M
+tokens). Workers also `memory_write` their own decisions back, so each iteration
+re-injects its self-made rules into the next refine as if they were user orders.
+Per-task state already lives in workspace files (`plan.md`,
+`.issue-stage-*.json`, the repo's own `AGENTS.md`), which are versioned and
+reviewed in the MR; the shared memory is a second, unreviewed copy that drifts.
+Interactive sessions keep memory; the pipeline does not read or write it.
+The same exclusion covers delegated children (`child-agents.ts`): the read-only
+roster (`recon`/`standards`/`spec`) previously banned `memory_write/forget/restore`
+but still allowed `memory_search`, and the `worker` child had no exclusions at
+all — so a step agent could delegate the memory read to a child and re-import the
+stale rules. Both now carry `memory_*`. The subagent extension's generic
+`CHILD_EXCLUDED_TOOLS` is left alone; the pipeline roster is the place that owns
+this policy.

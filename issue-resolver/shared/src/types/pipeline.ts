@@ -15,3 +15,8 @@ export type PipelineStep =
 export type StepModels = Partial<Record<PipelineStep, string>>;
 
 export type StepThinkingLevels = Partial<Record<PipelineStep, ThinkingLevel>>;
+
+export interface StepModelDefaults {
+  stepModels: StepModels;
+  stepThinkingLevels: StepThinkingLevels;
+}

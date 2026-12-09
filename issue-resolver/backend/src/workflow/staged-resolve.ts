@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type {
   NormalizedStage,
   SessionStats,
@@ -22,6 +24,7 @@ import { readStageOutcomes } from './stage-outcomes';
 import { claimStageRun, stagePlanSignature } from './stage-run';
 import {
   abortedResolveResult,
+  completedWorkerSummary,
   coordinatorAgent,
   refusedResolveResult,
   runAgent,
@@ -33,6 +36,24 @@ import {
 import type { StagedResolveInput, StagedResolveOptions } from './staged-resolve/types';
 
 export type { StagedResolveInput, StagedResolveOptions } from './staged-resolve/types';
+
+function resumableWorkers(
+  options: StagedResolveOptions,
+  stage: NormalizedStage,
+  workItems: WorkerTask[],
+): Map<number, string> {
+  const done = new Map<number, string>();
+  if (options.resumeWorkers !== true || !options.hostWorkspaceDir) return done;
+  for (const item of workItems) {
+    const summary = completedWorkerSummary(
+      options.hostWorkspaceDir,
+      stage.index,
+      item.index + 1,
+    );
+    if (summary !== null) done.set(item.index, summary);
+  }
+  return done;
+}
 
 export async function runStagedResolve(
   pi: PiRunner,
@@ -66,6 +87,26 @@ export async function runStagedResolve(
     return result.aborted === true;
   };
 
+  const workerBrief = (stageIndex: number, worker: number): string | null => {
+    if (!options.hostWorkspaceDir || options.iterationNumber == null) {
+      return null;
+    }
+    try {
+      const text = readFileSync(
+        join(
+          options.hostWorkspaceDir,
+          'iterations',
+          String(options.iterationNumber),
+          `brief-s${stageIndex}-w${worker}.md`,
+        ),
+        'utf8',
+      );
+      return text.trim() ? text : null;
+    } catch {
+      return null;
+    }
+  };
+
   for (const stage of stages) {
     if (stage.index < resume.resumeIndex) continue;
     options.onStageStart?.(stage.executors, stage.index);
@@ -73,21 +114,28 @@ export async function runStagedResolve(
       const workItems: WorkerTask[] = stage.decomposition.map(
         (task, index) => ({ index, task }),
       );
-      const jobs: WorkerJob[] = workItems.map((item) => {
-        const agent = workerAgent(options.stepRunId, item.index, stage);
-        return {
-          stepRunId: agent.id,
-          agent,
-          item,
-          prompt: buildStageWorkerPrompt(
-            input,
-            stage,
+      const done = resumableWorkers(options, stage, workItems);
+      const jobs: WorkerJob[] = workItems
+        .filter((item) => !done.has(item.index))
+        .map((item) => {
+          const agent = workerAgent(options.stepRunId, item.index, stage);
+          return {
+            stepRunId: agent.id,
+            agent,
             item,
-            stage.executors,
-            singleWave,
-          ),
-        };
-      });
+            prompt: buildStageWorkerPrompt(
+              {
+                ...input,
+                refinedPlan:
+                  workerBrief(stage.index, item.index + 1) ?? input.refinedPlan,
+              },
+              stage,
+              item,
+              stage.executors,
+              singleWave,
+            ),
+          };
+        });
 
       const workers = await runWorkersParallel(
         pi,
@@ -101,14 +149,21 @@ export async function runStagedResolve(
         return abortedResolveResult();
       }
 
-      const summaries: WorkerSummary[] = workers.map((worker, index) => ({
-        index: index + 1,
-        summary: stageOutcome(
-          worker,
-          options.hostWorkspaceDir,
-          `.issue-stage-${stage.index}-worker-${index + 1}`,
-        ),
-      }));
+      let ran = 0;
+      const summaries: WorkerSummary[] = workItems.map((item) => {
+        const kept = done.get(item.index);
+        return {
+          index: item.index + 1,
+          summary:
+            kept !== undefined
+              ? kept
+              : stageOutcome(
+                  workers[ran++],
+                  options.hostWorkspaceDir,
+                  `.issue-stage-${stage.index}-worker-${item.index + 1}`,
+                ),
+        };
+      });
 
       if (singleWave) {
         waveWorkers = summaries;

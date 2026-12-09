@@ -19,9 +19,7 @@ export const READ_ONLY_CHILD_EXCLUDES = [
   'agent-browser',
   'mcp__chrome_devtools__*',
   'pi_lens_activate_tools',
-  'memory_write',
-  'memory_forget',
-  'memory_restore',
+  'memory_*',
   'scratchpad',
 ].join(',');
 
@@ -41,6 +39,7 @@ const RECON: ChildAgent = {
 const WORKER: ChildAgent = {
   name: 'worker',
   description: 'General-purpose implementation child with the full toolset. Give it a disjoint file set.',
+  excludeTools: 'memory_*',
 };
 
 const STANDARDS: ChildAgent = {

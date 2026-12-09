@@ -1,6 +1,6 @@
 import { StepRunStatus, TaskStatus } from '@issue-resolver/shared';
 
-import { and, eq, inArray, isNotNull, or } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, notInArray, or } from 'drizzle-orm';
 import type { Db } from './client';
 import { issues, iterations, stepRuns } from './schema';
 import { nowIso } from './rows';
@@ -12,13 +12,39 @@ const INTERRUPTED_STEP_STATUSES: StepRunStatus[] = [
   StepRunStatus.needs_input,
 ];
 
-export function reconcileInterruptedRuns(db: Db): void {
+export interface ReconcileOptions {
+  leaveOrphanedIterations?: boolean;
+}
+
+export function reconcileInterruptedRuns(
+  db: Db,
+  options?: ReconcileOptions,
+): void {
   const now = nowIso();
+  const leaveOrphans = options?.leaveOrphanedIterations === true;
+
+  const orphanedIterationIds = db
+    .select({ id: iterations.id })
+    .from(iterations)
+    .where(inArray(iterations.status, [TaskStatus.running, TaskStatus.preparing]));
+  const interruptedStepWhere = leaveOrphans
+    ? and(
+        inArray(stepRuns.status, INTERRUPTED_STEP_STATUSES),
+        or(
+          notInArray(stepRuns.status, [
+            StepRunStatus.running,
+            StepRunStatus.pending,
+          ]),
+          isNull(stepRuns.iteration_id),
+          notInArray(stepRuns.iteration_id, orphanedIterationIds),
+        ),
+      )
+    : inArray(stepRuns.status, INTERRUPTED_STEP_STATUSES);
 
   const interrupted = db
     .select({ id: stepRuns.id })
     .from(stepRuns)
-    .where(inArray(stepRuns.status, INTERRUPTED_STEP_STATUSES))
+    .where(interruptedStepWhere)
     .all();
 
   if (interrupted.length > 0) {
@@ -28,20 +54,25 @@ export function reconcileInterruptedRuns(db: Db): void {
         feedback: 'interrupted by server restart',
         updated_at: now,
       })
-      .where(inArray(stepRuns.status, INTERRUPTED_STEP_STATUSES))
+      .where(interruptedStepWhere)
       .run();
   }
+
+  const interruptedIterationWhere = leaveOrphans
+    ? and(
+        eq(iterations.status, TaskStatus.pending),
+        eq(issues.status, TaskStatus.preparing),
+      )
+    : or(
+        inArray(iterations.status, [TaskStatus.running, TaskStatus.preparing]),
+        and(eq(iterations.status, TaskStatus.pending), eq(issues.status, TaskStatus.preparing)),
+      );
 
   const interruptedIterations = db
     .select({ id: iterations.id, issueId: iterations.issue_id })
     .from(iterations)
     .innerJoin(issues, eq(issues.id, iterations.issue_id))
-    .where(
-      or(
-        inArray(iterations.status, [TaskStatus.running, TaskStatus.preparing]),
-        and(eq(iterations.status, TaskStatus.pending), eq(issues.status, TaskStatus.preparing)),
-      ),
-    )
+    .where(interruptedIterationWhere)
     .all();
 
   if (interruptedIterations.length > 0) {

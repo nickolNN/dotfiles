@@ -6,10 +6,12 @@ import type {
   ThinkingLevel,
 } from '@issue-resolver/shared';
 import type { GitPrepareResult } from '../git/service';
+import type { ModelSource } from '../models/source';
 import type { DevopsSettings, WorkflowCore } from './run-deps';
 
 export interface IterationRunDeps extends WorkflowCore, DevopsSettings {
   mrToken?: string;
+  modelSource?: ModelSource;
 }
 
 export interface RunIssueIterationInput {

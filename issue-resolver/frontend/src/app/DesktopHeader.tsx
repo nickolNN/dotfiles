@@ -91,7 +91,7 @@ export default function DesktopHeader({
           <span
             data-testid="live-streams-total"
             className="ml-auto mr-3 whitespace-nowrap text-xs text-[#00B4FF]"
-            title={`Живых потоков LLM по всем задачам: ${liveStreams}. Наблюдение по событиям инструментов, не квота.`}
+            title={`Живых потоков LLM по всем задачам: ${liveStreams}. Наблюдение по событиям инструментов, не квота. Субагенты засчитываются по числу запущенных, которое сообщает делегирующий вызов.`}
           >
             ⇶ {liveStreams}
           </span>

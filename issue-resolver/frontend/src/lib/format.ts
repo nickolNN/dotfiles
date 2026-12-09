@@ -51,6 +51,15 @@ export function formatFileSize(bytes: number): string {
   return `${mb < 10 ? mb.toFixed(1) : Math.round(mb)} МБ`;
 }
 
+export function formatFileCount(count: number): string {
+  const mod100 = count % 100;
+  const mod10 = count % 10;
+  if (mod100 >= 11 && mod100 <= 14) return `${count} файлов`;
+  if (mod10 === 1) return `${count} файл`;
+  if (mod10 >= 2 && mod10 <= 4) return `${count} файла`;
+  return `${count} файлов`;
+}
+
 export function formatCompactionTokens(value: number | null): string {
   if (value === null || !Number.isFinite(value) || value <= 0) return '—';
   return formatTokens(value, { keepZeroFraction: true });

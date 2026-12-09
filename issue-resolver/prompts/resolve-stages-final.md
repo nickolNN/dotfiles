@@ -25,11 +25,6 @@ passed. You are also the one who writes the deliverable.
 Read the full files listed above in the working folder — the summaries are a map,
 the files are the truth.
 
-## Stage memory
-
-Read the `[[stage-N]]` entries of the earlier stages before you integrate, and
-record `[[resolve]]` when the step is finished. The step verdict is not in memory: it lives in `.issue-step-result.json`.
-
 ## Your job
 
 1. Integrate the stage outcomes and resolve the conflicts between stages

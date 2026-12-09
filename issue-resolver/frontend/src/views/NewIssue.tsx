@@ -2,7 +2,7 @@ import type { Issue } from '@issue-resolver/shared';
 import IssueForm from '../components/IssueForm';
 import QueryBoundary from '../components/QueryBoundary';
 import { messageOf } from '../lib/errors';
-import { useCreateIssue } from '../stores/queries';
+import { useCreateIssue, useStepModelDefaults } from '../stores/queries';
 
 interface NewIssueProps {
   onCreated?: (issue: Issue) => void;
@@ -19,6 +19,7 @@ export default function NewIssue(props: NewIssueProps) {
 
 function NewIssueView({ onCreated, onBack }: NewIssueProps) {
   const createMutation = useCreateIssue();
+  const defaultsQuery = useStepModelDefaults();
 
   const error = createMutation.error
     ? messageOf(createMutation.error)
@@ -26,6 +27,8 @@ function NewIssueView({ onCreated, onBack }: NewIssueProps) {
 
   return (
     <IssueForm
+      defaultStepModels={defaultsQuery.data?.stepModels}
+      defaultStepThinkingLevels={defaultsQuery.data?.stepThinkingLevels}
       onSubmit={async (payload, files) => {
         const issue = await createMutation.mutateAsync({
           request: payload,

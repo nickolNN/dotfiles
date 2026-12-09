@@ -14,6 +14,8 @@ export interface StagedResolveInput extends StagePromptInput {
 
 export interface StagedResolveOptions {
   hostWorkspaceDir?: string;
+  resumeWorkers?: boolean;
+  iterationNumber?: number;
   model?: string;
   thinkingLevel?: string;
   cwd?: string;

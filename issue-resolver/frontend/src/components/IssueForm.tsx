@@ -31,6 +31,8 @@ export default function IssueForm(props: IssueFormProps) {
 
 function IssueFormView({
   initialData,
+  defaultStepModels,
+  defaultStepThinkingLevels,
   onSubmit,
   submitLabel = 'Запустить',
   showSaveButton = true,
@@ -89,9 +91,10 @@ function IssueFormView({
     updateStepThinkingLevel,
     togglePrRepo,
   } = usePipelineSteps({
-    models,
     initialSteps: initialData?.pipelineSteps ?? [PipelineStep.resolve],
     initialStepModels: initialData?.stepModels,
+    presetStepModels: initialData ? undefined : defaultStepModels,
+    presetStepThinkingLevels: initialData ? undefined : defaultStepThinkingLevels,
     initialStepThinkingLevels: initialData?.stepThinkingLevels,
     initialPrRepoIds: (initialData?.repositories ?? [])
       .filter((repository) => repository.create_mr && repository.repo_id)

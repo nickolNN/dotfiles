@@ -19,8 +19,10 @@ import {
   getIterations,
   getRepositories,
   getStepRuns,
+  getStepModelDefaults,
   getTags,
   setHostname,
+  setStepModelDefaults,
   updateRepository,
   updateTag,
 } from '../api/client';
@@ -95,6 +97,24 @@ export { useModels } from '../hooks/useModels';
 export function useSaveHostname() {
   return useMutation({
     mutationFn: setHostname,
+  });
+}
+
+export function useStepModelDefaults() {
+  return useQuery({
+    queryKey: queryKeys.stepModelDefaults,
+    queryFn: getStepModelDefaults,
+    staleTime: 60_000,
+  });
+}
+
+export function useSaveStepModelDefaults() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: setStepModelDefaults,
+    onSuccess: (_result, defaults) => {
+      qc.setQueryData(queryKeys.stepModelDefaults, defaults);
+    },
   });
 }
 

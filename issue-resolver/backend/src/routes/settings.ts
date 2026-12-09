@@ -17,7 +17,12 @@ import {
 import {
   startRetroRunRequestSchema,
   updateHostnameRequestSchema,
+  updateStepModelsRequestSchema,
 } from '../validation';
+import {
+  DEFAULT_STEP_MODELS_KEY,
+  readStepModelDefaults,
+} from '../workflow/step-model-defaults';
 import { parseBody } from './parse-body';
 import { conflict, notFound } from './params';
 
@@ -25,6 +30,7 @@ const API_PATH = '/issue-resolver/api/v1';
 const HOSTNAME_KEY = 'hostname';
 const HOSTNAME_PATH = `${API_PATH}/settings/hostname`;
 const RETRO_PATH = `${API_PATH}/settings/retro`;
+const STEP_MODELS_PATH = `${API_PATH}/settings/step-models`;
 
 export async function settingsRoutes(
   app: FastifyInstance,
@@ -40,6 +46,28 @@ export async function settingsRoutes(
     if (!parsed.ok) return parsed.reply;
     setSetting(db, HOSTNAME_KEY, parsed.data.hostname);
     return { hostname: parsed.data.hostname };
+  });
+
+  app.get(STEP_MODELS_PATH, async () => {
+    const defaults = readStepModelDefaults(db);
+    return {
+      step_models: defaults.stepModels,
+      step_thinking_levels: defaults.stepThinkingLevels,
+    };
+  });
+
+  app.put(STEP_MODELS_PATH, async (request, reply) => {
+    const parsed = parseBody(reply, updateStepModelsRequestSchema, request.body);
+    if (!parsed.ok) return parsed.reply;
+    const defaults = {
+      stepModels: parsed.data.step_models,
+      stepThinkingLevels: parsed.data.step_thinking_levels ?? {},
+    };
+    setSetting(db, DEFAULT_STEP_MODELS_KEY, JSON.stringify(defaults));
+    return {
+      step_models: defaults.stepModels,
+      step_thinking_levels: defaults.stepThinkingLevels,
+    };
   });
 
   app.post(RETRO_PATH, async (request, reply) => {

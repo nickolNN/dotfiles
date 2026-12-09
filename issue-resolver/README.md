@@ -208,6 +208,8 @@ same-origin POST, поэтому `isSameOrigin` сравнивает host:port �
 | `DELETE /tags/:id` | — | `204` / `404`; связи `tag_repositories` снимаются каскадом |
 | `GET /settings/hostname` | — | `{ hostname }` (пустая строка, если не задан) |
 | `PUT /settings/hostname` | `{ hostname }` (≤ 100 символов) | `{ hostname }` / `400 { error }` |
+| `GET /settings/step-models` | — | `{ step_models, step_thinking_levels }` — сохранённые модели и thinking шагов по умолчанию (пустые карты, если не заданы) |
+| `PUT /settings/step-models` | `{ step_models, step_thinking_levels? }` (шаг → полный `provider/id` модели; шаг → уровень размышления; пустые карты очищают значения) | `{ step_models, step_thinking_levels }` / `400 { error }` |
 | `POST /settings/retro` | `{ model?, thinking_level?, session_limit?, instructions? }` (JSON; `thinking_level` — `off…max`, `session_limit` 1–50, `instructions` ≤ 4000) | `202 RetroRun` (`status: 'running'`, прогон идёт в фоне) / `400 { error }` / `409 { error, id }`, если прогон уже идёт / `503 { error }`, если запуск не сконфигурирован. Живой вывод — SSE `log`/`step_event`/`step_status` с `issueId: '__settings__'` и `stepRunId` = id прогона (глобальный поток `GET /stream`) |
 | `GET /settings/retro` | — | `{ runs: RetroRun[] }` (последние 20, новые первыми) |
 | `POST /settings/retro/:id/abort` | — | `202 { ok: true }` — останавливает идущий прогон (SIGKILL сессии), строка получает `status: 'failed'`, `error: 'прогон остановлен оператором'` / `404 { error }` / `409 { error }` — прогон уже завершён / `503 { error }` — сессия недоступна |

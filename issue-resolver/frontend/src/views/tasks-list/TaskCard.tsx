@@ -145,7 +145,7 @@ export default function TaskCard({
                   <span
                     data-testid="live-streams-badge"
                     className="mt-1 ml-2 inline-flex items-center gap-1 text-[#00B4FF] text-[11px]"
-                    title={`Живых потоков LLM сейчас: ${issue.liveStreams}. Наблюдение по событиям инструментов, не квота.`}
+                    title={`Живых потоков LLM сейчас: ${issue.liveStreams}. Наблюдение по событиям инструментов, не квота. Субагенты засчитываются по числу запущенных, которое сообщает делегирующий вызов.`}
                   >
                     ⇶ {issue.liveStreams}
                   </span>

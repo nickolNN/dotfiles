@@ -1,13 +1,16 @@
 import type { FastifyInstance } from 'fastify';
 import { and, eq, inArray } from 'drizzle-orm';
-import { isIterationTerminal, StepRunStatus, TaskStatus } from '@issue-resolver/shared';
+import { isIterationTerminal, PipelineStep, StepRunStatus, TaskStatus } from '@issue-resolver/shared';
 import type { Db } from '../../db/client';
 import { recordQuestionAnswer } from '../../repositories/question-answers.repo';
 import { issues, iterations, stepRuns } from '../../db/schema';
 import type { UiResponsePayload } from '../../pi/session-registry';
 import type { SseHub } from '../../sse/hub';
 import { startNextPendingIteration } from '../../workflow/iteration-queue';
-import { resumeNeedsInputIteration } from '../../workflow/iteration-resume';
+import {
+  resumeFailedIteration,
+  resumeNeedsInputIteration,
+} from '../../workflow/iteration-resume';
 import { ITERATIONS_PATH, type StreamDeps } from './contracts';
 import { badRequest, conflict, notFound } from '../params';
 import { nowIso } from '../../db/rows';
@@ -108,6 +111,51 @@ export function registerIterationControls(
       return { ok: true };
     },
   );
+
+  app.post<{
+    Params: { id: string };
+    Body: { fromStep?: unknown; feedback?: unknown };
+  }>(`${ITERATIONS_PATH}/:id/resume`, async (request, reply) => {
+    const raw = request.body?.fromStep;
+    const fromStep =
+      typeof raw === 'string' &&
+      (Object.values(PipelineStep) as string[]).includes(raw)
+        ? (raw as PipelineStep)
+        : null;
+    if (fromStep === null) {
+      return badRequest(reply, 'fromStep must be a pipeline step');
+    }
+    const feedback =
+      typeof request.body?.feedback === 'string' ? request.body.feedback : null;
+    const iteration = db
+      .select()
+      .from(iterations)
+      .where(eq(iterations.id, request.params.id))
+      .get();
+    const resumable =
+      iteration &&
+      (iteration.status === TaskStatus.failed ||
+        iteration.status === TaskStatus.cancelled) &&
+      db
+        .select({ id: issues.id })
+        .from(issues)
+        .where(eq(issues.id, iteration.issue_id))
+        .get();
+    if (!resumable) return conflict(reply, 'iteration is not failed');
+    void resumeFailedIteration(
+      db,
+      app.iterationRunDeps,
+      request.params.id,
+      fromStep,
+      feedback,
+    ).catch((error) =>
+      console.error(
+        `[resume] resumeFailedIteration failed for iteration ${request.params.id}`,
+        error,
+      ),
+    );
+    return { ok: true };
+  });
 
   app.post<{
     Params: { id: string };

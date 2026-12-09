@@ -11,7 +11,7 @@ export const PIPELINE_STEPS = [
 
 const STEP_MODEL_KEYS = [...PIPELINE_STEPS, PipelineStep.report] as const;
 
-const stepModelsSchema = z.record(z.enum(STEP_MODEL_KEYS), z.string());
+export const stepModelsSchema = z.record(z.enum(STEP_MODEL_KEYS), z.string());
 
 const selectedStepsSchema = z
   .array(z.enum(PIPELINE_STEPS))
@@ -220,6 +220,16 @@ export const createTagRequestSchema = z.object({
 
 export const updateHostnameRequestSchema = z.object({
   hostname: z.string().max(100, 'hostname не длиннее 100 символов'),
+});
+
+export const stepModelDefaultsSchema = z.object({
+  stepModels: stepModelsSchema,
+  stepThinkingLevels: stepThinkingLevelsSchema,
+});
+
+export const updateStepModelsRequestSchema = z.object({
+  step_models: stepModelsSchema,
+  step_thinking_levels: stepThinkingLevelsSchema,
 });
 
 export const startRetroRunRequestSchema = z.object({

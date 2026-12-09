@@ -116,7 +116,7 @@ session two 12 s children overlapped for 11.59 s of a 12.42 s wall-clock.
 The per-file audit is condensed in §3. The classes matter more than the instances.
 
 **L1. Tooling claims injected everywhere are false for a child.**
-`SHARED_FRAGMENTS = ['step-scope.md','capabilities.md','memory-rules.md']`
+`SHARED_FRAGMENTS = ['step-scope.md','capabilities.md']`
 (`fragments.ts:218`) goes into every step; `lens.md` into every code step;
 `{{SKILL_ROUTING}}` into every stage role; `CODEMODE_DIRECTIVE` into the system
 append. Verified: a child has none of these tools.
@@ -157,7 +157,6 @@ YOURSELF prose).
 | --- | --- | --- |
 | capabilities.md | B, M | :3 prefer `codemode`; :20 web-search MCP |
 | lens.md | B, M | :3 "pi-lens tools are in this session"; :6 forbids grep fallback |
-| memory-rules.md | B, M | :33 `memory_search`; :7-20 write directives |
 | output-contract.md | R, M | :46 "Resolve it yourself"; :1 result file ownership |
 | resolve-tdd.md | M | :9 assumes the child holds the plan |
 | stage-outcome.md | R | :3 stage hand-off is the stage agent's file |

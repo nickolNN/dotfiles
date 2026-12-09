@@ -3,17 +3,34 @@ import {
   addDelegatedUsage,
   agentKeyOf,
   applyAgentSeen,
+  applyDelegationProgress,
   applyIssueRunning,
+  applySessionEvent,
   applyToolResult,
   applyToolUse,
   clearDelegated,
   countStreams,
   parseExecutors,
+  parseRunningChildren,
+  runningChildren,
   totalStreams,
   type LiveStreams,
 } from './live-streams';
+import type { DelegatedChildState } from '@issue-resolver/shared';
 
 const KEY = agentKeyOf('run-1', 'agent-1');
+
+const childState = (over: Partial<DelegatedChildState>): DelegatedChildState => ({
+  agent: 'ir-recon',
+  status: 'running',
+  turns: 5,
+  outputTokens: 1200,
+  contextTokens: 9000,
+  model: null,
+  task: 'task text',
+  lastText: '',
+  ...over,
+});
 
 describe('live streams', () => {
   it('counts a generating agent as one stream', () => {
@@ -31,6 +48,151 @@ describe('live streams', () => {
     let state = applyAgentSeen({}, 'issue-1', KEY);
     state = applyToolUse(state, 'issue-1', KEY, 'subagent');
     expect(countStreams(state['issue-1'])).toBe(1);
+  });
+
+  it('counts the children a delegation reports as running', () => {
+    let state = applyToolUse({}, 'issue-1', KEY, 'subagent');
+    state = applyDelegationProgress(
+      state,
+      'issue-1',
+      KEY,
+      'Parallel: 0/3 done, 3 running, 0 pending...',
+    );
+    expect(countStreams(state['issue-1'])).toBe(3);
+  });
+
+  it('follows the reported children down as they finish', () => {
+    let state = applyToolUse({}, 'issue-1', KEY, 'subagent');
+    state = applyDelegationProgress(
+      state,
+      'issue-1',
+      KEY,
+      'Parallel: 2/3 done, 1 running, 0 pending...',
+    );
+    expect(countStreams(state['issue-1'])).toBe(1);
+    state = applyDelegationProgress(
+      state,
+      'issue-1',
+      KEY,
+      'Parallel: 3/3 done, 0 running, 0 pending...',
+    );
+    expect(countStreams(state['issue-1'])).toBe(0);
+  });
+
+  it('keeps one stream when the mode narrates no child count', () => {
+    let state = applyToolUse({}, 'issue-1', KEY, 'subagent');
+    state = applyDelegationProgress(state, 'issue-1', KEY, '(running...)');
+    expect(countStreams(state['issue-1'])).toBe(1);
+  });
+
+  it('ignores progress from an agent that is not delegating', () => {
+    const state = applyToolUse({}, 'issue-1', KEY, 'bash');
+    expect(
+      applyDelegationProgress(
+        state,
+        'issue-1',
+        KEY,
+        'Parallel: 0/3 done, 3 running, 0 pending...',
+      ),
+    ).toBe(state);
+  });
+
+  it('reuses state when the reported count did not move', () => {
+    let state = applyToolUse({}, 'issue-1', KEY, 'subagent');
+    state = applyDelegationProgress(
+      state,
+      'issue-1',
+      KEY,
+      'Parallel: 1/4 done, 3 running, 0 pending...',
+    );
+    expect(
+      applyDelegationProgress(
+        state,
+        'issue-1',
+        KEY,
+        'Parallel: 2/4 done, 3 running, 0 pending...',
+      ),
+    ).toBe(state);
+  });
+
+  it('resets the child count when the delegation returns', () => {
+    let state = applyToolUse({}, 'issue-1', KEY, 'subagent');
+    state = applyDelegationProgress(
+      state,
+      'issue-1',
+      KEY,
+      'Parallel: 0/3 done, 3 running, 0 pending...',
+    );
+    state = applyToolResult(state, 'issue-1', KEY);
+    expect(countStreams(state['issue-1'])).toBe(1);
+  });
+
+  it('raises the count through a session event of a delegated tool', () => {
+    let state = applySessionEvent({}, 'issue-1', KEY, {
+      type: 'tool_use',
+      toolCallId: 'call-1',
+      toolName: 'subagent',
+      args: {},
+    });
+    state = applySessionEvent(state, 'issue-1', KEY, {
+      type: 'tool_update',
+      toolCallId: 'call-1',
+      toolName: 'subagent',
+      partialText: 'Parallel: 0/3 done, 3 running, 0 pending...',
+    });
+    expect(totalStreams(state)).toBe(3);
+  });
+
+  it('parses the running count out of a narration line', () => {
+    expect(
+      parseRunningChildren('Parallel: 2/3 done, 1 running, 0 pending...'),
+    ).toBe(1);
+    expect(
+      parseRunningChildren('Parallel: 0/3 done, 0 running, 3 pending...'),
+    ).toBe(0);
+    expect(parseRunningChildren('(running...)')).toBeNull();
+  });
+
+  it('prefers the roster over the narrated line', () => {
+    expect(
+      runningChildren(
+        {
+          mode: 'parallel',
+          dropped: 0,
+          children: [
+            childState({ status: 'running' }),
+            childState({ agent: 'ir-viewer', status: 'completed' }),
+            childState({ agent: 'ir-spec', status: 'pending' }),
+          ],
+        },
+        'Parallel: 1/3 done, 1 running, 1 pending...',
+      ),
+    ).toBe(1);
+  });
+
+  it('raises the count through a roster carried by a session event', () => {
+    let state = applySessionEvent({}, 'issue-1', KEY, {
+      type: 'tool_use',
+      toolCallId: 'call-1',
+      toolName: 'subagent',
+      args: {},
+    });
+    state = applySessionEvent(state, 'issue-1', KEY, {
+      type: 'tool_update',
+      toolCallId: 'call-1',
+      toolName: 'subagent',
+      partialText: 'Parallel: 0/3 done, 3 running, 0 pending...',
+      delegation: {
+        mode: 'parallel',
+        dropped: 0,
+        children: [
+          childState({}),
+          childState({ agent: 'ir-viewer' }),
+          childState({ agent: 'ir-spec' }),
+        ],
+      },
+    });
+    expect(totalStreams(state)).toBe(3);
   });
 
   it('returns the agent to generating when the tool finishes', () => {

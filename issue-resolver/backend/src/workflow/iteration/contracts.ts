@@ -13,7 +13,6 @@ import type {
   TaskStatus,
   ThinkingLevel,
 } from '@issue-resolver/shared';
-import type { ContainerController } from '../../docker/controller';
 import type { GitPrepareResult } from '../../git/service';
 import type { WorkflowCore } from '../run-deps';
 
@@ -45,7 +44,7 @@ export type QuestionStatus = Extract<TaskStatus, 'question' | 'running'>;
 
 export interface IterationResume {
   fromStep: PipelineStep;
-  feedback: string;
+  feedback: string | null;
   plan: string | null;
   execution: ExecutionPlan | null;
 }
@@ -79,6 +78,7 @@ export interface RunIterationInput {
     desiredResult?: DesiredResult;
   };
   iteration: Iteration;
+  initialAttempts?: Partial<Record<PipelineStep, number>>;
   repositories: {
     id: string;
     repository_url: string;

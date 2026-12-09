@@ -2,7 +2,6 @@ import type { ExecutionPlan, StepReport } from '@issue-resolver/shared';
 import { PipelineStep, SessionNoticeLevel } from '@issue-resolver/shared';
 import {
   MAX_SELF_RETRIES,
-  REFINED_PLAN_CHAR_LIMIT,
   executionPlanProblem,
 } from '@issue-resolver/shared';
 import type { WorkflowDeps } from './contracts';
@@ -57,13 +56,13 @@ function truncationNotice(
 ): string {
   const outside = expandedPlan.omitted;
   if (outside.length === 0) {
-    return `plan.md длиннее ${REFINED_PLAN_CHAR_LIMIT} символов — в промпт исполнителя вошла шапка брифа до границы раздела, остальное он читает из plan.md.`;
+    return `В промпт исполнителя вошла шапка plan.md до границы раздела; остальное он читает из plan.md.`;
   }
   const listed = `${outside
     .slice(0, 3)
     .map((title) => `«${title}»`)
     .join(', ')}${outside.length > 3 ? ' и другие' : ''}`;
-  return `plan.md длиннее ${REFINED_PLAN_CHAR_LIMIT} символов — в промпт исполнителя вошла шапка брифа до границы раздела; вне промпта ${outside.length} раздел(ов): ${listed}, остальное исполнитель читает из plan.md.`;
+  return `В промпт исполнителя вошла шапка plan.md до границы раздела; вне промпта ${outside.length} раздел(ов): ${listed}; остальное исполнитель читает из plan.md.`;
 }
 
 export async function applyRefineReport(

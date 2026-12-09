@@ -25,11 +25,6 @@ Stage {{STAGE_INDEX}} task: {{STAGE_TASK}}
 
 {{DOWNSTREAM_AWARENESS}}
 
-## Stage memory
-
-Read earlier `[[stage-N]]` entries before you start, and record your own as the
-memory rules below say. No verdict goes to memory.
-
 ## Your job
 
 1. Do the stage task above — the whole stage is yours.

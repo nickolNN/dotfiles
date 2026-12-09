@@ -220,7 +220,6 @@ export function grouped(value: number): string {
 const SHARED_FRAGMENTS = [
   'step-scope.md',
   'capabilities.md',
-  'memory-rules.md',
   'delegation.md',
 ];
 

@@ -6,7 +6,6 @@ import {
   canStartIteration,
   isIterationActive,
   type CreateIterationRequest,
-  type ModelDescriptor,
   type StepModels,
   type StepThinkingLevels,
 } from "@issue-resolver/shared";
@@ -59,7 +58,6 @@ function pickStepValues<T>(
 interface UseIterationFormInput {
   issueId: string | null | undefined;
   state: LoadState;
-  models: ModelDescriptor[];
   setState: Dispatch<SetStateAction<LoadState>>;
   onCreated: () => void;
 }
@@ -67,7 +65,6 @@ interface UseIterationFormInput {
 export function useIterationForm({
   issueId,
   state,
-  models,
   setState,
   onCreated,
 }: UseIterationFormInput) {
@@ -100,7 +97,6 @@ export function useIterationForm({
     updateStepThinkingLevel,
     togglePrRepo,
   } = usePipelineSteps({
-    models,
     initialSteps: ["resolve"],
     prAvailable:
       state.status === AsyncStateStatus.ready && state.data.issue.repositories.length > 0,

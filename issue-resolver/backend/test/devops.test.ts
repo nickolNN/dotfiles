@@ -573,7 +573,7 @@ describe('PiDevOpsAgent', () => {
       'DIR=/workspaces/issue-1/app NAME=app',
     );
     expect(pi.calls[0].prompt).toContain('One step, one axis');
-    expect(pi.calls[0].prompt).toContain('## Memory');
+    expect(pi.calls[0].prompt).not.toContain('## Memory');
     expect(pi.calls[0].prompt).not.toContain('Output contract');
     expect(pi.calls[0].options?.cwd).toBe('/workspaces/issue-1');
     expect(pi.calls[0].options?.systemAppend).toContain(

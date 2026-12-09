@@ -19,6 +19,7 @@ import {
   isCompactionReason,
   isDialogMethod,
   isSummarizationSource,
+  subagentDelegation,
   toolResultText,
   type RpcEvent,
 } from './rpc-events';
@@ -190,11 +191,13 @@ export function mapStatelessEvent(event: RpcEvent): SessionEvent | null {
   }
 
   if (event.type === 'tool_execution_update') {
+    const delegation = subagentDelegation(event.partialResult);
     return {
       type: 'tool_update',
       toolCallId: String(event.toolCallId ?? ''),
       toolName: String(event.toolName ?? ''),
       partialText: toolResultText(event.partialResult),
+      ...(delegation ? { delegation } : {}),
     };
   }
 
