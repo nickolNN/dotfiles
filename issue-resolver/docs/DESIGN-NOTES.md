@@ -397,6 +397,17 @@ URL afterwards.
   the other produces events that look valid and render nothing.
 - The response flushes its first byte explicitly, or a proxy buffers headers and
   `EventSource` never opens.
+- A backend restart leaves the vite proxy connection half-open: the browser-side
+  TCP stays alive, `EventSource` stays OPEN and receives nothing, no error ever
+  fires. Every SSE response therefore writes a comment ping (`: ping`, 15 s,
+  `openSse`) to keep the proxy flushing, and the issue/agent subscribers run a
+  silence watchdog (`subscribeWithWatchdog`): comments never fire `onmessage`,
+  so 45 s without a message closes and recreates the `EventSource`, with
+  1/2/4/8 s capped backoff while still silent, reset on the first message.
+  Reconnect alone is not enough: events published during the dead window are
+  lost, so every recreation fires `onReconnect`, which bumps the refresh tick
+  and invalidates the issue, iterations and step-runs queries (and refetches
+  the agent list) to resync REST state.
 - Streams are filtered by agent/session id; a room event must not leak.
 - `stream: 'mr'` and `'stdout'|'stderr'` are separate channels. Synthetic run ids
   are `issue.<issueId>.devops` / `.report`, not `{issueId}/devops`. The run id and

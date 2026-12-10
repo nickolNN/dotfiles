@@ -44,6 +44,7 @@ export type SseCallbacks = {
   onIssueDeleting?(payload: IssueDeletingPayload, raw: SSEEvent): void;
   onIssueDeleted?(payload: IssueDeletedPayload, raw: SSEEvent): void;
   onContainerStats?(payload: ContainerStatsPayload, raw: SSEEvent): void;
+  onReconnect?(): void;
   onError?(err: unknown): void;
 };
 
@@ -56,5 +57,6 @@ export type AgentEventPayload = {
 export type AgentSseCallbacks = {
   onEvent?(payload: AgentEventPayload, raw?: SSEEvent): void;
   onStepStatus?(e: SSEEvent): void;
+  onReconnect?(): void;
   onError?(err: unknown): void;
 };

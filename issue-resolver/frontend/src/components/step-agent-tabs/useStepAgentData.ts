@@ -126,6 +126,10 @@ export function useStepAgentData({
         if (disposed) return;
         setPollTick((tick) => tick + 1);
       },
+      onReconnect: () => {
+        if (disposed) return;
+        setPollTick((tick) => tick + 1);
+      },
     });
 
     return () => {
