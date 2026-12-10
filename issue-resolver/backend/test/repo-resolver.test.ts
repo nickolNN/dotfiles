@@ -421,7 +421,8 @@ describe('BitbucketResolver', () => {
       .mockResolvedValueOnce(
         jsonResponse({ displayId: '_pi_write_test', id: 'refs/heads/_pi_write_test' }),
       )
-      .mockResolvedValueOnce(jsonResponse({}, 200));
+      .mockResolvedValueOnce(jsonResponse({}, 200))
+      .mockResolvedValueOnce(jsonResponse({ values: [] }));
     vi.stubGlobal('fetch', fetchMock);
     return fetchMock;
   }
@@ -617,7 +618,7 @@ describe('BitbucketResolver', () => {
     expect(fetchMock.mock.calls).toHaveLength(4);
   });
 
-  it('DELETE упал после успешного POST → всё равно writeAccess:true', async () => {
+  it('DELETE упал после успешного POST, ретрай успешен → writeAccess:true', async () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(jsonResponse(REPO_BODY))
@@ -626,7 +627,9 @@ describe('BitbucketResolver', () => {
       .mockResolvedValueOnce(
         jsonResponse({ displayId: '_pi_write_test', id: 'refs/heads/_pi_write_test' }),
       )
-      .mockRejectedValueOnce(new Error('network down'));
+      .mockRejectedValueOnce(new Error('network down'))
+      .mockResolvedValueOnce(jsonResponse({}, 200))
+      .mockResolvedValueOnce(jsonResponse({ values: [] }));
     vi.stubGlobal('fetch', fetchMock);
 
     const info = await new BitbucketResolver(
@@ -636,7 +639,151 @@ describe('BitbucketResolver', () => {
 
     expect(info.writeAccess).toBe(true);
     expect(fetchMock.mock.calls[4][1]).toMatchObject({ method: 'DELETE' });
-    expect(fetchMock.mock.calls).toHaveLength(5);
+    expect(fetchMock.mock.calls[5][1]).toMatchObject({ method: 'DELETE' });
+    expect(fetchMock.mock.calls).toHaveLength(7);
+  });
+
+  it('DELETE 500, ретрай ok → без предупреждения, writeAccess:true', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(REPO_BODY))
+      .mockResolvedValueOnce(jsonResponse({ displayId: 'main' }))
+      .mockResolvedValueOnce(jsonResponse({ values: [{ displayId: 'main' }] }))
+      .mockResolvedValueOnce(jsonResponse({}, 200))
+      .mockResolvedValueOnce(jsonResponse({}, 500))
+      .mockResolvedValueOnce(jsonResponse({}, 200))
+      .mockResolvedValueOnce(jsonResponse({ values: [] }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const info = await new BitbucketResolver(
+      'pat',
+      'bitbucket.company.com',
+    ).resolve('https://bitbucket.company.com/scm/project/repo.git');
+
+    expect(info.writeAccess).toBe(true);
+    expect(fetchMock.mock.calls[4][1]).toMatchObject({ method: 'DELETE' });
+    expect(fetchMock.mock.calls[5][1]).toMatchObject({ method: 'DELETE' });
+    expect(errSpy).not.toHaveBeenCalled();
+    errSpy.mockRestore();
+  });
+
+  it('DELETE 500 дважды → предупреждение с project/repo/branch, writeAccess:true', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(REPO_BODY))
+      .mockResolvedValueOnce(jsonResponse({ displayId: 'main' }))
+      .mockResolvedValueOnce(jsonResponse({ values: [{ displayId: 'main' }] }))
+      .mockResolvedValueOnce(jsonResponse({}, 200))
+      .mockResolvedValueOnce(jsonResponse({}, 500))
+      .mockResolvedValueOnce(jsonResponse({}, 500))
+      .mockResolvedValueOnce(jsonResponse({ values: [] }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const info = await new BitbucketResolver(
+      'pat',
+      'bitbucket.company.com',
+    ).resolve('https://bitbucket.company.com/scm/project/repo.git');
+
+    expect(info.writeAccess).toBe(true);
+    expect(fetchMock.mock.calls).toHaveLength(7);
+    expect(errSpy).toHaveBeenCalledTimes(1);
+    const warning = String(errSpy.mock.calls[0][0]);
+    expect(warning).toContain('project/repo');
+    expect(warning).toContain('_pi_write_test_');
+    errSpy.mockRestore();
+  });
+
+  it('sweep удаляет только _pi_write_test_* и считает удалённые (ретрай входит в счёт)', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          values: [
+            { displayId: '_pi_write_test_111' },
+            { displayId: 'main' },
+            { displayId: '_pi_write_test_222' },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(jsonResponse({}, 500))
+      .mockResolvedValueOnce(jsonResponse({}, 200))
+      .mockResolvedValueOnce(jsonResponse({}, 200));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const deleted = await new BitbucketResolver(
+      'pat',
+      'bitbucket.company.com',
+    ).sweepWriteTestBranches('project', 'repo');
+
+    expect(deleted).toBe(2);
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      'https://bitbucket.company.com/rest/api/1.0/projects/project/repos/repo/branches?limit=100&filterText=_pi_write_test_',
+    );
+    expect(fetchMock.mock.calls).toHaveLength(4);
+    expect(String(fetchMock.mock.calls[1][0])).toContain(
+      '/rest/branch-utils/1.0/projects/project/repos/repo/branches',
+    );
+    expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body))).toEqual({
+      name: 'refs/heads/_pi_write_test_111',
+    });
+    expect(JSON.parse(String(fetchMock.mock.calls[2][1]?.body))).toEqual({
+      name: 'refs/heads/_pi_write_test_111',
+    });
+    expect(JSON.parse(String(fetchMock.mock.calls[3][1]?.body))).toEqual({
+      name: 'refs/heads/_pi_write_test_222',
+    });
+    expect(errSpy).not.toHaveBeenCalled();
+    errSpy.mockRestore();
+  });
+
+  it('resolve подчищает оставшиеся _pi_write_test_* после пробы', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(REPO_BODY))
+      .mockResolvedValueOnce(jsonResponse({ displayId: 'main' }))
+      .mockResolvedValueOnce(jsonResponse({ values: [{ displayId: 'main' }] }))
+      .mockResolvedValueOnce(jsonResponse({}, 200))
+      .mockResolvedValueOnce(jsonResponse({}, 200))
+      .mockResolvedValueOnce(
+        jsonResponse({ values: [{ displayId: '_pi_write_test_999' }] }),
+      )
+      .mockResolvedValueOnce(jsonResponse({}, 200));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const info = await new BitbucketResolver(
+      'pat',
+      'bitbucket.company.com',
+    ).resolve('https://bitbucket.company.com/scm/project/repo.git');
+
+    expect(info.writeAccess).toBe(true);
+    expect(fetchMock.mock.calls).toHaveLength(7);
+    expect(fetchMock.mock.calls[6][1]).toMatchObject({ method: 'DELETE' });
+    expect(JSON.parse(String(fetchMock.mock.calls[6][1]?.body))).toEqual({
+      name: 'refs/heads/_pi_write_test_999',
+    });
+  });
+
+  it('сетевая ошибка списка в sweep не ломает resolve', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(REPO_BODY))
+      .mockResolvedValueOnce(jsonResponse({ displayId: 'main' }))
+      .mockResolvedValueOnce(jsonResponse({ values: [{ displayId: 'main' }] }))
+      .mockResolvedValueOnce(jsonResponse({}, 200))
+      .mockResolvedValueOnce(jsonResponse({}, 200))
+      .mockRejectedValueOnce(new Error('network down'));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const info = await new BitbucketResolver(
+      'pat',
+      'bitbucket.company.com',
+    ).resolve('https://bitbucket.company.com/scm/project/repo.git');
+
+    expect(info.writeAccess).toBe(true);
+    expect(fetchMock.mock.calls).toHaveLength(6);
   });
 
   it('сетевая ошибка при POST (fetch throws) → writeAccess:false', async () => {

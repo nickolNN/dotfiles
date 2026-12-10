@@ -802,6 +802,14 @@ URL afterwards.
   remote branch read goes through `readJson`/`fetchBranchList`, which return
   `null` for empty or non-JSON bodies. A declared default branch is trusted only
   when the list is unavailable; a successfully read empty list wins.
+- The write-access probe branch (`_pi_write_test_<ts>`) must not leak onto the
+  server: its DELETE is checked (`resp.ok`) and retried once, a still-failing
+  delete logs a `[repo-resolver]` warning naming host/project/repo/branch, and
+  every `resolve()` with write access then runs `sweepWriteTestBranches` to
+  delete leftovers from earlier crashes — best-effort, never failing the
+  resolve. `backend/scripts/cleanup-write-test-branches.ts` (tsx) sweeps all
+  distinct Bitbucket Server repos in `issue_repositories` once, for branches
+  leaked before this rule existed.
 
 ## 10. Tooling notes
 

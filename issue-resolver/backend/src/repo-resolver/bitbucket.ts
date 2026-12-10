@@ -47,6 +47,17 @@ function bitbucketRepo(value: unknown): BitbucketRepoResponse {
 const serverBase = (host: string, project: string, repo: string): string =>
   `https://${host}/rest/api/1.0/projects/${project}/repos/${repo}`;
 
+const WRITE_TEST_PREFIX = '_pi_write_test_';
+
+function displayIds(payload: unknown): string[] | undefined {
+  const values = asRecord(payload)?.values;
+  if (!Array.isArray(values)) return undefined;
+  return values.flatMap((entry) => {
+    const id = asRecord(entry)?.displayId;
+    return typeof id === 'string' ? [id] : [];
+  });
+}
+
 export class BitbucketResolver implements RepoResolver {
   constructor(
     private readonly token = '',
@@ -64,7 +75,7 @@ export class BitbucketResolver implements RepoResolver {
     repo: string,
     startPoint: string,
   ): Promise<boolean> {
-    const testBranch = `_pi_write_test_${Date.now()}`;
+    const testBranch = `${WRITE_TEST_PREFIX}${Date.now()}`;
     const base = serverBase(this.host, project, repo);
     const headers = this.headers();
     try {
@@ -74,15 +85,50 @@ export class BitbucketResolver implements RepoResolver {
         body: JSON.stringify({ name: testBranch, startPoint }),
       });
       if (!createResp.ok) return false;
-      await fetch(`${base}/branches`, {
-        method: 'DELETE',
-        headers: { ...headers, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: `refs/heads/${testBranch}` }),
-      }).catch(() => null);
+      await this.deleteWriteTestBranch(base, project, repo, testBranch);
       return true;
     } catch {
       return false;
     }
+  }
+
+  private async deleteWriteTestBranch(
+    base: string,
+    project: string,
+    repo: string,
+    branch: string,
+  ): Promise<boolean> {
+    const init: RequestInit = {
+      method: 'DELETE',
+      headers: { ...this.headers(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: `refs/heads/${branch}` }),
+    };
+    const deleteBase = base.replace('/rest/api/1.0/', '/rest/branch-utils/1.0/');
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const resp = await fetch(`${deleteBase}/branches`, init).catch(() => null);
+      if (resp?.ok) return true;
+    }
+    console.error(
+      `[repo-resolver] write-test branch ${branch} left on ${this.host} ${project}/${repo}: delete failed after retry`,
+    );
+    return false;
+  }
+
+  async sweepWriteTestBranches(project: string, repo: string): Promise<number> {
+    const base = serverBase(this.host, project, repo);
+    const listed = await fetchBranchList(
+      `${base}/branches?limit=100&filterText=${WRITE_TEST_PREFIX}`,
+      { headers: this.headers() },
+      displayIds,
+    );
+    let deleted = 0;
+    for (const branch of listed ?? []) {
+      if (!branch.startsWith(WRITE_TEST_PREFIX)) continue;
+      if (await this.deleteWriteTestBranch(base, project, repo, branch)) {
+        deleted += 1;
+      }
+    }
+    return deleted;
   }
 
   async resolve(url: string): Promise<RepoInfo> {
@@ -110,20 +156,29 @@ export class BitbucketResolver implements RepoResolver {
     const listed = await fetchBranchList(
       `${base}/branches?limit=100`,
       { headers: this.headers() },
-      (payload) => {
-        const values = asRecord(payload)?.values;
-        if (!Array.isArray(values)) return undefined;
-        return values.flatMap((entry) => {
-          const id = asRecord(entry)?.displayId;
-          return typeof id === 'string' ? [id] : [];
-        });
-      },
+      displayIds,
     );
 
     const { defaultBranch, branches } = chooseBranches(
       stringOrNull(branch?.displayId),
       listed,
     );
+
+    const writeAccess = defaultBranch
+      ? await this.hasWriteAccess(
+          project,
+          repo,
+          `refs/heads/${defaultBranch}`,
+        )
+      : false;
+    if (writeAccess) {
+      await this.sweepWriteTestBranches(project, repo).catch((error) => {
+        console.error(
+          `[repo-resolver] write-test sweep failed for ${project}/${repo}`,
+          error,
+        );
+      });
+    }
 
     return {
       platform: RepoPlatform.bitbucket,
@@ -137,13 +192,7 @@ export class BitbucketResolver implements RepoResolver {
       cloneUrl:
         cloneHref(data.links?.clone, 'http') ??
         `https://${this.host}/scm/${project}/${repo}.git`,
-      writeAccess: defaultBranch
-        ? await this.hasWriteAccess(
-            project,
-            repo,
-            `refs/heads/${defaultBranch}`,
-          )
-        : false,
+      writeAccess,
     };
   }
 }
