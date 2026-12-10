@@ -1,7 +1,11 @@
 # Revision: topology and prompts in the light of subagents
 
-Status: **analysis, not a decision record.** Nothing here is implemented. Written
-after subagents became available to step agents; decisions are still open.
+Status: **historical revision.** Live topology: `DESIGN-NOTES.md` §11 and
+`FEATURES.md` §Delegation. T3 instance 1 and the read-only part of instance 2
+are enforced in code (`READ_ONLY_CHILD_EXCLUDES`, read-only rosters for
+refine/report/pr). The two remaining leftovers — devops tracked-source edits
+and the shared-container kill bans — are open here until the audit gate and
+the PATH guards land.
 
 ## 0. Verified facts this revision stands on
 

@@ -160,10 +160,9 @@ is not pasted twice. The pipeline bounds it the same way it bounds `--skill`:
 from the step's own allowlist) makes a step advertise exactly its own set, and
 `pr`, with an empty set, sees no skills at all. The limit is enforced, not just
 advertised: while `PI_SKILL_ALLOW` is set the extension blocks a tool call whose
-arguments name `…/skills/<id>/` for an id off the list. That clause is not
-hypothetical — a resolve session (`2026-11-09T14-42`, issue `e2a10403`) ran
-`sed -n 1,80p /home/agent/.agents/skills/issue-resolver-ops/SKILL.md`, a skill
-no step loads.
+arguments name `…/skills/<id>/` for an id off the list. The block exists
+because a resolve step once read a skill off the list by path; the clause is
+enforced, not hypothetical.
 
 **Skills say when to call them.** Each allowlisted skill has a routing line
 (`backend/src/workflow/prompts/skill-routing.ts`), placed **before the step

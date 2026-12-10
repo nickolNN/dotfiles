@@ -1065,8 +1065,7 @@ URL afterwards.
 
 `stepExcludeTools()` excludes `memory_*` in addition to `room_*`, so every
 pipeline agent (and devops) starts with `--exclude-tools room_*,memory_*`.
-Measured 2026-12-09: the memory tools themselves cost almost nothing (744 calls
-≈ 12.9 min across 507 sessions; 36 calls ≈ 1.8 min that day). The damage is the
+The memory tools themselves cost almost nothing; the damage is the
 *content* a `memory_search` returns, not its latency: a refine search pulled an
 agent-authored "Standing doc rule from the user" out of the shared store and
 turned a two-sentence "check the docs for contradictions" iteration into a
