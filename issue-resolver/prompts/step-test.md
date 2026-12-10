@@ -54,10 +54,6 @@ result tells you which scenarios still need a check of your own. Reuse or extend
 what you find; name in `summary` what you reused.
 
 Write your own harness only for what none of them expresses, and name that gap.
-Re-implementing a helper that already exists is the most expensive mistake this
-step can make: a hand-written probe pays a browser cold start and a model turn
-per action, and then needs debugging of its own — which verifies nothing about
-the change.
 
 The browser matrix belongs to a child: delegate scenario sets to `ir-worker`
 (disjoint sets, one child per set) and keep the verdict, the findings and the
@@ -69,54 +65,9 @@ compressed findings.
 - Read `RUN_INSTRUCTIONS.md` in the repository before starting anything: it
   names the entry command, the backend the app talks to, and what sits behind
   auth.
-- Drive the real app with `agent-browser`'s own commands — `find role/text/label`,
-  `click`, `fill`, `select`, `get text/attr/value`, `wait`, `snapshot`,
-  `screenshot`. They express both interactions and assertions: rendered text,
-  states, navigation, console errors — what the user sees, not what the code
-  intends. It is already installed (`agent-browser` on `PATH`) and ships its own
-  guide: start with `agent-browser skills get core` instead of guessing flags.
-  Drive the page with these semantic commands, one batch per scenario.
-  `agent-browser eval` is a last resort for ONE assertion they cannot express
-  (a computed style, a canvas pixel, a DOM invariant) — a single direct command.
-  Your own script is legal for a gap you NAME — what these commands cannot
-  express, such as a virtual WebAuthn authenticator with PRF. Run it as ONE
-  process. What is not how this page is driven: a loop of raw-JS actions, one
-  per turn — it pays the cost the inventory above names.
-- Give every action 10 seconds, not 25: export
-  `AGENT_BROWSER_DEFAULT_TIMEOUT=10000` (or pass `--timeout 10000`). If the
-  element is still absent after 10 s, record "not found after 10 s" and move to
-  the next scenario; two attempts on one selector is a defect report, not a retry
-  loop.
-- Batch a whole scenario into ONE `bash` call, never one command per turn: every
-  exchange costs the model several seconds, and 150 one-command turns is how a
-  ten-minute check becomes a half-hour one. `agent-browser batch` reads a JSON
-  array of commands on stdin.
-
-  Observing before acting is real — a `@eN` ref comes from a `snapshot`, and refs
-  die after a navigation. Two ways to stay batched anyway:
-  - **Known controls** (the acceptance criteria name them): semantic locators
-    `find role button click --name "Save"` / `find label "Email" fill "…"` need
-    NO prior snapshot, and `wait --text`/`--fn` asserts the outcome inside the
-    same batch. The whole scenario is one call.
-  - **Unknown page**: `snapshot -i -c` ONCE to discover refs, then ONE batch of
-    the actions against those refs plus `wait` and the assertion. Re-snapshot
-    only after a navigation or when the next branch depends on state you have
-    not seen — not after every click.
-
-  ```bash
-  export AGENT_BROWSER_DEFAULT_TIMEOUT=10000
-  agent-browser batch <<'EOF'
-  [["open","http://localhost:5100/"],
-   ["find","label","Email","fill","user@test.com"],
-   ["find","role","button","click","--name","Save"],
-   ["wait","--text","Saved"],
-   ["screenshot","screenshots/after-save.png"]]
-  EOF
-  ```
-
-  One such call per scenario. `wait --text`/`--fn` inside the batch replaces the
-  separate "look at the page" turn; `snapshot --delta` gives full state once then
-  only changes when you must re-observe.
+- Drive the page as `Driving a page` below describes: one scenario is one call,
+  10 seconds per action, semantic locators before snapshots, your own script
+  only for a gap you name.
 - Prefer the application's own backend — the one its config and
   `RUN_INSTRUCTIONS.md` name. When a test account is supplied above, log in with
   it and verify against the real stand; with credentials in hand a mock is not an
@@ -125,28 +76,8 @@ compressed findings.
   that depend on it, and keep findings that only a mock could produce at
   `low`/`info`. If the change cannot be judged any other way, the verdict is
   `fail` with a `critical` finding naming the missing login.
-- Only when `agent-browser` cannot express the check — and the inventory above
-  found nothing that already does it — and the repository's
-  `package.json` declares `playwright` or `@playwright/test`, use ITS copy — that
-  is the version the project pins. When
-  the launch fails with `Executable doesn't exist at /opt/ms-playwright/…`, run
-  the helper the engine puts in your working folder: `bash pw-browsers.sh
-  <repo-dir>` (probes a launch, aliases an installed build onto the missing
-  revision first, downloads only when nothing installed can launch).
-- If the repository declares no browser stack at all — a CSS/token/docs package
-  running `node:test` has none, and that is not a defect — use the Playwright
-  the image already ships instead of adding a dependency to the repo:
-  `playwright screenshot --full-page <url> <file>` from `PATH` for a picture,
-  or `NODE_PATH=/opt/bun/install/global/node_modules node -e '…'` when you need
-  the module itself for DOM assertions. Browsers are in `/opt/ms-playwright`
-  (`PLAYWRIGHT_BROWSERS_PATH` is already set), and `chromium --headless
-  --screenshot` is enough when nothing needs the DOM.
-- Say in `summary` which Playwright you used. Never add a browser dependency to
-  the repository: its manifest is part of the change you are verifying.
 - Keep evidence: for each scenario record the exact action and the observed
   result; save screenshots into `screenshots/` at the working-folder root.
-- If neither Playwright launches, report it as `## Verdict` describes: `fail`
-  with a `critical` finding naming the infrastructure blocker.
 
 ## Severity in this step
 
@@ -177,11 +108,6 @@ and every defect you can reproduce is written down.
   on a flow the change never touched — is recorded ONCE as a finding with its
   severity, and not chased further. Diagnosing the baseline is not this step's
   job.
-- Debugging your own harness is not verification. If a probe you wrote fails to
-  run, you get ONE fix attempt; then either fall back to the repository's own
-  spec or report the scenario as unverified with the reason. A harness that is
-  the only way to verify a named acceptance criterion gets THREE attempts;
-  after that, report what stays unverified and why.
 - Two reproductions of one defect are enough. A third run adds no evidence.
 - Never end the step with a probe still being edited. Write the verdict from what
   you observed; an unverified scenario is a finding, not a reason to keep digging.

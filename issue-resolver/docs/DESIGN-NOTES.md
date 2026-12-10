@@ -1212,3 +1212,10 @@ named acceptance criterion gets THREE, and after that the step reports what
 stays unverified. No mechanical guard backs this — a PATH shim against own
 scripts would contradict the allowance; the measurable signal is bash calls
 per scenario in the session.
+
+The tester's body keeps the inventory, the mock/credentials rule and the stopping
+conditions and points at the fragment for the driving itself. Measured on the
+assembled prompts: the fragment is 4 821 chars — test 25 623 → 26 090 (its inline
+copy removed), resolve 16 465 → 21 302, `ir-worker` 1 942 → 6 763. Resolve and
+devops pay for rules they use less often than the tester does; a shorter variant
+for them is a separate decision, not part of this change.
