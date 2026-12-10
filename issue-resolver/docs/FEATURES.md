@@ -16,7 +16,7 @@ Each step ends by calling `step_result`, a terminating tool
 (`backend/src/pi/step-result-extension.ts`) that validates `status` and `summary`,
 writes `.issue-step-result.json` at the working-folder root and ends the run
 (`status`, `summary`, `scenarios`, `findings`; shape in
-`prompts/output-contract.md` plus the per-role sections `output-narrative.md`,
+`prompts/output-core.md` plus the per-role sections `output-narrative.md`,
 `output-findings.md`, `output-decisions.md`, `output-reuse.md`,
 `output-publishing.md`, `output-artifact-style.md`). It takes no path, so the verdict cannot be placed
 inside a clone, and the run stops at submission rather than drifting on afterwards.

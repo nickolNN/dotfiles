@@ -48,7 +48,7 @@ export function outputContract(
   workingDir?: string,
 ): string {
   const contract = [
-    readPrompt('output-contract.md'),
+    readPrompt('output-core.md'),
     ...CONTRACT_EXTRAS[step].map((name) => readPrompt(name)),
     readPrompt('output-artifact-style.md'),
   ].join('\n\n');
