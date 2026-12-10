@@ -12,8 +12,8 @@ import NewIssue from './NewIssue';
 import { TaskStatus, RepoConnectionStatus, RunInstructionsStatus } from '@issue-resolver/shared';
 
 const thinkingModels: ModelDescriptor[] = [
-  { id: 'm1', name: 'Model One', thinkingLevels: ['off', 'low', 'high'] },
-  { id: 'm2', name: 'Model Two', thinkingLevels: ['off', 'max'] },
+  { id: 'm1', provider: 'p1', name: 'Model One', thinkingLevels: ['off', 'low', 'high'] },
+  { id: 'm2', provider: 'p1', name: 'Model Two', thinkingLevels: ['off', 'max'] },
 ];
 
 const createdIssue: Issue = {
@@ -623,7 +623,7 @@ describe('NewIssue', () => {
     ).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('Модель для шага Исполнение'), {
-      target: { value: 'm1' },
+      target: { value: 'p1/m1' },
     });
 
     expect(resolveLevel).toBeEnabled();
@@ -644,7 +644,7 @@ describe('NewIssue', () => {
       target: { value: 'Fix login bug' },
     });
     fireEvent.change(screen.getByLabelText('Модель для шага Исполнение'), {
-      target: { value: 'm1' },
+      target: { value: 'p1/m1' },
     });
     fireEvent.change(
       screen.getByLabelText('Уровень размышления для шага Исполнение'),
@@ -673,11 +673,11 @@ describe('NewIssue', () => {
       'Уровень размышления для шага Исполнение',
     ) as HTMLSelectElement;
 
-    fireEvent.change(modelSelect, { target: { value: 'm1' } });
+    fireEvent.change(modelSelect, { target: { value: 'p1/m1' } });
     fireEvent.change(levelSelect, { target: { value: 'high' } });
     expect(levelSelect.value).toBe('high');
 
-    fireEvent.change(modelSelect, { target: { value: 'm2' } });
+    fireEvent.change(modelSelect, { target: { value: 'p1/m2' } });
     expect(levelSelect.value).toBe('high');
     expect(
       within(levelSelect)
@@ -721,7 +721,7 @@ describe('NewIssue', () => {
 
     fireEvent.click(screen.getByLabelText('Планирование'));
     fireEvent.change(screen.getByLabelText('Модель для шага Планирование'), {
-      target: { value: 'm1' },
+      target: { value: 'p1/m1' },
     });
     fireEvent.change(
       screen.getByLabelText('Уровень размышления для шага Планирование'),

@@ -1,4 +1,4 @@
-import ModelThinkingSelect from '../ModelThinkingSelect';
+import ModelThinkingSelect, { fullModelId } from '../ModelThinkingSelect';
 import { thinkingLevelsFor } from '../../constants/thinking-levels';
 import { inputClass } from '../formStyles';
 import { btnOutline } from '../buttonStyles';
@@ -36,7 +36,7 @@ export default function RetroRunControls({ state }: RetroRunControlsProps) {
         <ModelThinkingSelect
           models={models}
           thinkingLevels={thinkingLevelsFor(
-            models.find((item) => item.id === model),
+            models.find((item) => fullModelId(item) === model),
           )}
           modelValue={model}
           thinkingValue={thinking}

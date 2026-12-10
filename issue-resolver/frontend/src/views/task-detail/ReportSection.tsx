@@ -5,7 +5,7 @@ import type {
   WorkspaceFile,
 } from "@issue-resolver/shared";
 import { API_BASE } from "../../api/client";
-import ModelThinkingSelect from "../../components/ModelThinkingSelect";
+import ModelThinkingSelect, { fullModelId } from "../../components/ModelThinkingSelect";
 import RunOutcome from "../../components/RunOutcome";
 import RunStatsLine from "../../components/RunStatsLine";
 import { resolveFooter } from "../../components/SessionStatsBar";
@@ -236,15 +236,13 @@ export default function ReportSection({
               <ModelThinkingSelect
                 models={models}
                 thinkingLevels={thinkingLevelsFor(
-                  models.find(
-                    (m) => `${m.provider}/${m.id}` === reportModel,
-                  ),
+                  models.find((m) => fullModelId(m) === reportModel),
                 )}
                 modelValue={reportModel}
                 thinkingValue={reportThinkingLevel}
                 disabled={reportRunning}
                 thinkingDisabled={!reportModel}
-                modelOptionValue={(m) => `${m.provider}/${m.id}`}
+                modelOptionValue={fullModelId}
                 modelOptionLabel={(m) => m.id}
                 modelPlaceholder="модель по умолчанию"
                 thinkingPlaceholder="thinking по умолчанию"

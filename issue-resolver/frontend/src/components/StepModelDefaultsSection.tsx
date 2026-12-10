@@ -14,7 +14,7 @@ import {
   useSaveStepModelDefaults,
   useStepModelDefaults,
 } from '../stores/queries';
-import ModelThinkingSelect from './ModelThinkingSelect';
+import ModelThinkingSelect, { fullModelId } from './ModelThinkingSelect';
 import { btnOutline } from './buttonStyles';
 import { messageOf } from '../lib/errors';
 
@@ -26,10 +26,6 @@ const STEPS = [
   { value: PipelineStep.pr, label: 'Merge Request' },
   { value: PipelineStep.report, label: 'Отчёт' },
 ] as const;
-
-function fullModelId(model: ModelDescriptor): string {
-  return `${model.provider}/${model.id}`;
-}
 
 export default function StepModelDefaultsSection() {
   const { models, modelsLoading } = useModels();

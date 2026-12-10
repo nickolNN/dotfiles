@@ -6,8 +6,8 @@ import type { CreateIssueRequest } from '@issue-resolver/shared';
 
 vi.mock('../api/client', () => ({
   getModels: vi.fn().mockResolvedValue([
-    { id: 'gpt-4', name: 'GPT-4', thinkingLevels: ['off', 'low', 'medium', 'high'] },
-    { id: 'opus', name: 'Claude Opus', thinkingLevels: ['off', 'medium', 'xhigh'] },
+    { id: 'gpt-4', provider: 'p1', name: 'GPT-4', thinkingLevels: ['off', 'low', 'medium', 'high'] },
+    { id: 'opus', provider: 'p1', name: 'Claude Opus', thinkingLevels: ['off', 'medium', 'xhigh'] },
   ]),
   getRepositoryBranches: vi.fn().mockResolvedValue(['main', 'dev', 'feature/x']),
 }));
@@ -257,7 +257,7 @@ describe('IssueForm', () => {
       const modelSelect = screen.getByLabelText(
         "Модель анализатора для DevOps-агента проектов",
       );
-      fireEvent.change(modelSelect, { target: { value: 'gpt-4' } });
+      fireEvent.change(modelSelect, { target: { value: 'p1/gpt-4' } });
 
       const thinking = screen.getByTestId('devops-thinking-input');
       await waitFor(() => expect(thinking).toBeEnabled());
@@ -267,7 +267,7 @@ describe('IssueForm', () => {
       await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
 
       const payload = onSubmit.mock.calls[0][0] as CreateIssueRequest;
-      expect(payload.devops_model).toBe('gpt-4');
+      expect(payload.devops_model).toBe('p1/gpt-4');
       expect(payload.devops_thinking_level).toBe('high');
     });
 
@@ -276,7 +276,7 @@ describe('IssueForm', () => {
         initialData: {
           title: 'Draft',
           repositories: [{ repo_id: 'r1', base_branch: 'main' }],
-          devopsModel: 'opus',
+          devopsModel: 'p1/opus',
           devopsThinkingLevel: 'medium',
           workerCount: 3,
         },
@@ -287,7 +287,7 @@ describe('IssueForm', () => {
         "Модель анализатора для DevOps-агента проектов",
       ) as HTMLSelectElement;
       const thinking = screen.getByTestId('devops-thinking-input') as HTMLSelectElement;
-      expect(modelSelect.value).toBe('opus');
+      expect(modelSelect.value).toBe('p1/opus');
       expect(thinking.value).toBe('medium');
       expect(screen.getByTestId('worker-count-input')).toHaveValue(3);
     });

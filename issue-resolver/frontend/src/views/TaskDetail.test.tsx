@@ -74,8 +74,8 @@ function makeStepRun(overrides: Record<string, unknown> = {}) {
 }
 
 const thinkingModels: ModelDescriptor[] = [
-  { id: 'm1', name: 'Model One', thinkingLevels: ['off', 'low', 'high'] },
-  { id: 'm2', name: 'Model Two', thinkingLevels: ['off', 'max'] },
+  { id: 'm1', provider: 'p1', name: 'Model One', thinkingLevels: ['off', 'low', 'high'] },
+  { id: 'm2', provider: 'p1', name: 'Model Two', thinkingLevels: ['off', 'max'] },
 ];
 
 function jsonResponse(
@@ -395,8 +395,8 @@ describe('TaskDetail', () => {
     const issue = makeIssue();
     let iterations: Iteration[] = [makeIteration({ status: TaskStatus.completed })];
     const models = [
-      { id: 'm1', name: 'Model One' },
-      { id: 'm2' },
+      { id: 'm1', provider: 'p1', name: 'Model One' },
+      { id: 'm2', provider: 'p1' },
     ];
     const fetchMock = vi.fn(
       (input: RequestInfo | URL, init?: RequestInit) => {
@@ -434,7 +434,7 @@ describe('TaskDetail', () => {
     await openIterationModal();
     fireEvent.click(screen.getByLabelText('Планирование'));
     fireEvent.change(screen.getByLabelText('Модель для шага Планирование'), {
-      target: { value: 'm1' },
+      target: { value: 'p1/m1' },
     });
     await openIterationModal();
     setMarkdownEditorValue('Контекст итерации', 'ctx');
@@ -450,14 +450,14 @@ describe('TaskDetail', () => {
       const body = JSON.parse(
         String((postCall as [string, RequestInit])[1].body),
       );
-      expect(body.step_models).toEqual({ refine: 'm1' });
+      expect(body.step_models).toEqual({ refine: 'p1/m1' });
     });
   });
 
   it('«По умолчанию» у отмеченного шага не кладёт модель в step_models', async () => {
     const issue = makeIssue();
     let iterations: Iteration[] = [makeIteration({ status: TaskStatus.completed })];
-    const models = [{ id: 'm1', name: 'Model One' }];
+    const models = [{ id: 'm1', provider: 'p1', name: 'Model One' }];
     const fetchMock = vi.fn(
       (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
@@ -535,7 +535,7 @@ describe('TaskDetail', () => {
 
     await openIterationModal();
     fireEvent.change(screen.getByLabelText('Модель для шага Исполнение'), {
-      target: { value: 'm1' },
+      target: { value: 'p1/m1' },
     });
     expect(levelSelect).toBeEnabled();
     expect(
@@ -579,7 +579,7 @@ describe('TaskDetail', () => {
     await openIterationModal();
     fireEvent.click(screen.getByLabelText('Планирование'));
     fireEvent.change(screen.getByLabelText('Модель для шага Планирование'), {
-      target: { value: 'm1' },
+      target: { value: 'p1/m1' },
     });
     await openIterationModal();
     fireEvent.change(
@@ -629,11 +629,11 @@ describe('TaskDetail', () => {
     const levelSelect = screen.getByLabelText(
       'Уровень размышления для шага Исполнение',
     ) as HTMLSelectElement;
-    fireEvent.change(modelSelect, { target: { value: 'm1' } });
+    fireEvent.change(modelSelect, { target: { value: 'p1/m1' } });
     fireEvent.change(levelSelect, { target: { value: 'high' } });
     expect(levelSelect.value).toBe('high');
 
-    fireEvent.change(modelSelect, { target: { value: 'm2' } });
+    fireEvent.change(modelSelect, { target: { value: 'p1/m2' } });
     expect(levelSelect.value).toBe('high');
     expect(
       within(levelSelect)
@@ -676,7 +676,7 @@ describe('TaskDetail', () => {
     await openIterationModal();
     fireEvent.click(screen.getByLabelText('Планирование'));
     fireEvent.change(screen.getByLabelText('Модель для шага Планирование'), {
-      target: { value: 'm1' },
+      target: { value: 'p1/m1' },
     });
     await openIterationModal();
     fireEvent.change(

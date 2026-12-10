@@ -4,6 +4,10 @@ import type {
 } from '@issue-resolver/shared';
 import { inputClass } from './formStyles';
 
+export function fullModelId(model: ModelDescriptor): string {
+  return `${model.provider}/${model.id}`;
+}
+
 interface ModelThinkingSelectProps {
   models: ModelDescriptor[];
   thinkingLevels: readonly ThinkingLevel[];
@@ -46,7 +50,7 @@ export default function ModelThinkingSelect({
   thinkingValue,
   disabled = false,
   thinkingDisabled = false,
-  modelOptionValue = (m) => m.id,
+  modelOptionValue = fullModelId,
   modelOptionLabel = (m) => m.name ?? m.id,
   modelPlaceholder = 'По умолчанию',
   thinkingPlaceholder = 'По умолчанию',

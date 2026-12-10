@@ -22,8 +22,8 @@ const createdIssue: Issue = {
 };
 
 const models: ModelDescriptor[] = [
-  { id: 'm1', name: 'Model One', thinkingLevels: ['off', 'high'] },
-  { id: 'm2' },
+  { id: 'm1', provider: 'p1', name: 'Model One', thinkingLevels: ['off', 'high'] },
+  { id: 'm2', provider: 'p1' },
 ];
 
 function jsonResponse(body: unknown, init: { ok?: boolean; status?: number } = {}) {
@@ -150,14 +150,14 @@ describe('NewIssue — селектор модели (per-step)', () => {
     await screen.findAllByRole('option', { name: 'Model One' });
 
     fireEvent.change(screen.getByLabelText('Модель для шага Исполнение'), {
-      target: { value: 'm1' },
+      target: { value: 'p1/m1' },
     });
     await fillRequired();
     fireEvent.click(screen.getByRole('button', { name: 'Запустить' }));
 
     await waitFor(() => {
       const body = postBody(fetchMock);
-      expect(body.step_models).toEqual({ resolve: 'm1' });
+      expect(body.step_models).toEqual({ resolve: 'p1/m1' });
       expect(body.model).toBeUndefined();
     });
   });
@@ -169,14 +169,14 @@ describe('NewIssue — селектор модели (per-step)', () => {
     await screen.findAllByRole('option', { name: 'Model One' });
 
     fireEvent.change(screen.getByTestId('report-model-input'), {
-      target: { value: 'm2' },
+      target: { value: 'p1/m2' },
     });
     await fillRequired();
     fireEvent.click(screen.getByRole('button', { name: 'Запустить' }));
 
     await waitFor(() => {
       const body = postBody(fetchMock);
-      expect(body.step_models).toEqual({ report: 'm2' });
+      expect(body.step_models).toEqual({ report: 'p1/m2' });
     });
   });
 
@@ -208,7 +208,7 @@ describe('NewIssue — селектор модели (per-step)', () => {
     fireEvent.click(screen.getByLabelText('Планирование'));
     const refineModel = screen.getByLabelText('Модель для шага Планирование');
     expect(refineModel).toBeEnabled();
-    fireEvent.change(refineModel, { target: { value: 'm2' } });
+    fireEvent.change(refineModel, { target: { value: 'p1/m2' } });
 
     fireEvent.click(screen.getByLabelText('Планирование'));
     expect(screen.queryByLabelText('Модель для шага Планирование')).toBeNull();
@@ -225,7 +225,7 @@ describe('NewIssue — селектор модели (per-step)', () => {
 
 describe('NewIssue — предзаполнение из сохранённого пресета', () => {
   it('пресет из настроек подставляется в селекты и уходит в POST', async () => {
-    const fetchMock = stubFetch({ resolve: 'm1', report: 'm2' });
+    const fetchMock = stubFetch({ resolve: 'p1/m1', report: 'p1/m2' });
 
     render(<NewIssue />);
     await screen.findAllByRole('option', { name: 'Model One' });
@@ -233,49 +233,49 @@ describe('NewIssue — предзаполнение из сохранённог�
     await waitFor(() => {
       expect(
         screen.getByLabelText('Модель для шага Исполнение'),
-      ).toHaveValue('m1');
+      ).toHaveValue('p1/m1');
     });
-    expect(screen.getByTestId('report-model-input')).toHaveValue('m2');
+    expect(screen.getByTestId('report-model-input')).toHaveValue('p1/m2');
 
     await fillRequired();
     fireEvent.click(screen.getByRole('button', { name: 'Запустить' }));
 
     await waitFor(() => {
       const body = postBody(fetchMock);
-      expect(body.step_models).toEqual({ resolve: 'm1', report: 'm2' });
+      expect(body.step_models).toEqual({ resolve: 'p1/m1', report: 'p1/m2' });
     });
   });
 
   it('правка пользователя перебивает пресет', async () => {
-    const fetchMock = stubFetch({ resolve: 'm1', report: 'm2' });
+    const fetchMock = stubFetch({ resolve: 'p1/m1', report: 'p1/m2' });
 
     render(<NewIssue />);
     await waitFor(() => {
       expect(
         screen.getByLabelText('Модель для шага Исполнение'),
-      ).toHaveValue('m1');
+      ).toHaveValue('p1/m1');
     });
 
     fireEvent.change(screen.getByLabelText('Модель для шага Исполнение'), {
-      target: { value: 'm2' },
+      target: { value: 'p1/m2' },
     });
     await fillRequired();
     fireEvent.click(screen.getByRole('button', { name: 'Запустить' }));
 
     await waitFor(() => {
       const body = postBody(fetchMock);
-      expect(body.step_models).toEqual({ resolve: 'm2', report: 'm2' });
+      expect(body.step_models).toEqual({ resolve: 'p1/m2', report: 'p1/m2' });
     });
   });
 
   it('thinking из пресета подставляется в селект и уходит в POST', async () => {
-    const fetchMock = stubFetch({ resolve: 'm1' }, { resolve: 'high' });
+    const fetchMock = stubFetch({ resolve: 'p1/m1' }, { resolve: 'high' });
 
     render(<NewIssue />);
     await waitFor(() => {
       expect(
         screen.getByLabelText('Модель для шага Исполнение'),
-      ).toHaveValue('m1');
+      ).toHaveValue('p1/m1');
     });
     expect(
       screen.getByLabelText('Уровень размышления для шага Исполнение'),
@@ -286,13 +286,13 @@ describe('NewIssue — предзаполнение из сохранённог�
 
     await waitFor(() => {
       const body = postBody(fetchMock);
-      expect(body.step_models).toEqual({ resolve: 'm1' });
+      expect(body.step_models).toEqual({ resolve: 'p1/m1' });
       expect(body.step_thinking_levels).toEqual({ resolve: 'high' });
     });
   });
 
   it('правка thinking пользователем перебивает пресет', async () => {
-    const fetchMock = stubFetch({ resolve: 'm1' }, { resolve: 'high' });
+    const fetchMock = stubFetch({ resolve: 'p1/m1' }, { resolve: 'high' });
 
     render(<NewIssue />);
     await waitFor(() => {

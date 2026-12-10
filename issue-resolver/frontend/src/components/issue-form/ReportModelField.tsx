@@ -4,7 +4,7 @@ import type {
   StepThinkingLevels,
 } from '@issue-resolver/shared';
 import { PipelineStep } from '@issue-resolver/shared';
-import ModelThinkingSelect from '../ModelThinkingSelect';
+import ModelThinkingSelect, { fullModelId } from '../ModelThinkingSelect';
 import { thinkingLevelsFor } from '../../constants/thinking-levels';
 import { inputClass } from '../formStyles';
 
@@ -33,7 +33,7 @@ export default function ReportModelField({
       <ModelThinkingSelect
         models={models}
         thinkingLevels={thinkingLevelsFor(
-          models.find((model) => model.id === stepModels.report),
+          models.find((model) => fullModelId(model) === stepModels.report),
         )}
         modelValue={stepModels.report ?? ''}
         thinkingValue={stepThinkingLevels.report ?? ''}
