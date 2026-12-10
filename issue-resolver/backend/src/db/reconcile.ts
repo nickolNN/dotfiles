@@ -6,6 +6,8 @@ import { issues, iterations, stepRuns } from './schema';
 import { nowIso } from './rows';
 import { isProcessAlive } from '../workflow/dev-server';
 
+export const RESTART_INTERRUPTED_FEEDBACK = 'interrupted by server restart';
+
 const INTERRUPTED_STEP_STATUSES: StepRunStatus[] = [
   StepRunStatus.pending,
   StepRunStatus.running,
@@ -51,7 +53,7 @@ export function reconcileInterruptedRuns(
     db.update(stepRuns)
       .set({
         status: StepRunStatus.failed,
-        feedback: 'interrupted by server restart',
+        feedback: RESTART_INTERRUPTED_FEEDBACK,
         updated_at: now,
       })
       .where(interruptedStepWhere)

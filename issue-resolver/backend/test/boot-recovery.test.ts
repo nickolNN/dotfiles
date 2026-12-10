@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { eq } from 'drizzle-orm';
-import { afterEach, describe, expect, it } from 'vitest';
+import { and, eq } from 'drizzle-orm';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StepExecutionResult } from '@issue-resolver/shared';
 import {
   PipelineStep,
@@ -31,6 +31,18 @@ import {
   resumeOrphanedIterations,
   resumePendingIterations,
 } from '../src/workflow/iteration-queue';
+import { resumeOrphanedReportRuns } from '../src/workflow/report-recovery';
+import { runReportAgent } from '../src/workflow/report-run';
+import {
+  markReportRunActive,
+  unmarkReportRunActive,
+} from '../src/workflow/report-run/tracking';
+
+vi.mock('../src/workflow/report-run', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('../src/workflow/report-run')>();
+  return { ...actual, runReportAgent: vi.fn(actual.runReportAgent) };
+});
 
 const NOW = '2026-06-01T00:00:00.000Z';
 const ITERATIONS = '/issue-resolver/api/v1/iterations';
@@ -110,7 +122,7 @@ function seedIteration(
 function seedStepRun(
   db: Db,
   issueId: string,
-  iterationId: string,
+  iterationId: string | null,
   step: PipelineStep,
   attempt: number,
   status: StepRunStatus,
@@ -137,6 +149,19 @@ function runsOf(db: Db, iterationId: string) {
     .select()
     .from(stepRuns)
     .where(eq(stepRuns.iteration_id, iterationId))
+    .all();
+}
+
+function reportRunsOf(db: Db, issueId: string) {
+  return db
+    .select()
+    .from(stepRuns)
+    .where(
+      and(
+        eq(stepRuns.issue_id, issueId),
+        eq(stepRuns.step, PipelineStep.report),
+      ),
+    )
     .all();
 }
 
@@ -559,5 +584,154 @@ describe('POST /iterations/:id/resume — fire-and-forget', () => {
     await flush();
     expect(pi.calls).toBe(0);
     expect(iterationStatus(db, failedId)).toBe(TaskStatus.failed);
+  });
+});
+describe('resumeOrphanedReportRuns — standalone report после рестарта', () => {
+  function seedCompletedIssueWithReportOrphan(
+    db: Db,
+    orphanStatus: StepRunStatus = StepRunStatus.running,
+  ): { issueId: string; iterationId: string; orphanRunId: string } {
+    const steps = [PipelineStep.resolve];
+    const issueId = seedIssue(db, steps);
+    const iterationId = seedIteration(db, issueId, {
+      number: 44,
+      status: TaskStatus.completed,
+      steps,
+    });
+    const orphanRunId = seedStepRun(
+      db,
+      issueId,
+      null,
+      PipelineStep.report,
+      39,
+      orphanStatus,
+    );
+    return { issueId, iterationId, orphanRunId };
+  }
+
+  function runById(db: Db, id: string) {
+    return db.select().from(stepRuns).where(eq(stepRuns.id, id)).get();
+  }
+
+  it('осиротевший report на completed-итерации → failed и ровно один перезапуск', async () => {
+    const db = createDb(':memory:');
+    const { issueId, iterationId, orphanRunId } =
+      seedCompletedIssueWithReportOrphan(db);
+
+    reconcileInterruptedRuns(db, { leaveOrphanedIterations: true });
+    expect(runById(db, orphanRunId)?.status).toBe(StepRunStatus.failed);
+
+    const pi = new FakePiRunner();
+    pi.enqueue(pass(PipelineStep.report));
+    const deps = makeDeps(pi);
+    vi.mocked(runReportAgent).mockClear();
+
+    await resumeOrphanedReportRuns(db, deps);
+    await waitFor(() =>
+      reportRunsOf(db, issueId).length === 2 ? true : undefined,
+    );
+    await waitFor(() =>
+      reportRunsOf(db, issueId).every(
+        (run) =>
+          run.status !== StepRunStatus.running &&
+          run.status !== StepRunStatus.pending,
+      )
+        ? true
+        : undefined,
+    );
+
+    const orphan = runById(db, orphanRunId);
+    expect(orphan?.status).toBe(StepRunStatus.failed);
+    expect(orphan?.feedback).toBe('process restarted');
+    const relaunched = reportRunsOf(db, issueId).filter(
+      (run) => run.id !== orphanRunId,
+    );
+    expect(relaunched).toHaveLength(1);
+    expect(relaunched[0].attempt).toBe(2);
+    expect(vi.mocked(runReportAgent)).toHaveBeenCalledTimes(1);
+    expect(iterationStatus(db, iterationId)).toBe(TaskStatus.completed);
+
+    await resumeOrphanedReportRuns(db, deps);
+    await flush();
+    expect(reportRunsOf(db, issueId)).toHaveLength(2);
+    expect(vi.mocked(runReportAgent)).toHaveBeenCalledTimes(1);
+  });
+
+  it('активный report-прогон → перезапуск пропускается', async () => {
+    const db = createDb(':memory:');
+    const { issueId, orphanRunId } = seedCompletedIssueWithReportOrphan(db);
+    markReportRunActive(issueId);
+    cleanups.push(() => unmarkReportRunActive(issueId));
+    const pi = new FakePiRunner();
+    const deps = makeDeps(pi);
+    vi.mocked(runReportAgent).mockClear();
+
+    await resumeOrphanedReportRuns(db, deps);
+    await flush();
+
+    expect(vi.mocked(runReportAgent)).not.toHaveBeenCalled();
+    expect(reportRunsOf(db, issueId)).toHaveLength(1);
+    expect(runById(db, orphanRunId)?.status).toBe(StepRunStatus.failed);
+    expect(runById(db, orphanRunId)?.feedback).toBe('process restarted');
+    expect(pi.calls).toHaveLength(0);
+  });
+
+  it('падение перезапуска не ломает boot: следующая задача перезапускается', async () => {
+    const db = createDb(':memory:');
+    const first = seedCompletedIssueWithReportOrphan(db);
+    const second = seedCompletedIssueWithReportOrphan(db);
+    const pi = new FakePiRunner();
+    pi.enqueue(pass(PipelineStep.report));
+    const deps = makeDeps(pi);
+    vi.mocked(runReportAgent).mockClear();
+    vi.mocked(runReportAgent).mockImplementationOnce(() => {
+      throw new Error('relaunch boom');
+    });
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    try {
+      await expect(
+        resumeOrphanedReportRuns(db, deps),
+      ).resolves.toBeUndefined();
+    } finally {
+      errSpy.mockRestore();
+    }
+
+    await waitFor(() =>
+      reportRunsOf(db, second.issueId).length === 2 ? true : undefined,
+    );
+    expect(reportRunsOf(db, first.issueId)).toHaveLength(1);
+    expect(runById(db, first.orphanRunId)?.feedback).toBe('process restarted');
+    expect(vi.mocked(runReportAgent)).toHaveBeenCalledTimes(2);
+  });
+
+  it('не-report сирота на терминальной итерации не трогается', async () => {
+    const db = createDb(':memory:');
+    const steps = [PipelineStep.resolve];
+    const issueId = seedIssue(db, steps);
+    const iterationId = seedIteration(db, issueId, {
+      number: 1,
+      status: TaskStatus.completed,
+      steps,
+    });
+    const orphanRunId = seedStepRun(
+      db,
+      issueId,
+      iterationId,
+      PipelineStep.resolve,
+      1,
+      StepRunStatus.running,
+    );
+    const pi = new FakePiRunner();
+    const deps = makeDeps(pi);
+    vi.mocked(runReportAgent).mockClear();
+
+    await resumeOrphanedReportRuns(db, deps);
+    await flush();
+
+    expect(runById(db, orphanRunId)?.status).toBe(StepRunStatus.running);
+    expect(iterationStatus(db, iterationId)).toBe(TaskStatus.completed);
+    expect(vi.mocked(runReportAgent)).not.toHaveBeenCalled();
+    expect(pi.calls).toHaveLength(0);
   });
 });

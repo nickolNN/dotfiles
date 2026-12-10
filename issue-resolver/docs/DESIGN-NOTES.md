@@ -94,7 +94,15 @@ commit messages (`git log -S'<symbol>'`).
   from the DB (`initialAttempts`), so a retry never collides with
   `step_runs UNIQUE(iteration_id, step, attempt)`, and wave resume skips
   already-passed workers. Terminal iterations are never touched, so a second boot
-  with nothing orphaned does nothing. The default reconcile mode (no option) still
+  with nothing orphaned does nothing. Standalone issue-level report re-runs are
+  the one thing terminal iterations still owe: `resumeOrphanedReportRuns`
+  (`workflow/report-recovery.ts`, called right after `resumeOrphanedIterations`)
+  finds `report` step_runs left `running`/`pending` — or already flipped to
+  failed with reconcile's `interrupted by server restart` feedback — whose issue
+  has only terminal iterations, marks them failed with `process restarted` and
+  relaunches through the same `runReportAgent` entrypoint as
+  `POST /issues/:id/report`, skipping issues with an active report run; rewriting
+  the feedback is what keeps a second boot idempotent. The default reconcile mode (no option) still
   flips interrupted runs to failed — that is the e2e/test-harness contract.
   `POST /iterations/:id/resume` validates synchronously (400/409) and then launches
   fire-and-forget: awaiting the whole run made the HTTP call hang until the
