@@ -8,15 +8,15 @@
   code. Markdown files have NO line-length constraint — don't
   waste time reflowing paragraphs. Write naturally.
 
-## Language of agent-facing docs
+## Language
 
-- Anything an agent reads as instructions is English: `AGENTS.md`, skills
-  (`SKILL.md` and their references), step prompts, design notes, tool
-  descriptions. A rule half-translated between languages is a rule the next
-  agent reads differently than you meant it.
-- Russian stays where it is data, not instruction: user-facing strings quoted
-  as examples, keyword lists, report bodies, test titles. Quoting Russian
-  output inside an English rule is fine; writing the rule in Russian is not.
+- English carries everything an agent reads as instruction and everything
+  written into code: `AGENTS.md`, skills, step prompts, design notes, tool
+  descriptions, and code comments. Comments are English always — law,
+  independent of whether the repo allows comments at all.
+- Russian lives only where the reader is a human or the text is data: README,
+  UI copy, reports and messages addressed to a person, keyword lists, test
+  titles. Quoting Russian data inside an English rule is fine.
 
 ## Tools & execution
 
@@ -40,6 +40,19 @@
 - Local calls: batch freely (group related lookups into one call
   when supported; parallel tool calls in one message for a few);
   internet calls strictly sequential (below).
+
+## Execution discipline
+
+- Act now, confirm by event: issue the state-changing call
+  (abort/resume/restart) immediately, then confirm with one short query or a
+  stream event. A running pipeline advances steps in the same tick; the only
+  reliable confirmation is an event or a fresh read after it. Pacing waits
+  between external calls stay governed by "Internet & browser tools".
+- Read the consumer before surgery: before editing data a live process reads,
+  open the code that reads it — the process may hold a launch-time copy and
+  never see your edit.
+- "Verified live" means observed on the user's surface (his page, his open
+  session). Tests and logs prove code, not his screen; report them as such.
 
 ## Internet & browser tools
 

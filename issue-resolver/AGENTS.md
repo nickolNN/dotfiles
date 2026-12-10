@@ -51,6 +51,13 @@ Which document answers which question:
   `git checkout-index -a -f --prefix=/tmp/verify/`, then `node_modules` built
   from symlinks with `@issue-resolver/*` pointed inside the copy. A dirty tree
   carries other waves' edits, so its green log proves nothing about what lands.
+- Model ids travel as `provider/id` at every hop: the UI select value, the
+  backend catalog check, the pi spawn. A bare id silently degrades to the
+  provider default.
+- A running iteration holds its launch-time `RunIterationInput` in memory:
+  editing `iterations.step_models` / `step_thinking_levels` in the DB reaches
+  only the next launch (abort+resume, repeat). Read the consumer before
+  surgery applies here first.
 
 ## Language
 
