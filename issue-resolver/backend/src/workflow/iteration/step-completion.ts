@@ -27,6 +27,7 @@ import {
   type PrPublishOutcome,
 } from '../pr-publish';
 import { messageOf } from '../../util/errors';
+import { auditDevopsSources } from './devops-audit';
 import { SSEStream } from '@issue-resolver/shared';
 
 export interface StepReportResolution {
@@ -155,6 +156,11 @@ export async function recordStepCompletion(
 
   const prNoTargetNotice = prNoTargetEvent(input);
 
+  const devopsErrors =
+    step === PipelineStep.devops && status === StepRunStatus.success
+      ? await auditDevopsSources(deps.git, input.repoWorkspaces)
+      : [];
+
   const prErrors = prPublish?.errors ?? [];
   let finalStatus = status;
   const prErrorMessage = formatPrPublishErrors(prErrors);
@@ -167,14 +173,26 @@ export async function recordStepCompletion(
         `Публикация MR/ветки не удалась — ${error.message}`,
       ),
     ),
+    ...devopsErrors.map((message) =>
+      noticeEvent(SessionNoticeLevel.error, message),
+    ),
   ];
-  const persistedReport: StepReport | null =
-    prErrors.length > 0
-      ? {
-          ...(report ?? { status: StepReportStatus.pass, summary: '' }),
-          pr_error: prErrorMessage,
-        }
-      : report;
+  const failureNotices = outputEvents.filter(
+    (event) => event.type === 'notice' && event.level === SessionNoticeLevel.error,
+  );
+  let persistedReport: StepReport | null = report;
+  if (devopsErrors.length > 0) {
+    persistedReport = {
+      ...(report ?? { status: StepReportStatus.pass, summary: '' }),
+      status: StepReportStatus.fail,
+      summary: devopsErrors.join('; '),
+    };
+  } else if (prErrors.length > 0) {
+    persistedReport = {
+      ...(report ?? { status: StepReportStatus.pass, summary: '' }),
+      pr_error: prErrorMessage,
+    };
+  }
 
   const screenshotsDir = await screenshotsDirOf(input.workspaceHostDir);
   await deps.store.createStepOutput({
@@ -193,7 +211,7 @@ export async function recordStepCompletion(
     );
   }
 
-  if (prErrors.length > 0) {
+  if (prErrors.length > 0 || devopsErrors.length > 0) {
     finalStatus = StepRunStatus.failed;
     await deps.store.updateStepRun(stepRun.id, {
       status: StepRunStatus.failed,
@@ -201,18 +219,8 @@ export async function recordStepCompletion(
     deps.sse.publish(
       stepStatusEvent(issueId, stepRun.id, StepRunStatus.failed, { iterationId }),
     );
-    for (const error of prErrors) {
-      deps.sse.publish(
-        stepEvent(
-          issueId,
-          iterationId,
-          stepRun.id,
-          noticeEvent(
-            SessionNoticeLevel.error,
-            `Публикация MR/ветки не удалась — ${error.message}`,
-          ),
-        ),
-      );
+    for (const notice of failureNotices) {
+      deps.sse.publish(stepEvent(issueId, iterationId, stepRun.id, notice));
     }
   }
 

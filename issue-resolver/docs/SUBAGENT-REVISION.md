@@ -3,9 +3,9 @@
 Status: **historical revision.** Live topology: `DESIGN-NOTES.md` §11 and
 `FEATURES.md` §Delegation. T3 instance 1 and the read-only part of instance 2
 are enforced in code (`READ_ONLY_CHILD_EXCLUDES`, read-only rosters for
-refine/report/pr). The two remaining leftovers — devops tracked-source edits
-and the shared-container kill bans — are open here until the audit gate and
-the PATH guards land.
+refine/report/pr). The two remaining leftovers are closed in code: the devops
+tracked-source audit gate (`DESIGN-NOTES.md` §12) and the PATH kill guards
+(`bin/guards/`, same section).
 
 ## 0. Verified facts this revision stands on
 
@@ -50,6 +50,11 @@ capabilities, resumability, or parallel independent parts"*. Context isolation
 alone is no longer a reason to pay for a stage.
 
 ### T3. Policy does not propagate to children — systemic, three instances
+
+Status: closed. Instance 1 and the read-only part of instance 2 are enforced by
+`READ_ONLY_CHILD_EXCLUDES` and the read-only rosters; the devops source ban by
+the post-step tracked audit; instance 3 by the PATH kill guards. See
+`DESIGN-NOTES.md` §12.
 
 Same class as the already-fixed `excludeTools` loss: a rule attached to the parent
 process, silently absent in the child.

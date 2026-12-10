@@ -1083,3 +1083,22 @@ all — so a step agent could delegate the memory read to a child and re-import 
 stale rules. Both now carry `memory_*`. The subagent extension's generic
 `CHILD_EXCLUDED_TOOLS` is left alone; the pipeline roster is the place that owns
 this policy.
+
+## 12. Devops source audit and container kill guards
+
+The devops step may write its own products (`RUN_INSTRUCTIONS.md`,
+`.dev-server.pid`, the port registry) but must leave tracked sources untouched.
+Prose alone did not enforce that: a devops worker carries write/edit, and
+children load no extensions, so a path whitelist is not enforceable at call
+time. `recordStepCompletion` therefore audits after a successful devops step:
+`GitService.trackedChanges` (`status --porcelain=v1 -uno`) per repo workspace;
+any tracked file fails the step with a notice naming repo and files, and the
+persisted report becomes `fail`. Untracked products are not violations.
+
+The shared-container kill bans (`pkill`, `killall`, `fuser -k`) are enforced by
+PATH shims in `bin/guards/`: `stepAgentEnv` prepends that directory to PATH, so
+the parent step and every child it spawns resolve the wrappers instead of the
+system binaries. `pkill`/`killall` always refuse; `fuser` refuses only with
+`-k` and otherwise execs the real binary. `kill` is untouched: it requires a
+pid by nature, and the prose ban is on signals without a pid file. A post-hoc
+audit cannot revive a killed port, hence prevention rather than detection.

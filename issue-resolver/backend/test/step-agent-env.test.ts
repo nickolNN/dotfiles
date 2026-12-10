@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { stepAgentEnv } from '../src/pi/rpc-runner';
+import { guardsDir } from '../src/pi/rpc-spawn';
 
 describe('stepAgentEnv', () => {
   it('не наследует идентичность сессии и модель запускающего', () => {
@@ -22,7 +23,7 @@ describe('stepAgentEnv', () => {
     expect(env.PI_MODEL).toBeUndefined();
     expect(env.PI_PROVIDER).toBeUndefined();
     expect(env.PI_CODING_AGENT_DIR).toBe('/home/agent/.pi/agent');
-    expect(env.PATH).toBe('/usr/bin');
+    expect(env.PATH).toBe(`${guardsDir()}:/usr/bin`);
     expect(env.PI_AGENT_ROOM).toBe('issue-123');
   });
 

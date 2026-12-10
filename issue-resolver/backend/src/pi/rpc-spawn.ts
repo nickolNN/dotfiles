@@ -111,6 +111,10 @@ export function skillAllowList(skills: string[] | undefined): string | undefined
   return skills.map((dir) => basename(dir)).join(':');
 }
 
+export function guardsDir(): string {
+  return join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'bin', 'guards');
+}
+
 const LAUNCHER_ENV_KEYS = [
   'PI_SESSION_FILE',
   'PI_SESSION_ID',
@@ -143,6 +147,7 @@ export function stepAgentEnv(
   );
   env.PI_OFFLINE = '1';
   env.PI_SKIP_VERSION_CHECK = '1';
+  env.PATH = base.PATH ? `${guardsDir()}:${base.PATH}` : guardsDir();
   return env;
 }
 

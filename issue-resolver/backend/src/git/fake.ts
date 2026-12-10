@@ -10,6 +10,7 @@ import type {
   GitService,
   InstallProgressReporter,
   RepoChangeDigest,
+  TrackedChanges,
 } from './types';
 
 export class FakeGitService extends PendingFailure implements GitService {
@@ -59,6 +60,18 @@ export class FakeGitService extends PendingFailure implements GitService {
     this.throwIfPending();
     this.commits.push(input);
     return { pushed: true, branchName: input.branchName };
+  }
+
+  trackedChangesByPath: Record<string, string[]> = {};
+  readonly trackedCalls: string[][] = [];
+
+  async trackedChanges(repoPaths: string[]): Promise<TrackedChanges[]> {
+    this.throwIfPending();
+    this.trackedCalls.push([...repoPaths]);
+    return repoPaths.map((repoPath) => ({
+      repoPath,
+      files: this.trackedChangesByPath[repoPath] ?? [],
+    }));
   }
 
   changeDigests: RepoChangeDigest[] = [];
