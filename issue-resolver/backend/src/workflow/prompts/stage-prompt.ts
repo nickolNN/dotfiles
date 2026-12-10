@@ -196,7 +196,7 @@ export function buildStagedFinalCoordinatorPrompt(
     `${render(
       readPrompt('resolve-stages-final.md'),
       stageValues(input, { OUTCOMES: section }),
-    )}\n\n${outputContract(input.workingDir)}`,
+    )}\n\n${outputContract(PipelineStep.resolve, input.workingDir)}`,
     PipelineStep.resolve,
     RESOLVE_FRAGMENTS,
   );

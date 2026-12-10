@@ -163,10 +163,20 @@ describe('output contract: one durable record per fact', () => {
     );
   });
 
-  it('reaches every step, so no step is told to duplicate its report', () => {
+  it('reaches the downstream steps; refine, report and devops own their reuse policy', () => {
+    const withReuse: PipelineStep[] = [
+      PipelineStep.resolve,
+      PipelineStep.review,
+      PipelineStep.test,
+      PipelineStep.pr,
+    ];
     for (const step of steps) {
       const text = buildStepPrompt({ ...base, step });
-      expect(text, step).toContain('Reusing an earlier step');
+      if (withReuse.includes(step)) {
+        expect(text, step).toContain('Reusing an earlier step');
+      } else {
+        expect(text, step).not.toContain('Reusing an earlier step');
+      }
       expect(text, step).not.toContain(
         'Also write them into your narrative',
       );

@@ -58,6 +58,11 @@ step can make: a hand-written probe pays a browser cold start and a model turn
 per action, and then needs debugging of its own — which verifies nothing about
 the change.
 
+The browser matrix belongs to a child: delegate scenario sets to `ir-worker`
+(disjoint sets, one child per set) and keep the verdict, the findings and the
+re-checks in your own context. The dumps stay in the child's session; it returns
+compressed findings.
+
 ## How
 
 - Read `RUN_INSTRUCTIONS.md` in the repository before starting anything: it

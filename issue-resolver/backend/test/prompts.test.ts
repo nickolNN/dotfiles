@@ -1445,3 +1445,109 @@ describe('previousAttemptFeedback — blockers never get cut', () => {
     expect(text).toContain('3 more non-blocking findings');
   });
 });
+
+describe('output contract per role', () => {
+  const core = 'Either way the file is the single source of truth';
+  const narrative = '## The narrative — what JSON cannot carry';
+  const findings = '- `findings`: defects and risks you hand downstream';
+  const decisions = '- `decisions`: autonomous choices you made this step';
+  const reuse = "## Reusing an earlier step's evidence";
+  const publishing = "Publishing is the backend's job";
+  const style = '**No model or provider name in an artifact.**';
+
+  it('every JSON role gets the core and the artifact style', () => {
+    for (const step of ['refine', 'resolve', 'review', 'test', 'pr', 'report'] as const) {
+      const text = prompt(step);
+      expect(text).toContain(core);
+      expect(text).toContain(style);
+    }
+  });
+
+  it('refine: narrative and decisions, no findings ladder, reuse or publishing', () => {
+    const text = prompt('refine');
+    expect(text).toContain(narrative);
+    expect(text).toContain(decisions);
+    expect(text).not.toContain(findings);
+    expect(text).not.toContain(reuse);
+    expect(text).not.toContain(publishing);
+  });
+
+  it('resolve: every section', () => {
+    const text = prompt('resolve');
+    for (const section of [narrative, findings, decisions, reuse, publishing]) {
+      expect(text).toContain(section);
+    }
+  });
+
+  it('review and test: findings, reuse, publishing, no decisions doc', () => {
+    for (const step of ['review', 'test'] as const) {
+      const text = prompt(step);
+      expect(text).toContain(narrative);
+      expect(text).toContain(findings);
+      expect(text).toContain(reuse);
+      expect(text).toContain(publishing);
+      expect(text).not.toContain(decisions);
+    }
+  });
+
+  it('pr: decisions, reuse, publishing, no findings ladder', () => {
+    const text = prompt('pr');
+    expect(text).toContain(narrative);
+    expect(text).toContain(decisions);
+    expect(text).toContain(reuse);
+    expect(text).toContain(publishing);
+    expect(text).not.toContain(findings);
+  });
+
+  it('report: core and style only — it writes no step narrative and owns its reuse policy', () => {
+    const text = prompt('report');
+    expect(text).not.toContain(narrative);
+    expect(text).not.toContain(findings);
+    expect(text).not.toContain(decisions);
+    expect(text).not.toContain(reuse);
+    expect(text).not.toContain(publishing);
+  });
+
+  it('the final lead carries the resolve contract; stage workers carry their own', () => {
+    const stage: NormalizedStage = {
+      index: 1,
+      name: 'stage',
+      task: 'task',
+      executors: 1,
+      decomposition: ['frontend'],
+    };
+    const input: StagePromptInput = {
+      issueTitle: base.issueTitle,
+      description: base.description,
+      jiraText: base.jiraText,
+      context: base.context,
+      feedback: null,
+      refinedPlan: 'plan',
+      repoPaths: base.repoPaths,
+      desiredResult: 'md',
+      previousOutcome: null,
+      attachmentPaths: [],
+    };
+    expect(
+      buildStageWorkerPrompt(input, stage, { index: 0, task: 'frontend' }, 1),
+    ).not.toContain(core);
+    expect(buildStageSoloPrompt(input, stage)).not.toContain(core);
+    expect(
+      buildStagedFinalCoordinatorPrompt(input, {
+        kind: 'stages',
+        outcomes: [{ stage, outcome: 'stage 1 done' }],
+      }),
+    ).toContain(findings);
+  });
+});
+
+describe('codemode directive and test delegation', () => {
+  it('system append requires shaping script output, not dumping it', () => {
+    expect(STEP_SYSTEM_APPEND).toContain('return the answer, not the dump');
+    expect(STEP_SYSTEM_APPEND).toContain('read that file with offset/limit');
+  });
+
+  it('test delegates the browser matrix to a worker child', () => {
+    expect(prompt('test')).toContain('The browser matrix belongs to a child');
+  });
+});

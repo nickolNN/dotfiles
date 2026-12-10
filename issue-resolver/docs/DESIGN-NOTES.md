@@ -1108,3 +1108,27 @@ system binaries. `pkill`/`killall` always refuse; `fuser` refuses only with
 `-k` and otherwise execs the real binary. `kill` is untouched: it requires a
 pid by nature, and the prose ban is on signals without a pid file. A post-hoc
 audit cannot revive a killed port, hence prevention rather than detection.
+
+## 13. Per-role output contract
+
+The contract was one file every JSON-writing role received whole: the findings
+ladder and its `kind` routing went to refine and pr, which emit no findings, and
+the narrative/reuse/publishing sections went to report, which writes no
+`iterations/<n>/.<step>.md` and carries its own reuse policy. It is now split:
+`output-contract.md` holds the `step_result` call, the write-once rule, the JSON
+example and `status`; `output-narrative.md`, `output-findings.md`,
+`output-decisions.md`, `output-reuse.md`, `output-publishing.md` and
+`output-artifact-style.md` are appended per role by `CONTRACT_EXTRAS`
+(`fragments.ts`). refine gets narrative + decisions; resolve gets everything;
+review/test get narrative + findings + reuse + publishing; pr gets narrative +
+decisions + reuse + publishing; report gets the core and artifact style only.
+Artifact style stays with report because its body points at the contract for the
+no-model-name rule. devops receives no contract at all (`devops.ts` calls
+`withSharedFragments` without `outputContract`): its deliverable is
+`RUN_INSTRUCTIONS.md`, not the step JSON.
+
+`CODEMODE_DIRECTIVE` now also requires shaping the script's output (filter,
+count, list paths) instead of returning a dump: a result over the cap is
+truncated with its full log in a temp file, and the truncation was being read as
+the answer. `step-test.md` delegates the browser matrix to `worker` children so
+the page dumps stay in the child's session instead of the tester's context.

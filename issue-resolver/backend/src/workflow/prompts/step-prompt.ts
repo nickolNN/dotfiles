@@ -265,7 +265,7 @@ export function buildStepPrompt(input: StepPromptInput): string {
   const previousOutcome = previousOutcomeBlock(input.previousOutcome);
   if (previousOutcome) lines.push('', previousOutcome);
 
-  lines.push('', outputContract(input.workingDir));
+  lines.push('', outputContract(input.step, input.workingDir));
   return withSharedFragments(
     lines.join('\n'),
     input.step,

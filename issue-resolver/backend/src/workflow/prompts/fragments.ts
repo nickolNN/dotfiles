@@ -12,8 +12,46 @@ export interface PrTarget {
   createMr: boolean;
 }
 
-export function outputContract(workingDir?: string): string {
-  const contract = readPrompt('output-contract.md');
+const CONTRACT_EXTRAS: Record<PipelineStep, readonly string[]> = {
+  refine: ['output-narrative.md', 'output-decisions.md'],
+  resolve: [
+    'output-narrative.md',
+    'output-findings.md',
+    'output-decisions.md',
+    'output-reuse.md',
+    'output-publishing.md',
+  ],
+  review: [
+    'output-narrative.md',
+    'output-findings.md',
+    'output-reuse.md',
+    'output-publishing.md',
+  ],
+  test: [
+    'output-narrative.md',
+    'output-findings.md',
+    'output-reuse.md',
+    'output-publishing.md',
+  ],
+  pr: [
+    'output-narrative.md',
+    'output-decisions.md',
+    'output-reuse.md',
+    'output-publishing.md',
+  ],
+  report: [],
+  devops: [],
+} satisfies Record<PipelineStep, readonly string[]>;
+
+export function outputContract(
+  step: PipelineStep,
+  workingDir?: string,
+): string {
+  const contract = [
+    readPrompt('output-contract.md'),
+    ...CONTRACT_EXTRAS[step].map((name) => readPrompt(name)),
+    readPrompt('output-artifact-style.md'),
+  ].join('\n\n');
   if (!workingDir) return contract;
   return [
     `Output contract — call \`step_result\` as your last action; it writes \`${join(workingDir, '.issue-step-result.json')}\` and ends the run.`,
@@ -247,6 +285,10 @@ const CODEMODE_DIRECTIVE = [
   'Prefer `codemode` over a pile of single calls: one script that calls the other',
   'tools does the work of twenty turns of `bash`. The plain tool stays right for',
   'a single call.',
+  'Shape the output inside the script: filter, count, list paths — return the',
+  'answer, not the dump. Over the cap the result is truncated and its full log',
+  'goes to a temp file; read that file with offset/limit only when the truncated',
+  'part is what you need.',
 ].join(' ');
 
 export const STEP_SYSTEM_APPEND = [
