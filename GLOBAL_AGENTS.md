@@ -56,12 +56,19 @@
 
 ## Internet & browser tools
 
-- Scope: live external sites (webfetch, browser automation,
-  search/fetch MCPs). Local MCPs/offline sources exempt.
-  Precedence: dedicated MCP tools first, `agent-browser` as the
-  fallback (it is not the default). Fall back after one failure,
-  never retry a broken MCP in a loop.
-- Anti-bot pacing: one internet call per message; randomized 2–8s
+- Two regimes, by the address the tool points at. **Local work**:
+  `localhost`, `127.0.0.1`, `::1`, `host.docker.internal`,
+  `*.localhost` — the app under development, its dev server, local
+  MCPs and offline sources. Drive it for throughput: any batches,
+  your own scripts, parallel children; the pacing and precedence
+  rules below do not apply to it. An app that reaches an external
+  API through itself stays local — you drive the app, not the API's
+  host. **Internet**: every other target — a remote stand, docs,
+  search, someone else's service.
+- Internet precedence: dedicated MCP tools first, `agent-browser`
+  as the fallback (it is not the default). Fall back after one
+  failure, never retry a broken MCP in a loop.
+- Internet anti-bot pacing: one internet call per message; randomized 2–8s
   wait between calls (`sleep <N>` via Bash, random N 2–8); never
   idle — batch the sleep with local work (process fetched
   results); don't block a turn on sleep alone. In pi this rules
