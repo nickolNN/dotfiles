@@ -8,6 +8,7 @@ import type { UiResponsePayload } from '../../pi/session-registry';
 import type { SseHub } from '../../sse/hub';
 import { startNextPendingIteration } from '../../workflow/iteration-queue';
 import {
+  latestStepRunFailed,
   resumeFailedIteration,
   resumeNeedsInputIteration,
 } from '../../workflow/iteration-resume';
@@ -135,7 +136,9 @@ export function registerIterationControls(
     const resumable =
       iteration &&
       (iteration.status === TaskStatus.failed ||
-        iteration.status === TaskStatus.cancelled) &&
+        iteration.status === TaskStatus.cancelled ||
+        (iteration.status === TaskStatus.completed &&
+          latestStepRunFailed(db, iteration.id, fromStep))) &&
       db
         .select({ id: issues.id })
         .from(issues)

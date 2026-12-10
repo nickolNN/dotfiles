@@ -124,7 +124,7 @@ const prNoTargetEvent = (
 
 export async function recordStepCompletion(
   input: StepCompletionInput,
-): Promise<void> {
+): Promise<StepRunStatus> {
   const { deps, step, stepRun, status, report, result } = input;
   const { issue, iteration } = input.input;
   const issueId = issue.id;
@@ -156,6 +156,7 @@ export async function recordStepCompletion(
   const prNoTargetNotice = prNoTargetEvent(input);
 
   const prErrors = prPublish?.errors ?? [];
+  let finalStatus = status;
   const prErrorMessage = formatPrPublishErrors(prErrors);
   const outputEvents: SessionEvent[] = [
     ...(result.events ?? []),
@@ -193,6 +194,7 @@ export async function recordStepCompletion(
   }
 
   if (prErrors.length > 0) {
+    finalStatus = StepRunStatus.failed;
     await deps.store.updateStepRun(stepRun.id, {
       status: StepRunStatus.failed,
     });
@@ -213,6 +215,8 @@ export async function recordStepCompletion(
       );
     }
   }
+
+  return finalStatus;
 }
 export interface StepCrashInput {
   deps: WorkflowDeps;

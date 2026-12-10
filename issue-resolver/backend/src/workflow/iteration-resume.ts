@@ -82,6 +82,25 @@ export async function resumeNeedsInputIteration(
   return true;
 }
 
+export function latestStepRunFailed(
+  db: Db,
+  iterationId: string,
+  fromStep: PipelineStep,
+): boolean {
+  const latest = db
+    .select({ status: stepRuns.status })
+    .from(stepRuns)
+    .where(
+      and(
+        eq(stepRuns.iteration_id, iterationId),
+        eq(stepRuns.step, fromStep),
+      ),
+    )
+    .orderBy(desc(stepRuns.created_at), desc(stepRuns.attempt))
+    .get();
+  return latest?.status === StepRunStatus.failed;
+}
+
 export async function resumeFailedIteration(
   db: Db,
   deps: IterationRunDeps,
@@ -93,7 +112,11 @@ export async function resumeFailedIteration(
   if (
     !iteration ||
     (iteration.status !== TaskStatus.failed &&
-      iteration.status !== TaskStatus.cancelled)
+      iteration.status !== TaskStatus.cancelled &&
+      !(
+        iteration.status === TaskStatus.completed &&
+        latestStepRunFailed(db, iterationId, fromStep)
+      ))
   )
     return false;
   const issue = getIssueRow(db, iteration.issue_id);

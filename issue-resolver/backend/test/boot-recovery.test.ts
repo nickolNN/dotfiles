@@ -585,6 +585,106 @@ describe('POST /iterations/:id/resume — fire-and-forget', () => {
     expect(pi.calls).toBe(0);
     expect(iterationStatus(db, failedId)).toBe(TaskStatus.failed);
   });
+
+  it('completed + последний pr-run failed (publish упал) → 200 и запуск', async () => {
+    const pi = new HangingPiRunner();
+    const { db, app } = makeApp(pi);
+    const steps = [PipelineStep.resolve, PipelineStep.pr];
+    const issueId = seedIssue(db, steps);
+    const iterationId = seedIteration(db, issueId, {
+      number: 1,
+      status: TaskStatus.completed,
+      steps,
+    });
+    seedStepRun(
+      db,
+      issueId,
+      iterationId,
+      PipelineStep.resolve,
+      1,
+      StepRunStatus.success,
+    );
+    seedStepRun(
+      db,
+      issueId,
+      iterationId,
+      PipelineStep.pr,
+      1,
+      StepRunStatus.failed,
+    );
+
+    const res = await app.inject({
+      method: 'POST',
+      url: `${ITERATIONS}/${iterationId}/resume`,
+      payload: { fromStep: PipelineStep.pr },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ ok: true });
+
+    await waitFor(() =>
+      iterationStatus(db, iterationId) === TaskStatus.running
+        ? true
+        : undefined,
+    );
+    await waitFor(() => (pi.calls > 0 ? true : undefined));
+    expect(pi.calls).toBe(1);
+  });
+
+  it('completed + pr-run success → 409; побеждает последний run шага', async () => {
+    const pi = new HangingPiRunner();
+    const { db, app } = makeApp(pi);
+    const steps = [PipelineStep.resolve, PipelineStep.pr];
+    const issueId = seedIssue(db, steps);
+    const successId = seedIteration(db, issueId, {
+      number: 1,
+      status: TaskStatus.completed,
+      steps,
+    });
+    seedStepRun(
+      db,
+      issueId,
+      successId,
+      PipelineStep.pr,
+      1,
+      StepRunStatus.success,
+    );
+    const retriedId = seedIteration(db, issueId, {
+      number: 2,
+      status: TaskStatus.completed,
+      steps,
+    });
+    seedStepRun(
+      db,
+      issueId,
+      retriedId,
+      PipelineStep.pr,
+      1,
+      StepRunStatus.failed,
+    );
+    seedStepRun(
+      db,
+      issueId,
+      retriedId,
+      PipelineStep.pr,
+      2,
+      StepRunStatus.success,
+    );
+
+    for (const id of [successId, retriedId]) {
+      const res = await app.inject({
+        method: 'POST',
+        url: `${ITERATIONS}/${id}/resume`,
+        payload: { fromStep: PipelineStep.pr },
+      });
+      expect(res.statusCode).toBe(409);
+      expect(res.json()).toEqual({ error: 'iteration is not failed' });
+    }
+
+    await flush();
+    expect(pi.calls).toBe(0);
+    expect(iterationStatus(db, successId)).toBe(TaskStatus.completed);
+    expect(iterationStatus(db, retriedId)).toBe(TaskStatus.completed);
+  });
 });
 describe('resumeOrphanedReportRuns — standalone report после рестарта', () => {
   function seedCompletedIssueWithReportOrphan(

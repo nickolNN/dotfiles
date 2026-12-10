@@ -107,6 +107,17 @@ commit messages (`git log -S'<symbol>'`).
   `POST /iterations/:id/resume` validates synchronously (400/409) and then launches
   fire-and-forget: awaiting the whole run made the HTTP call hang until the
   iteration ended.
+- A pr publish failure must fail the iteration: `recordStepCompletion`
+  (`iteration/step-completion.ts`) returns the final `StepRunStatus` — `failed`
+  when `publishPrResult` reports errors even if the agent itself succeeded —
+  and `step-cycle.ts` hands that returned status to the runner, because
+  deciding the transition from the pre-publish status let an iteration end
+  `completed` with a failed pr step and no MR after a transient push failure.
+  `POST /iterations/:id/resume` (and `resumeFailedIteration`) additionally
+  accepts a `completed` iteration whose latest step_run of the requested
+  `fromStep` is `failed` (`latestStepRunFailed`), so that publish can be retried
+  without redoing the pipeline; a completed iteration whose requested step
+  succeeded still gets 409.
 - Statuses are frozen objects in `shared/src/status.ts`, never bare literals.
   Three coexist and are easy to mix: `TaskStatus`, `StepRunStatus`,
   `StepReportStatus`. `StepRunOutcome` (`shared/src/step-result.ts`) is the only

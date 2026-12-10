@@ -1571,7 +1571,7 @@ describe('runIteration — pr-шаг (git commit/push + MR)', () => {
     );
   });
 
-  it('createMr падает → итерация completed, но шаг pr failed и причина видна (publish не роняет прогон)', async () => {
+  it('createMr падает → итерация failed, шаг pr failed и причина видна', async () => {
     const { deps, pi, git, mr, sse, store } = makeDeps();
     const events: SSEEvent[] = [];
     sse.subscribe('iter-1', (event) => events.push(event));
@@ -1581,7 +1581,7 @@ describe('runIteration — pr-шаг (git commit/push + MR)', () => {
 
     const result = await runIteration(deps, makePrInput(['resolve', 'pr']));
 
-    expect(result).toEqual({ iterationStatus: 'completed', needsInput: false });
+    expect(result).toEqual({ iterationStatus: 'failed', needsInput: false });
     expect(git.commits).toHaveLength(1);
     expect(mr.calls).toEqual([]);
 
@@ -1619,7 +1619,7 @@ describe('runIteration — pr-шаг (git commit/push + MR)', () => {
     ).toBe(true);
   });
 
-  it('commitAndPush падает → итерация completed, шаг pr failed с причиной (publish не роняет прогон)', async () => {
+  it('commitAndPush падает → итерация failed, шаг pr failed с причиной', async () => {
     const { deps, pi, git, mr, store } = makeDeps();
     pi.enqueue(pass('resolve'));
     pi.enqueue(pass('pr'));
@@ -1627,7 +1627,7 @@ describe('runIteration — pr-шаг (git commit/push + MR)', () => {
 
     const result = await runIteration(deps, makePrInput(['resolve', 'pr']));
 
-    expect(result).toEqual({ iterationStatus: 'completed', needsInput: false });
+    expect(result).toEqual({ iterationStatus: 'failed', needsInput: false });
     expect(git.commits).toEqual([]);
     expect(mr.calls).toEqual([]);
 
@@ -1659,7 +1659,7 @@ describe('runIteration — pr-шаг (git commit/push + MR)', () => {
       makePrInput(['resolve', 'pr'], 'dummy-token', repositories),
     );
 
-    expect(result).toEqual({ iterationStatus: 'completed', needsInput: false });
+    expect(result).toEqual({ iterationStatus: 'failed', needsInput: false });
     expect(git.commits).toHaveLength(1);
     expect(mr.calls).toEqual([]);
     const prRun = store.runs.find((run) => run.step === 'pr');

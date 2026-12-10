@@ -101,7 +101,7 @@ export async function runStepAttempt(
     autonomous: args.autonomous,
   });
   await deps.store.updateStepRun(stepRun.id, { status });
-  await recordStepCompletion({
+  const finalStatus = await recordStepCompletion({
     deps,
     input,
     step,
@@ -115,6 +115,6 @@ export async function runStepAttempt(
 
   return {
     kind: 'ok',
-    attempt: { stepRun, result, report, status, agentWorkingDir },
+    attempt: { stepRun, result, report, status: finalStatus, agentWorkingDir },
   };
 }
