@@ -1180,3 +1180,35 @@ The tail is now role-scoped and the repeated rules have one home.
   signals only its own pid-file process group, and pattern kills are blocked on
   `PATH`. The anti-pattern recipe (`ev(){ … }`, an eval loop) is no longer spelled
   out in the prompt that forbids it.
+
+## 15. Driving a page: two regimes, one fragment
+
+The boundary between local work and the internet is the address the tool points
+at, and it lives in `GLOBAL_AGENTS.md` § Internet & browser tools — local
+(`localhost`, `127.0.0.1`, `::1`, `host.docker.internal`, `*.localhost`) is the
+app under development, driven for throughput with any batches and own scripts;
+every other target keeps the one-call-per-message pacing and MCP-first
+precedence. An app that reaches an external API through itself stays local. The
+prompts point at that section and never restate the pacing numbers.
+
+`prompts/browser-driving.md` is the single home for the driving rules: one
+scenario is one `bash` call (`agent-browser batch`), 10 s per action, semantic
+locators need no prior snapshot, `eval` is one assertion, the Playwright
+fallbacks, and never adding a browser dependency to the repository. It reaches
+the roles that have browser tools — test, resolve (single and every staged
+role), devops — and the children whose own tool selection allows a browser
+(`childDrivesBrowser` in `backend/src/pi/child-agents.ts`, today `ir-worker`
+alone; the read-only axes and the viewer are excluded by their own
+`excludeTools`, not by name).
+
+Authorship is not banned. The tester inventories what already verifies the area
+and reuses it; its own script is legal for a gap it NAMES — what the semantic
+commands cannot express, such as a virtual WebAuthn authenticator with PRF
+(`agent-browser` 0.45.0 has no WebAuthn command, and the KOS workspace holds
+1839 lines of such probes). What stays forbidden is the form, not the author: a
+loop of raw-JS actions, one per turn. The fix budget follows the same split: an
+optional probe gets ONE attempt, a harness that is the only way to verify a
+named acceptance criterion gets THREE, and after that the step reports what
+stays unverified. No mechanical guard backs this — a PATH shim against own
+scripts would contradict the allowance; the measurable signal is bash calls
+per scenario in the session.

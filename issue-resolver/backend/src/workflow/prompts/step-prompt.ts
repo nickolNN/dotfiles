@@ -173,9 +173,9 @@ function refineAutonomousBlock(): string {
 /** Fragments a step reads on top of its body: the severity ladder is not resolve's job. */
 const STEP_FRAGMENTS: Partial<Record<PipelineStep, string[]>> = {
   [PipelineStep.refine]: ['lens.md'],
-  [PipelineStep.resolve]: ['lens.md', 'resolve-tdd.md'],
+  [PipelineStep.resolve]: ['lens.md', 'resolve-tdd.md', 'browser-driving.md'],
   [PipelineStep.review]: ['lens.md', 'severity.md', 'review-standards.md'],
-  [PipelineStep.test]: ['lens.md', 'severity.md'],
+  [PipelineStep.test]: ['lens.md', 'severity.md', 'browser-driving.md'],
 };
 
 const STEP_BODIES: Record<PipelineStep, StepBodyBuilder> = {

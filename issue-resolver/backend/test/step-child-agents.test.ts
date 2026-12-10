@@ -110,6 +110,23 @@ describe('step child agents', () => {
       }
     }
   });
+
+  it('gives the driving rules to the children whose tools allow a browser', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'child-roster-driving-'));
+    try {
+      const dir = await writeChildRoster(root);
+      const worker = readFileSync(join(dir, 'ir-worker.md'), 'utf-8');
+      expect(worker).toContain('Driving a page');
+      expect(worker).toContain('ONE `bash` call');
+      for (const id of ALL_IDS.filter((id) => id !== 'ir-worker')) {
+        expect(readFileSync(join(dir, `${id}.md`), 'utf-8')).not.toContain(
+          'Driving a page',
+        );
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('stepChildAllow', () => {

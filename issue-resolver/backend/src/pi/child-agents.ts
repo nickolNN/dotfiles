@@ -93,9 +93,24 @@ const ALL_CHILDREN: readonly ChildAgent[] = [
   ).values(),
 ];
 
+const BROWSER_TOOLS = ['bash', 'agent-browser'];
+
+export function childDrivesBrowser(agent: ChildAgent): boolean {
+  const excluded = (agent.excludeTools ?? '').split(',');
+  if (BROWSER_TOOLS.some((tool) => excluded.includes(tool))) return false;
+  if (agent.tools === undefined) return true;
+  if (agent.tools.includes('+') || agent.tools.includes('-')) return true;
+  return agent.tools
+    .split(',')
+    .some((tool) => BROWSER_TOOLS.includes(tool.trim()));
+}
+
 async function renderChild(agent: ChildAgent): Promise<string> {
   const body = await readPromptAsync(`child-${agent.name}.md`);
   const rules = await readPromptAsync('child-return-rules.md');
+  const driving = childDrivesBrowser(agent)
+    ? `\n\n${await readPromptAsync('browser-driving.md')}`
+    : '';
   const lines = [
     `name: ${childAgentId(agent.name)}`,
     `description: ${JSON.stringify(agent.description)}`,
@@ -104,7 +119,7 @@ async function renderChild(agent: ChildAgent): Promise<string> {
   if (agent.excludeTools !== undefined) {
     lines.push(`excludeTools: ${JSON.stringify(agent.excludeTools)}`);
   }
-  return `---\n${lines.join('\n')}\n---\n\n${body}\n\n${rules}\n`;
+  return `---\n${lines.join('\n')}\n---\n\n${body}${driving}\n\n${rules}\n`;
 }
 
 async function writeIfChanged(path: string, body: string): Promise<void> {

@@ -728,6 +728,13 @@ describe('PiDevOpsAgent', () => {
     expect(text).toContain('`codemode` — prefer it over a pile of single calls');
   });
 
+  it('промпт девопса несёт правила вождения страницей', () => {
+    const text = loadDevOpsPrompt('/a', 'app', 5100);
+
+    expect(text).toContain('Driving a page');
+    expect(text).toContain('ONE `bash` call');
+  });
+
   it('промпт девопса несёт routing-блок своих скиллов', () => {
     const text = loadDevOpsPrompt('/a', 'app', 5100);
 

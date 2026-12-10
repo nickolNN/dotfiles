@@ -78,8 +78,10 @@ compressed findings.
   Drive the page with these semantic commands, one batch per scenario.
   `agent-browser eval` is a last resort for ONE assertion they cannot express
   (a computed style, a canvas pixel, a DOM invariant) — a single direct command.
-  Raw-JS interaction loops and hand-rolled Puppeteer/Playwright/CDP scripts are
-  not how this page is driven: they pay the cost the inventory above names.
+  Your own script is legal for a gap you NAME — what these commands cannot
+  express, such as a virtual WebAuthn authenticator with PRF. Run it as ONE
+  process. What is not how this page is driven: a loop of raw-JS actions, one
+  per turn — it pays the cost the inventory above names.
 - Give every action 10 seconds, not 25: export
   `AGENT_BROWSER_DEFAULT_TIMEOUT=10000` (or pass `--timeout 10000`). If the
   element is still absent after 10 s, record "not found after 10 s" and move to
@@ -177,7 +179,9 @@ and every defect you can reproduce is written down.
   job.
 - Debugging your own harness is not verification. If a probe you wrote fails to
   run, you get ONE fix attempt; then either fall back to the repository's own
-  spec or report the scenario as unverified with the reason.
+  spec or report the scenario as unverified with the reason. A harness that is
+  the only way to verify a named acceptance criterion gets THREE attempts;
+  after that, report what stays unverified and why.
 - Two reproductions of one defect are enough. A third run adds no evidence.
 - Never end the step with a probe still being edited. Write the verdict from what
   you observed; an unverified scenario is a finding, not a reason to keep digging.

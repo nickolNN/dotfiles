@@ -267,17 +267,45 @@ describe('buildStepPrompt', () => {
     expect(prompt('resolve')).toContain('No test account is configured');
   });
 
-  it('test: браузер водит agent-browser с таймаутом 10 с, а не свой харнесс', () => {
+  it('test: браузер водит agent-browser с таймаутом 10 с, свой скрипт — для названного пробела', () => {
     const text = prompt('test');
 
     expect(text).toContain('Drive the real app with `agent-browser`');
     expect(text).toContain('Drive the page with these semantic commands');
-    expect(text).toContain('Raw-JS interaction loops and hand-rolled');
+    expect(text).toContain('Your own script is legal for a gap you NAME');
+    expect(text).toContain('a loop of raw-JS actions, one per turn');
     expect(text).toContain('NO prior snapshot');
     expect(text).toContain('AGENT_BROWSER_DEFAULT_TIMEOUT=10000');
     expect(text).toContain('not found after 10 s');
     expect(text).toContain('agent-browser batch');
     expect(text).toContain('ONE `bash` call');
+  });
+
+  it('browser driving: фрагмент получают роли с браузером, остальные — нет', () => {
+    for (const step of ['test', 'resolve'] as PipelineStep[]) {
+      expect(prompt(step)).toContain('Driving a page');
+    }
+    for (const step of ['refine', 'review', 'pr', 'report'] as PipelineStep[]) {
+      expect(prompt(step)).not.toContain('Driving a page');
+    }
+  });
+
+  it('browser driving: граница локальное/интернет — ссылка на глобальные правила, без пересказа пейсинга', () => {
+    const text = flat(prompt('test'));
+
+    expect(text).toContain('Internet & browser tools');
+    expect(text).toContain('host.docker.internal');
+    expect(text).not.toContain('randomized 2–8s');
+    expect(text).not.toContain('one internet call per message');
+  });
+
+  it('test: бюджет починки harness — 1 попытка обычной пробе, 3 единственному проверяющему критерию', () => {
+    const text = flat(prompt('test'));
+
+    expect(text).toContain('ONE fix attempt');
+    expect(text).toContain(
+      'A harness that is the only way to verify a named acceptance criterion gets THREE attempts',
+    );
   });
 
   it('pr: разметка create MR сосуществует с блоком целей (base-ветка не потеряна)', () => {
@@ -857,6 +885,24 @@ describe('staged prompts', () => {
     for (const text of texts) {
       expect(text).toContain('Test account for this repository');
       expect(text).toContain('https://dev.example.com · robot · secret');
+    }
+  });
+
+  it('staged resolve: правила вождения страницей есть у всех ролей resolve', () => {
+    const texts = [
+      buildStageWorkerPrompt(stagedInput, stage, { index: 0, task: 'frontend' }, 2),
+      buildStageCoordinatorPrompt(stagedInput, stage, [
+        { index: 0, summary: 'frontend done' },
+      ]),
+      buildStageSoloPrompt(stagedInput, stage),
+      buildStagedFinalCoordinatorPrompt(stagedInput, {
+        kind: 'stages',
+        outcomes: [{ stage, outcome: 'stage 1 done' }],
+      }),
+    ];
+
+    for (const text of texts) {
+      expect(text).toContain('Driving a page');
     }
   });
 

@@ -146,9 +146,11 @@ same `skillRouting` trigger block to every agent it spawns — workers, stage
 coordinators and the final lead (`staged-resolve/agents.ts`, `stage-prompt.ts`);
 before that they spawned with discovery unbounded and no triggers, and across
 75 recorded worker sessions the only skill ever called was `agent-browser`.
-Staged agents also read the same `lens.md` and `resolve-tdd.md` fragments as a
-single-mode resolve, and devops gets its own routing block in
-`loadDevOpsPrompt`.
+Staged agents also read the same `lens.md`, `resolve-tdd.md` and
+`browser-driving.md` fragments as a single-mode resolve, and devops gets its own
+routing block in `loadDevOpsPrompt` plus the same driving fragment. The driving
+rules reach a child when its own tool selection allows a browser
+(`childDrivesBrowser`), not by role name.
 
 **Skills are called, not opened.** Pi ships skills as name + description + a
 file path and tells the model to `read` the file "when the task matches". Nobody
