@@ -1076,6 +1076,10 @@ Per-task state already lives in workspace files (`plan.md`,
 `.issue-stage-*.json`, the repo's own `AGENTS.md`), which are versioned and
 reviewed in the MR; the shared memory is a second, unreviewed copy that drifts.
 Interactive sessions keep memory; the pipeline does not read or write it.
+`memory_search` is unavailable in the current image (qmd removed —
+`dotfiles-agent/README.md`); keyword retrieval is grep over the memory files.
+The `memory_*` exclusion stays: the store tools still write, and a later image
+may restore search.
 The same exclusion covers delegated children (`child-agents.ts`): the read-only
 roster (`recon`/`standards`/`spec`) previously banned `memory_write/forget/restore`
 but still allowed `memory_search`, and the `worker` child had no exclusions at
@@ -1088,9 +1092,11 @@ this policy.
 
 The devops step may write its own products (`RUN_INSTRUCTIONS.md`,
 `.dev-server.pid`, the port registry) but must leave tracked sources untouched.
-Prose alone did not enforce that: a devops worker carries write/edit, and
-children load no extensions, so a path whitelist is not enforceable at call
-time. `recordStepCompletion` therefore audits after a successful devops step:
+Prose alone did not enforce that: a devops worker carries write/edit. Children
+inherit settings-scope extensions on pi 1.9.0, but not the step's CLI guards, so
+a call-time path whitelist for them would need a settings-scope extension; the
+post-step audit is the cheap gate that needs neither.
+`recordStepCompletion` therefore audits after a successful devops step:
 `GitService.trackedChanges` (`status --porcelain=v1 -uno`) per repo workspace;
 any tracked file fails the step with a notice naming repo and files, and the
 persisted report becomes `fail`. Untracked products are not violations.
