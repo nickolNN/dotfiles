@@ -1039,7 +1039,7 @@ URL afterwards.
   Independent calls belong in one turn even without `codemode`.
 - **A deliverable is written once, at the end.** A narrative is a hand-off, not a
   work log; compose it after the work is finished and do not return to revise it.
-  The rule lives in `output-contract.md`, so every step inherits one wording.
+  The rule lives in `output-core.md`, so every step inherits one wording.
   The report step's self-check is a gate on that write, not a second pass over a
   file it already produced.
 - **A scratch file is written once.** Revising it pass after pass means a
@@ -1129,11 +1129,10 @@ no-model-name rule. devops receives no contract at all (`devops.ts` calls
 
 `readPrompt` re-reads a file whose mtime or size changed, so a running backend
 picks up prompt edits at the next step launch while still executing its
-launch-time code. Shrinking `output-contract.md` in place would therefore have
-handed every live step a core-only contract. Until the backend is restarted,
-`output-contract.md` keeps the whole pre-split text for the old code path and the
-new code reads `output-core.md`; after the restart the whole file is dead and
-must be deleted, leaving the split as the single home.
+launch-time code. Shrinking a prompt file in place therefore hands every live
+step the truncated text: a split must land in new file names, and the old file
+stays whole until the process that reads it is restarted. The split is now the
+single home; the pre-split whole file is deleted.
 
 `CODEMODE_DIRECTIVE` now also requires shaping the script's output (filter,
 count, list paths) instead of returning a dump: a result over the cap is

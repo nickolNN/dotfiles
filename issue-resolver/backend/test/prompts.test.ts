@@ -1,6 +1,4 @@
 import type { NormalizedStage, PipelineStep } from '@issue-resolver/shared';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { DEFAULT_MAX_EXECUTORS, MAX_PIPELINE_ATTEMPTS, REFINED_PLAN_CHAR_LIMIT } from '@issue-resolver/shared';
 import { describe, expect, it } from 'vitest';
 import { STEP_SYSTEM_APPEND, buildStageCoordinatorPrompt, buildStageSoloPrompt, buildStageWorkerPrompt, buildStagedFinalCoordinatorPrompt, buildStepPrompt, previousAttemptFeedback, type PrTarget, type StagePromptInput } from '../src/workflow/prompts';
@@ -1508,28 +1506,6 @@ describe('output contract per role', () => {
     expect(text).not.toContain(decisions);
     expect(text).not.toContain(reuse);
     expect(text).not.toContain(publishing);
-  });
-
-  it('the split preserves every line of the legacy whole contract', () => {
-    const dir = join(__dirname, '..', '..', 'prompts');
-    const read = (name: string): string => readFileSync(join(dir, name), 'utf-8');
-    const legacy = read('output-contract.md');
-    const union = [
-      'output-core.md',
-      'output-narrative.md',
-      'output-findings.md',
-      'output-decisions.md',
-      'output-reuse.md',
-      'output-publishing.md',
-      'output-artifact-style.md',
-    ]
-      .map(read)
-      .join('\n');
-    for (const line of legacy.split('\n')) {
-      const trimmed = line.trim();
-      if (trimmed === '') continue;
-      expect(union, trimmed).toContain(trimmed);
-    }
   });
 
   it('the final lead carries the resolve contract; stage workers carry their own', () => {
