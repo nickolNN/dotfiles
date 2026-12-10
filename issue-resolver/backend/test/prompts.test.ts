@@ -271,8 +271,8 @@ describe('buildStepPrompt', () => {
     const text = prompt('test');
 
     expect(text).toContain('Drive the real app with `agent-browser`');
-    expect(text).toContain('Do NOT drive the page with raw JavaScript');
-    expect(text).toContain('no `eval` loop');
+    expect(text).toContain('Drive the page with these semantic commands');
+    expect(text).toContain('Raw-JS interaction loops and hand-rolled');
     expect(text).toContain('NO prior snapshot');
     expect(text).toContain('AGENT_BROWSER_DEFAULT_TIMEOUT=10000');
     expect(text).toContain('not found after 10 s');

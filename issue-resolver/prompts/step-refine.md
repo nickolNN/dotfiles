@@ -159,11 +159,6 @@ follows it deterministically, so a wrong shape is a wrong run.
   is how a big change is handed to a sequence of agents, each staying inside its
   own working set.
 
-Pick by the shape of the work, as sized above: several separable deliverables →
-`stages` with several stages of ONE executor each; independent parts that are
-cheap to redo → `stages` with ONE stage and one `decomposition` entry per part
-(one parallel wave, the final lead integrates the workers directly); one
-coherent small change a single agent keeps within its working set → `single`.
 A plan with one stage and one executor is `single` — the engine rejects it.
 
 Do NOT plan a trailing "integration" / "acceptance" / "lead" stage: the engine

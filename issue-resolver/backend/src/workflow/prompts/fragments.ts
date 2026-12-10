@@ -52,9 +52,11 @@ export function outputContract(
     ...CONTRACT_EXTRAS[step].map((name) => readPrompt(name)),
     readPrompt('output-artifact-style.md'),
   ].join('\n\n');
-  if (!workingDir) return contract;
+  const target = workingDir
+    ? `\`${join(workingDir, '.issue-step-result.json')}\``
+    : '`.issue-step-result.json` at the working-folder root';
   return [
-    `Output contract — call \`step_result\` as your last action; it writes \`${join(workingDir, '.issue-step-result.json')}\` and ends the run.`,
+    `Output contract — call \`step_result\` as your last action; it writes ${target} and ends the run.`,
     '',
     contract,
   ].join('\n');
@@ -140,7 +142,7 @@ export function credentialsBlock(credentials?: string | null): string {
       'name the scenarios that depend on it. Only findings that also hold on the',
       'real stand may be `major` or `critical`; the rest belong in `low`/`info`',
       'with the mock named as the reason. If the change cannot be judged any other',
-      'way, the verdict is `blocked` with the missing-login reason.',
+      'way, the verdict is `fail` with a `critical` finding naming the missing login.',
     ].join('\n');
   }
   return [

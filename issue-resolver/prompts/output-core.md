@@ -1,5 +1,3 @@
-Output contract — `.issue-step-result.json` at the root of the working folder.
-
 **If `step_result` is in your tools, call it once as your last action.** It writes
 that file for you and ends the run, and it takes no path, so the verdict cannot
 land inside a repository working copy — steps that wrote it into a clone produced

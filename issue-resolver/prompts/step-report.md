@@ -63,12 +63,6 @@ taken, and why — so the human can ratify them afterwards. An autonomous decisi
 the reader must review is not Execution bookkeeping; a run that stopped `failed`
 on an irreversible decision lists that choice and what a human must settle.
 
-### Never name the model
-
-No model or provider name appears in either report file — not in the footer, not
-in Execution details. The rule and its reasons are in the output contract;
-provenance here is **step + iteration**.
-
 ### Answer form — choose it by the task's goal
 
 The report is the artifact the task was created for. Pick the Answer's
@@ -116,11 +110,9 @@ pays for twice:
 - **Reading is unrestricted**: any file, `git log`, `git show`, `git diff`,
   `grep` — read-only.
 - **Writing is forbidden**: no edits, no commits, no `git checkout`.
-- **A documented measurement is verified — cite it, do not redo it.** A number
-  whose provenance is complete (how it was measured, against what, on which
-  artifact) and whose artifact has not changed since is a fact: state it and name
-  the step and iteration it came from. Mark a number unverified only when a
-  provenance point is missing or the artifact changed after it was taken — then
+- **A documented measurement is verified — cite it, do not redo it.** State the
+  number and name the step and iteration it came from; mark it unverified only
+  when a provenance point is missing or the artifact changed since — then
   either re-check it by reading the code or name the source and the gap.
 - Only facts confirmed by a narrative OR by the code belong in Answer.
   Never invent a fact.
@@ -272,6 +264,111 @@ enough to re-run the same verification. Screenshot filenames as text.>
 
 ### 2. `report.json` — for the page renderer
 
+Structure only, tens of lines, no prose; the engine builds the page from it.
+The schema, the diagram rules and the closed sets are at the end of this
+prompt, after the self-check — read them when you write the JSON.
+
+## Content integrity
+
+- **One source of facts.** `report.md` states every fact; `report.json`
+  adds structure (verdict, metrics, diagrams) and never a claim the
+  markdown does not make. The engine reorders and collapses — it never
+  invents.
+- **Collapsing loses nothing.** The page's closed "Детали выполнения" block
+  is the `## Execution details` section of the markdown, so that section
+  carries the execution facts that outlive the run — full change set,
+  provenance of every finding, MR links, reproduction recipe, metrology.
+  Iteration timings and step-by-step replays do not belong there.
+- **No invention.** Every claim traces back to an iteration narrative or
+  engine summary. When you distill, preserve technical precision (file
+  names, line numbers, error messages, command outputs).
+- **Structured facts come from the step JSON** in `report-<n>.md`; the
+  narratives carry reasoning, rejected options and provenance. Take a finding,
+  scenario or decision from the JSON, not from a narrative's retelling of it —
+  the retelling is the copy that drifts. Fall back to a narrative for a fact the
+  JSON does not carry, and to `report-<n>.md` alone when a narrative is missing.
+
+## Edge cases
+
+- **No narratives at all** (all iteration folders empty): the report gets a
+  single "No agent narratives available" section and falls back to engine
+  summaries. `status: "fail"` in `.issue-step-result.json`.
+- **No pr step ran**: omit the Merge Requests section.
+- **Screenshots exist** (`screenshots/` directory): cite each one as a
+  markdown image in the place it proves something — usually the steps that
+  produced it in Execution details, or Verification when it proves the
+  answer. Uncited files are appended to a closing gallery, which is the
+  outcome to avoid.
+- **Single iteration, all pass**: the findings table is empty and the change
+  set is one file — the report is short. That's fine.
+
+## Output: `.issue-step-result.json`
+
+```json
+{
+  "status": "pass",
+  "summary": "Compiled report.md and report.json covering N iterations",
+  "scenarios": [
+    {
+      "name": "report.md generated",
+      "expected": "Answer before Execution details",
+      "actual": "Answer before Execution details"
+    },
+    {
+      "name": "report.json compiled",
+      "expected": "verdict, metrics and diagrams declared, valid JSON",
+      "actual": "verdict, metrics and diagrams declared, valid JSON"
+    }
+  ],
+  "findings": []
+}
+```
+
+`status: "fail"` only when you cannot read the narratives at all.
+
+## Final self-check — run before you write
+
+Compose both files, walk every item below against the composed text, and only
+then write them — once each. The check is a gate on the write, not a licence to
+revise a file you already produced: every extra pass is a turn spent on the
+report instead of the task.
+
+1. **Both authored files written from scratch this run** — `report.md` and
+   `report.json` were produced in full with `write`, not patched with `edit`.
+2. **`**Generated:**` carries this run's timestamp** in `report.md` (and
+   `generatedAt` in the JSON when present).
+3. **Answer first, self-sufficient, correct shape** — `## Answer` precedes
+   `## Execution details`; no `## Iteration N` or step-name headings inside
+   Answer; the Answer form matches the goal→form table.
+4. **Diagrams declared, never drawn** — `report.json` has a diagram for
+   every Answer section that has a shape (mechanism, comparison, structure,
+   measurement), each with a `title`; the file is valid JSON; you wrote no
+   HTML, no CSS and no base64 anywhere; nothing in it describes the process
+   (iterations, step timings) — that belongs to the collapsed block.
+5. **Comparisons are tables** — every comparison of 3+ objects or list of
+   measurable facts in Answer is a markdown table; prose only for the
+   conclusions above and below it.
+6. **External links are safe** — the link text names the destination (never
+   "click here"), and no link is the sole carrier of a fact.
+7. **Screenshots cited where they prove something** — every file under
+   `screenshots/` is a markdown image on its own line right after the claim
+   it supports, with a caption saying what it proves; no `http:` paths, no
+   base64, nothing left over for the closing gallery unless it truly
+   belongs there.
+8. **One source of facts** — `report.json` adds structure only; every
+   metric and diagram value is stated in `report.md` too. The closed
+   "Детали выполнения" block loses nothing (change set, findings with
+   provenance, MR links, reproduction, metrology).
+9. **Nothing unverified stated as fact** — any number not re-checked in the
+   code is marked unverified with its source named.
+10. **No model or provider name** — provenance is step + iteration
+    (see *Artifact style*).
+11. **No previous report was read as a source** — sources were
+    `report-<n>.md`, `iterations/<n>/.<step>.md`, `.issue-step-result.json`
+    and the repository; not `.iteration-results/**/report.*`, not `reports/**`.
+
+## `report.json` — schema, diagrams, closed sets
+
 The page (`report.html`) is **built by the engine**, never authored: it reads
 `report.md` and `report.json`, renders the markdown, draws the declared
 diagrams and inlines the screenshots. Do not write HTML, CSS or base64 — an
@@ -368,103 +465,3 @@ The board keeps the drag ghost under the cursor:
 **Hyperlinks are wanted.** `[MR title](https://…)` costs no request and keeps
 the file self-contained. Two conditions: the link text names the destination
 (never "click here"), and the fact it points to is already stated in the text.
-
-
-## Content integrity
-
-- **One source of facts.** `report.md` states every fact; `report.json`
-  adds structure (verdict, metrics, diagrams) and never a claim the
-  markdown does not make. The engine reorders and collapses — it never
-  invents.
-- **Collapsing loses nothing.** The page's closed "Детали выполнения" block
-  is the `## Execution details` section of the markdown, so that section
-  carries the execution facts that outlive the run — full change set,
-  provenance of every finding, MR links, reproduction recipe, metrology.
-  Iteration timings and step-by-step replays do not belong there.
-- **No invention.** Every claim traces back to an iteration narrative or
-  engine summary. When you distill, preserve technical precision (file
-  names, line numbers, error messages, command outputs).
-- **Structured facts come from the step JSON** in `report-<n>.md`; the
-  narratives carry reasoning, rejected options and provenance. Take a finding,
-  scenario or decision from the JSON, not from a narrative's retelling of it —
-  the retelling is the copy that drifts. Fall back to a narrative for a fact the
-  JSON does not carry, and to `report-<n>.md` alone when a narrative is missing.
-
-## Edge cases
-
-- **No narratives at all** (all iteration folders empty): the report gets a
-  single "No agent narratives available" section and falls back to engine
-  summaries. `status: "fail"` in `.issue-step-result.json`.
-- **No pr step ran**: omit the Merge Requests section.
-- **Screenshots exist** (`screenshots/` directory): cite each one as a
-  markdown image in the place it proves something — usually the steps that
-  produced it in Execution details, or Verification when it proves the
-  answer. Uncited files are appended to a closing gallery, which is the
-  outcome to avoid.
-- **Single iteration, all pass**: the findings table is empty and the change
-  set is one file — the report is short. That's fine.
-
-## Output: `.issue-step-result.json`
-
-```json
-{
-  "status": "pass",
-  "summary": "Compiled report.md and report.json covering N iterations",
-  "scenarios": [
-    {
-      "name": "report.md generated",
-      "expected": "Answer before Execution details",
-      "actual": "Answer before Execution details"
-    },
-    {
-      "name": "report.json compiled",
-      "expected": "verdict, metrics and diagrams declared, valid JSON",
-      "actual": "verdict, metrics and diagrams declared, valid JSON"
-    }
-  ],
-  "findings": []
-}
-```
-
-`status: "fail"` only when you cannot read the narratives at all.
-
-## Final self-check — run before you write
-
-Compose both files, walk every item below against the composed text, and only
-then write them — once each. The check is a gate on the write, not a licence to
-revise a file you already produced: every extra pass is a turn spent on the
-report instead of the task.
-
-1. **Both authored files written from scratch this run** — `report.md` and
-   `report.json` were produced in full with `write`, not patched with `edit`.
-2. **`**Generated:**` carries this run's timestamp** in `report.md` (and
-   `generatedAt` in the JSON when present).
-3. **Answer first, self-sufficient, correct shape** — `## Answer` precedes
-   `## Execution details`; no `## Iteration N` or step-name headings inside
-   Answer; the Answer form matches the goal→form table.
-4. **Diagrams declared, never drawn** — `report.json` has a diagram for
-   every Answer section that has a shape (mechanism, comparison, structure,
-   measurement), each with a `title`; the file is valid JSON; you wrote no
-   HTML, no CSS and no base64 anywhere; nothing in it describes the process
-   (iterations, step timings) — that belongs to the collapsed block.
-5. **Comparisons are tables** — every comparison of 3+ objects or list of
-   measurable facts in Answer is a markdown table; prose only for the
-   conclusions above and below it.
-6. **External links are safe** — the link text names the destination (never
-   "click here"), and no link is the sole carrier of a fact.
-7. **Screenshots cited where they prove something** — every file under
-   `screenshots/` is a markdown image on its own line right after the claim
-   it supports, with a caption saying what it proves; no `http:` paths, no
-   base64, nothing left over for the closing gallery unless it truly
-   belongs there.
-8. **One source of facts** — `report.json` adds structure only; every
-   metric and diagram value is stated in `report.md` too. The closed
-   "Детали выполнения" block loses nothing (change set, findings with
-   provenance, MR links, reproduction, metrology).
-9. **Nothing unverified stated as fact** — any number not re-checked in the
-   code is marked unverified with its source named.
-10. **No model or provider name** — see *Never name the model* above;
-    provenance is step + iteration.
-11. **No previous report was read as a source** — sources were
-    `report-<n>.md`, `iterations/<n>/.<step>.md`, `.issue-step-result.json`
-    and the repository; not `.iteration-results/**/report.*`, not `reports/**`.

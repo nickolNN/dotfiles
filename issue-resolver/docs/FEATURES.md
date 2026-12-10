@@ -65,7 +65,8 @@ pipeline-attempt budgets are unchanged.
 files it, and the other mentions it in `summary` — one defect, one development
 cycle. A prompt that hands work to a step that may not be in the pipeline is
 dead advice; name the condition instead. The rule is `prompts/step-scope.md`,
-appended to every step prompt.
+appended to every step prompt; the axis itself is the role line at the top of
+each step body, so a stage worker is not handed a list of all seven steps.
 
 **Read-only is enforced, not requested.** The `review` session is spawned with a
 pi extension (`backend/src/pi/read-only-extension.ts`) that rejects `bash` calls

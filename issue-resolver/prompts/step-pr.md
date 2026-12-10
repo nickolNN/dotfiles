@@ -97,7 +97,8 @@ call tree, component tree, file tree, mermaid or `diff`), `## Evidence`
 invent another outline and do not rename the sections.
 
 The skill deliberately contains no git and no tracker commands: it writes the
-body and nothing else. Collecting the change set is this file's job — the
+body and nothing else. It is already inlined below — calling `skill("pr")` again
+only repeats it. Collecting the change set is this file's job — the
 commands in `## Process` above are authoritative there, because at this step
 **nothing is committed yet** (the backend commits after you). So: where the skill
 and this file disagree about the SHAPE, the skill wins; about commands and the

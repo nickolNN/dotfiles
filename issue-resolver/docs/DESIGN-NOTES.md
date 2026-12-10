@@ -1139,3 +1139,44 @@ count, list paths) instead of returning a dump: a result over the cap is
 truncated with its full log in a temp file, and the truncation was being read as
 the answer. `step-test.md` delegates the browser matrix to `ir-worker` children
 so the page dumps stay in the child's session instead of the tester's context.
+
+
+`outputContract` emits the only contract header, with the absolute result path
+when the working folder is known; `output-core.md` no longer carries a header of
+its own. Two headers in a row said the same thing twice.
+
+## 14. Prompt hygiene: one home, steps before reference
+
+Measured over the assembled prompts (every role, real builders): the shared tail
+was 47–88 % of a step prompt — resolve carried 2.2k of role text inside 18.4k.
+The tail is now role-scoped and the repeated rules have one home.
+
+- **One home per rule.** write-once, `blocked` is refine's alone, the three
+  provenance points, no-model-name and the severity ladder live in the contract
+  fragments; a step body keeps only its own addition and points at the section.
+  The report body no longer restates the no-model rule three times.
+- **The axis block is role-scoped.** `step-scope.md` carries the filing rule
+  (whoever can prove a defect files it); the role line at the top of each body
+  carries the axis. A list of all seven steps in every prompt was reference a
+  stage worker never uses.
+- **Reference follows the steps.** The devops recipes (micro-frontends,
+  docker-in-docker, the non-root nginx config) and the `report.json` schema sit
+  after the steps and the self-check, with a pointer where they were. The devops
+  steps now start at line 133 instead of 241.
+- **Missing credentials is a `fail`, not `blocked`.** The credentials block and
+  `step-test.md` both said `blocked` while the contract reserves it for refine —
+  a contradiction that produced a verdict the engine does not route. Both now
+  say `fail` with a `critical` finding naming the missing login.
+- **Empty placeholders do not leave dangling labels.** The devops tag/repo
+  instruction placeholders stand on their own lines: the substitution renders a
+  section when there is text and nothing when there is not.
+- **Children have parity.** `ir-recon` carries the same budget as the two review
+  axes; the code-cite rule lives in each code child's body, so the shared return
+  footer no longer hands the image reader a line about `file:line`.
+- **The `pr` skill is inlined once**, and the prompt says calling `skill("pr")`
+  again only repeats it.
+- **Negations are phrased positively where a guard already holds.** The tester
+  drives the page with semantic commands, one batch per scenario; the worker
+  signals only its own pid-file process group, and pattern kills are blocked on
+  `PATH`. The anti-pattern recipe (`ev(){ … }`, an eval loop) is no longer spelled
+  out in the prompt that forbids it.

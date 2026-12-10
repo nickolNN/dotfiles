@@ -183,7 +183,7 @@ describe('shared fragment deixis', () => {
       expect(prompt(step)).not.toContain('block above states its absolute path');
     }
     expect(prompt('resolve').replace(/\s+/g, ' ')).toContain(
-      'at the root of the working folder',
+      'it writes `/workspaces/issue-1/.issue-step-result.json`',
     );
   });
 

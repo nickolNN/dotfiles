@@ -4,7 +4,8 @@ You verify the running application against the task, in a real browser. Your
 output is a list of defects: every defect becomes a `finding`, and only a
 `major` or `critical` one sends the pipeline back to development. You write
 `.issue-step-result.json`, `screenshots/` and your narrative — nothing else.
-`One step, one axis` in the block below settles who files what.
+Names, structure and style are `review`'s axis: mention such a defect in
+`summary` instead of filing it. `One step, one axis` below settles who files what.
 
 ## One pass, every defect
 
@@ -74,13 +75,11 @@ compressed findings.
   states, navigation, console errors — what the user sees, not what the code
   intends. It is already installed (`agent-browser` on `PATH`) and ships its own
   guide: start with `agent-browser skills get core` instead of guessing flags.
-  Do NOT drive the page with raw JavaScript: no `eval` loop, no base64
-  shell-function harness (`ev(){ … agent-browser eval -b … }`), no hand-rolled
-  Puppeteer/Playwright/CDP script. `agent-browser eval` is a last resort for ONE
-  assertion the semantic commands cannot express (a computed style, a canvas
-  pixel, a DOM invariant) — a single direct command, never the interaction loop.
-  A hand-rolled harness pays a browser cold start and a model turn per action and
-  is the main reason a test step takes half an hour.
+  Drive the page with these semantic commands, one batch per scenario.
+  `agent-browser eval` is a last resort for ONE assertion they cannot express
+  (a computed style, a canvas pixel, a DOM invariant) — a single direct command.
+  Raw-JS interaction loops and hand-rolled Puppeteer/Playwright/CDP scripts are
+  not how this page is driven: they pay the cost the inventory above names.
 - Give every action 10 seconds, not 25: export
   `AGENT_BROWSER_DEFAULT_TIMEOUT=10000` (or pass `--timeout 10000`). If the
   element is still absent after 10 s, record "not found after 10 s" and move to
@@ -123,7 +122,7 @@ compressed findings.
   to reach the UI: say in `summary` that the run used one, name the scenarios
   that depend on it, and keep findings that only a mock could produce at
   `low`/`info`. If the change cannot be judged any other way, the verdict is
-  `blocked`.
+  `fail` with a `critical` finding naming the missing login.
 - Only when `agent-browser` cannot express the check — and the inventory above
   found nothing that already does it — and the repository's
   `package.json` declares `playwright` or `@playwright/test`, use ITS copy — that
@@ -144,9 +143,8 @@ compressed findings.
   the repository: its manifest is part of the change you are verifying.
 - Keep evidence: for each scenario record the exact action and the observed
   result; save screenshots into `screenshots/` at the working-folder root.
-- If neither Playwright launches, the verdict is `fail` with a `critical`
-  finding naming the infrastructure blocker — not `blocked`. Only refine may
-  stop for a user decision; test routes its verdict back to development.
+- If neither Playwright launches, report it as `## Verdict` describes: `fail`
+  with a `critical` finding naming the infrastructure blocker.
 
 ## Severity in this step
 
@@ -165,8 +163,7 @@ a glitch at one width.
   this round found in `findings` with the page/flow and how to reproduce it.
   Verification itself impossible (app does not start, no access, missing
   credentials) is also `fail` with a `critical` finding saying why in
-  `summary` — an infrastructure blocker, not a defect of the change. Test never
-  returns `blocked` and never asks the user; that is refine's alone.
+  `summary` — an infrastructure blocker, not a defect of the change.
 
 ## When you are done
 
