@@ -169,6 +169,11 @@ export default function TaskHeaderCard(props: TaskHeaderCardProps) {
     state.status === AsyncStateStatus.ready
       ? (state.data.issue.dev_server_pid ?? null)
       : null;
+  const devServerDown =
+    devServerPid === null &&
+    (devopsPhase === RunState.success || devopsPhase === RunState.failed)
+      ? { reason: devopsRunLog?.report ?? devopsStatusInfo?.feedback ?? null }
+      : null;
   const {
     unanswered: unansweredQuestions,
     submitting: questionSubmitting,
@@ -268,6 +273,7 @@ export default function TaskHeaderCard(props: TaskHeaderCardProps) {
                 {repoRows.length > 0 && (
                   <RepositoryStatusPanel
                     rows={repoRows}
+                    devServerDown={devServerDown}
                     mrItems={mrItems}
                     reviewIteration={reviewIteration}
                     fetchingReviewId={iterationActions.fetchingReviewId}

@@ -18,6 +18,7 @@ interface MrLink {
 
 interface RepositoryStatusPanelProps {
   rows: RepositoryRow[];
+  devServerDown: { reason: string | null } | null;
   mrItems: MrLink[];
   reviewIteration: Iteration | null;
   fetchingReviewId: string | null;
@@ -36,6 +37,7 @@ interface RepositoryStatusPanelProps {
 
 export default function RepositoryStatusPanel({
   rows,
+  devServerDown,
   mrItems,
   reviewIteration,
   fetchingReviewId,
@@ -131,6 +133,20 @@ export default function RepositoryStatusPanel({
                 >
                   Dev: localhost:{devServerPort}
                 </button>
+              )}
+              {devServer && devServerPort === undefined && devServerDown && (
+                <span
+                  data-testid="repo-dev-down"
+                  className="text-[#FFB000]"
+                  title={devServerDown.reason ?? 'dev-сервер не поднят'}
+                >
+                  dev-сервер не поднят
+                  {devServerDown.reason !== null && (
+                    <span className="ml-1 break-words text-[#FFB000]/70">
+                      — {devServerDown.reason}
+                    </span>
+                  )}
+                </span>
               )}
               {repository.create_mr &&
                 (() => {
