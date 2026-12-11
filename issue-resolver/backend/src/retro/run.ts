@@ -5,7 +5,7 @@ import type { SessionEvent, SessionStats } from '@issue-resolver/shared';
 import { getRetroRun, updateRetroRun } from '../repositories/retro-runs.repo';
 import type { PiRunOptions } from '../pi/runner';
 import { capSessionEvents } from '../pi/session-events-cap';
-import { soloRunExcludeTools } from '../pi/tool-policy';
+import { stepExcludeTools } from '../pi/tool-policy';
 import { markRetroRunActive, markRetroRunDone } from './active-runs';
 import {
   DEFAULT_RETRO_SESSION_LIMIT,
@@ -62,7 +62,7 @@ function runOptionsFor(
     sessionDir: join(deps.sessionsDir ?? retroSessionsRoot(), 'retro'),
     sessionName: `retro · ${runId.slice(0, 8)}`,
     timeoutMs: deps.timeoutMs ?? retroTimeoutMs(),
-    excludeTools: soloRunExcludeTools(),
+    excludeTools: stepExcludeTools(),
     onStdout: (chunk) => {
       sink.appendStdout(chunk);
       publishLog(deps, runId, SSEStream.stdout, chunk);

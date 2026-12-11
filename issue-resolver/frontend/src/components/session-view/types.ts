@@ -1,4 +1,4 @@
-import type { SessionStats } from '@issue-resolver/shared';
+import type { DelegationProgress, SessionStats } from '@issue-resolver/shared';
 import type { SessionEvent } from '../../api/session-events';
 
 export type QuestionEvent = Extract<SessionEvent, { type: 'question' }>;
@@ -76,6 +76,7 @@ export interface ToolResultInfo {
 export interface AnalyzedEvents {
   visible: SessionEvent[];
   partialByCallId: Map<string, string>;
+  delegationByCallId: Map<string, DelegationProgress>;
   resultByCallId: Map<string, ToolResultInfo>;
   answersByQuestionId: Map<string, string>;
   bashText: string | null;
@@ -86,6 +87,7 @@ export interface AnalyzedEvents {
 
 export interface EventMaps {
   partialByCallId: Map<string, string>;
+  delegationByCallId: Map<string, DelegationProgress>;
   resultByCallId: Map<string, ToolResultInfo>;
   answersByQuestionId: Map<string, string>;
 }

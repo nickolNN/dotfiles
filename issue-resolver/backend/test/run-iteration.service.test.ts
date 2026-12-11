@@ -878,6 +878,85 @@ describe('runIssueIteration — снапшот результата итерац
     }
   });
 
+  it('pr publish падает (DNS при push): шаг failed, итерация failed, pr_error в отчёте', async () => {
+    const db = createDb(':memory:');
+    const { issueId, iteration } = seedIteration(db, ['resolve', 'pr']);
+    const root = mkdtempSync(join(tmpdir(), 'issue-resolver-'));
+    try {
+      const { deps, pi, git } = makeDeps();
+      deps.workspaceRoot = root;
+      pi.enqueue(pass('resolve'));
+      pi.enqueue(pass('pr'));
+      const mr = deps.mr as FakeMrClient;
+      vi.spyOn(git, 'commitAndPush').mockRejectedValue(
+        new Error('ssh: Could not resolve hostname b.yadro.com'),
+      );
+
+      const result = await runIssueIteration(db, deps, {
+        issue: {
+          id: issueId,
+          title: 'DNS задача',
+          pipelineSteps: ['resolve', 'pr'],
+        },
+        iteration: {
+          id: iteration.id,
+          issueId,
+          number: iteration.number,
+          context: iteration.context,
+          steps: iteration.steps,
+        },
+        repositories: [
+          {
+            id: 'repo-row-dns',
+            repository_url: 'https://b.yadro.com/scm/kos/some-repo.git',
+            base_branch: 'main',
+            create_mr: true,
+          },
+        ],
+        repoWorkspaces: [
+          {
+            repoUrl: 'https://b.yadro.com/scm/kos/some-repo.git',
+            path: join(root, issueId, 'some-repo'),
+            branch: 'issue-resolver/abc',
+          },
+        ],
+      });
+
+      expect(result).toEqual({ iterationStatus: 'failed', needsInput: false });
+      expect(mr.calls).toHaveLength(0);
+
+      const runs = db
+        .select()
+        .from(stepRuns)
+        .where(eq(stepRuns.iteration_id, iteration.id))
+        .all();
+      const prRun = runs.find((run) => run.step === 'pr');
+      expect(prRun?.status).toBe('failed');
+
+      const iterationRow = db
+        .select()
+        .from(iterations)
+        .where(eq(iterations.id, iteration.id))
+        .get();
+      expect(iterationRow?.status).toBe('failed');
+      const issueRow = db
+        .select()
+        .from(issues)
+        .where(eq(issues.id, issueId))
+        .get();
+      expect(issueRow?.status).toBe('failed');
+
+      const output = db
+        .select()
+        .from(stepOutputs)
+        .all()
+        .find((row) => row.step_run_id === prRun?.id);
+      expect(output?.report).toContain('Could not resolve hostname');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('completed без report.md в корне: не падает, снапшота нет', async () => {
     const db = createDb(':memory:');
     const { issueId, iteration } = seedIteration(db, ['resolve']);

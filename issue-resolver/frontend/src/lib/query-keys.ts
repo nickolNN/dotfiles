@@ -11,6 +11,7 @@ export const queryKeys = {
     iterationId,
   ],
   models: ['models'],
+  stepModelDefaults: ['step-model-defaults'],
   repositories: ['repositories'],
   tags: ['tags'],
 } as const;

@@ -57,6 +57,7 @@ export async function runIteration(
     );
     return {
       path: workspace.path,
+      repoUrl: workspace.repoUrl,
       baseBranch: repo?.base_branch ?? workspace.branch,
       createMr: repo?.create_mr ?? false,
     };
@@ -69,9 +70,17 @@ export async function runIteration(
   let stepIndex = input.resumeFromStep
     ? Math.max(0, steps.indexOf(input.resumeFromStep))
     : 0;
-  let attempt = 1;
   let pipelineAttempt = 1;
+  const attemptByStep = new Map<PipelineStep, number>(
+    Object.entries(input.initialAttempts ?? {}) as [PipelineStep, number][],
+  );
+  const nextAttempt = (step: PipelineStep): number => {
+    const next = (attemptByStep.get(step) ?? 0) + 1;
+    attemptByStep.set(step, next);
+    return next;
+  };
   let stepRetries = 0;
+  let resumeWorkers = false;
   let refineAutonomous = false;
   let feedback: string | null = input.resumeFeedback ?? null;
   let refinedPlan: string | null = input.resumePlan ?? null;
@@ -127,23 +136,25 @@ export async function runIteration(
     if (step !== PipelineStep.refine) refineAutonomous = false;
     const attemptOutcome = await runStepAttempt(plan, {
       step,
-      attempt,
+      attempt: nextAttempt(step),
       feedback,
       refinedPlan,
       refinedExecution,
       model,
       thinkingLevel,
       autonomous,
+      resumeWorkers,
     });
+    resumeWorkers = false;
     if (attemptOutcome.kind === 'crashed') {
       const maxSelf = MAX_SELF_RETRIES[step] ?? 0;
       if (SELF_RETRY_STEPS.has(step) && stepRetries < maxSelf) {
         stepRetries += 1;
-        attempt += 1;
         feedback = crashFeedback(step, attemptOutcome.message, {
           attempt: stepRetries,
           max: maxSelf,
         });
+        resumeWorkers = true;
         continue;
       }
 
@@ -188,7 +199,6 @@ export async function runIteration(
       if (gate.kind === RefineGateKind.retry) {
         stepRetries += 1;
         feedback = gate.feedback;
-        attempt += 1;
         continue;
       }
       refinedPlan = gate.refinedPlan;
@@ -207,11 +217,11 @@ export async function runIteration(
       const maxSelf = MAX_SELF_RETRIES[step] ?? 0;
       if (stepRetries < maxSelf) {
         stepRetries += 1;
-        attempt += 1;
         feedback = failedStepFeedback(step, report, result, {
           attempt: stepRetries,
           max: maxSelf,
         });
+        resumeWorkers = true;
         continue;
       }
     }
@@ -238,14 +248,12 @@ export async function runIteration(
         break;
       case StepTransitionKind.retry_resolve:
         feedback = previousAttemptFeedback(step, report);
-        attempt = decision.attempt;
         pipelineAttempt = decision.attempt;
         stepIndex = steps.indexOf(PipelineStep.resolve);
         stepRetries = 0;
         break;
       case StepTransitionKind.replan:
         feedback = previousAttemptFeedback(step, report);
-        attempt = decision.attempt;
         pipelineAttempt = decision.attempt;
         stepIndex = steps.indexOf(PipelineStep.refine);
         stepRetries = 0;

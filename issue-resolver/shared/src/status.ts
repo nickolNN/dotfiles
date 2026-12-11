@@ -158,6 +158,25 @@ export const RetryKind = Object.freeze({
 } as const);
 export type RetryKind = (typeof RetryKind)[keyof typeof RetryKind];
 
+/** States the vendored `subagent` extension can report for one child. */
+export const DelegatedChildStatus = Object.freeze({
+  pending: 'pending',
+  running: 'running',
+  completed: 'completed',
+  failed: 'failed',
+  aborted: 'aborted',
+} as const);
+export type DelegatedChildStatus =
+  (typeof DelegatedChildStatus)[keyof typeof DelegatedChildStatus];
+
+/** How a `subagent` call was dispatched. */
+export const DelegationMode = Object.freeze({
+  single: 'single',
+  parallel: 'parallel',
+  chain: 'chain',
+} as const);
+export type DelegationMode = (typeof DelegationMode)[keyof typeof DelegationMode];
+
 export const StepFailureReason = Object.freeze({
   no_model_reply: 'no_model_reply',
   no_report: 'no_report',

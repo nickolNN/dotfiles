@@ -25,24 +25,20 @@ passed. You are also the one who writes the deliverable.
 Read the full files listed above in the working folder — the summaries are a map,
 the files are the truth.
 
-## Stage memory
-
-Read the `[[stage-N]]` entries of the earlier stages before you integrate, and
-record `[[resolve]]` when the step is finished. The step verdict is not in memory: it lives in `.issue-step-result.json`.
-
 ## Your job
 
 1. Integrate the stage outcomes and resolve the conflicts between stages
    (interfaces that drifted, duplicated work, a stage that assumed another's
    result).
 2. Close the gaps: whatever no stage owned is yours.
-3. Verify the integrated result end to end: build/tests/typecheck over the WHOLE
-   change.
+3. Verify the integrated result end to end in the order the tools fail: typecheck,
+   lint with autofix, then the tests covering the WHOLE change (the ladder is in
+   the container toolchain rules). The full suite is the `test` step's.
 4. Produce the deliverable described above (when the task asks for one).
-5. Decide and write the FINAL `.issue-step-result.json` at the working-folder
-   root: `pass` only when the integrated change meets the task; `fail` with
+5. Decide the FINAL verdict and submit it as the output contract describes:
+   `pass` only when the integrated change meets the task; `fail` with
    every defect in `findings`; `blocked` when you need a decision or an access
    you do not have.
 
-You are the ONLY one allowed to conclude the step, and the only one who writes
-`.issue-step-result.json`.
+You are the ONLY one allowed to conclude the step, and the only one who submits
+the step verdict.

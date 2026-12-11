@@ -31,7 +31,7 @@ survive has to live in the workspace or the sessions/skills volumes.
 
 ## Toolchain (preinstalled)
 
-- node 24, Go, bun, python3, build-essential
+- node 24 (npm), Go, python3, build-essential
 - neovim, lua-language-server, lazygit
 - LSPs / formatters / linters: `eslint_d`, `stylelint`,
   `typescript-language-server`, `bash-language-server`, `gopls`,
@@ -47,8 +47,10 @@ survive has to live in the workspace or the sessions/skills volumes.
 - browser automation: MCP web tools first (websearch/webfetch), then
   `agent-browser` (system Chromium) as the fallback; playwright
   (chromium/firefox/webkit), puppeteer (shares the system Chromium via
-  `PUPPETEER_EXECUTABLE_PATH`). Browsers exist only for the Playwright
-  version baked into the image (`PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright`,
+  `PUPPETEER_EXECUTABLE_PATH`). Puppeteer's default launch dies with
+  `No usable sandbox!` in the container — pass `args: ['--no-sandbox']`;
+  playwright and agent-browser launch as-is. Browsers exist only for the
+  Playwright version baked into the image (`PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright`,
   plus build-time aliases), so a repo pinning another version fails on
   `browserType.launch: Executable doesn't exist at /opt/ms-playwright/<…>`.
   In an issue-resolver workspace, run
@@ -59,8 +61,8 @@ survive has to live in the workspace or the sessions/skills volumes.
 - the pi coding agent itself + `pi-lens`, `pi-goal`,
   `pi-agents-talk-to-each-other`, `web-search-mcp`
 - baked remote skills: agent-browser, caveman, clean-code, code-review,
-  codebase-design, diagnosing-bugs, domain-modeling, frontend-design, glyph,
-  grilling, megacave, ponytail, pr, retro, tdd, teach,
+  codebase-design, diagnosing-bugs, domain-modeling, find-skills,
+  frontend-design, glyph, grilling, megacave, ponytail, pr, retro, tdd, teach,
   theme-factory, to-questionnaire, ultracave, verification-before-completion,
   wayfinder, web-design-guidelines, writing-for-agents
 - repo skills (re-synced every launch): artifact-style, container-environment,

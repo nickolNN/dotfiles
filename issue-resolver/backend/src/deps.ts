@@ -6,6 +6,7 @@ import { DockerodeContainerController } from './docker/controller';
 import { LocalContainerController } from './docker/local-controller';
 import { GitCliService, originalsRootFromEnv } from './git/service';
 import { HttpJiraClient } from './jira/client';
+import { modelSourceFromEnv } from './models/source';
 import { RpcPiRunner } from './pi/rpc-runner';
 import { InMemoryStepSessionRegistry } from './pi/session-registry';
 import { HttpMrClient } from './pr/mr';
@@ -91,6 +92,7 @@ export function buildDepsFromEnv(env: NodeJS.ProcessEnv): AppDeps {
       control: new InMemoryStepSessionRegistry(),
       devopsFactory: devOpsFactoryFor(pi, devopsTimeoutMs),
       retroPi: new RpcPiRunner(PipelineStep.resolve, 'local'),
+      modelSource: modelSourceFromEnv(env),
       devopsTimeoutMs,
       local: false,
       workspaceRoot:
@@ -117,6 +119,7 @@ export function buildDepsFromEnv(env: NodeJS.ProcessEnv): AppDeps {
     jira: new HttpJiraClient(env.JIRA_BASE_URL || '', env.JIRA_TOKEN || ''),
     control: new InMemoryStepSessionRegistry(),
     devopsFactory: devOpsFactoryFor(pi, devopsTimeoutMs),
+    modelSource: modelSourceFromEnv(env),
     devopsTimeoutMs,
     workspaceRoot:
       env.ISSUE_RESOLVER_WORKSPACE_ROOT ||

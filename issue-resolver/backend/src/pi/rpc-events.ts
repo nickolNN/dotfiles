@@ -3,7 +3,11 @@ import {
   StepReportStatus,
   num,
   CompactionReason,
+  DelegatedChildStatus,
+  DelegationMode,
   SummarizationRetrySource,
+  type DelegatedChildState,
+  type DelegationProgress,
   type SessionCost,
   type SessionEvent,
   type SessionQuestion,
@@ -189,6 +193,87 @@ export const toolResultText = (result: unknown): string => {
   }
   return '';
 };
+
+const DELEGATION_STATUSES = Object.values(DelegatedChildStatus);
+const DELEGATION_MODES = Object.values(DelegationMode);
+const DELEGATION_CHILD_LIMIT = 8;
+const DELEGATION_TASK_CHARS = 90;
+const DELEGATION_TEXT_CHARS = 160;
+
+function flat(value: unknown): string {
+  return typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '';
+}
+
+function head(value: unknown, limit: number): string {
+  const text = flat(value);
+  return text.length <= limit ? text : `${text.slice(0, limit - 1).trimEnd()}…`;
+}
+
+function tail(value: unknown, limit: number): string {
+  const text = flat(value);
+  return text.length <= limit ? text : `…${text.slice(-(limit - 1))}`;
+}
+
+/** Last thing the child said out loud — its newest assistant text block. */
+function lastAssistantText(messages: unknown): string {
+  if (!Array.isArray(messages)) return '';
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const message = asRecord(messages[i]);
+    if (!message || message.role !== 'assistant') continue;
+    const content = message.content;
+    if (typeof content === 'string') {
+      const text = tail(content, DELEGATION_TEXT_CHARS);
+      if (text.length > 0) return text;
+      continue;
+    }
+    if (!Array.isArray(content)) continue;
+    for (let j = content.length - 1; j >= 0; j -= 1) {
+      const part = asRecord(content[j]);
+      if (part?.type !== 'text') continue;
+      const text = tail(part.text, DELEGATION_TEXT_CHARS);
+      if (text.length > 0) return text;
+    }
+  }
+  return '';
+}
+
+function delegatedChild(value: unknown): DelegatedChildState | null {
+  const child = asRecord(value);
+  const agent = child ? nonEmptyString(child.agent) : null;
+  if (!child || !agent) return null;
+  const status = DELEGATION_STATUSES.find(
+    (candidate) => candidate === child.status,
+  );
+  if (!status) return null;
+  const usage = asRecord(child.usage);
+  return {
+    agent,
+    status,
+    turns: num(usage?.turns),
+    outputTokens: num(usage?.output),
+    contextTokens: num(usage?.contextTokens),
+    model: nonEmptyString(child.model),
+    task: head(child.task, DELEGATION_TASK_CHARS),
+    lastText: lastAssistantText(child.messages),
+  };
+}
+
+/**
+ * Live view of a `subagent` call, read out of its partial result. The
+ * extension puts each child's whole transcript in `details.results[].messages`;
+ * only a one-line tail of it is kept here, so the event stays small.
+ */
+export function subagentDelegation(result: unknown): DelegationProgress | null {
+  const details = asRecord(asRecord(result)?.details);
+  const raw = details?.results;
+  if (!Array.isArray(raw)) return null;
+  const children = raw
+    .slice(0, DELEGATION_CHILD_LIMIT)
+    .map(delegatedChild)
+    .filter((child): child is DelegatedChildState => child !== null);
+  const mode = DELEGATION_MODES.find((candidate) => candidate === details?.mode);
+  return { mode: mode ?? null, children, dropped: raw.length - children.length };
+}
 
 export function errorEventMessage(event: RpcEvent): string {
   const record = asRecord(event);

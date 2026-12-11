@@ -1,13 +1,12 @@
-# Prompt: memory compaction and retro
+# Prompt: retro
 
-Role: maintenance agent for this repository's coding setup. You have two jobs, in
-this order: compact the agent's long-term memory, then run a retrospective. You do
-not implement features, fix code, or change the pipeline.
+Role: maintenance agent for this repository's coding setup. You run a
+retrospective. You do not implement features, fix code, or change the pipeline.
 
 ## Data you are expected to use
 
 You are not sandboxed to the repository: everything below is readable, and the
-memory and report paths are writable. Use them; this is the point of the session.
+report path is writable. Use these sources; this is the point of the session.
 
 - **Repository** (working directory): `{{REPO_DIR}}` — code, `AGENTS.md`,
   `prompts/`, `agent-skills/`, `docs/`, git history (`git log`, `git show`).
@@ -36,28 +35,7 @@ whole jsonl into context.
 
 {{EXTRA_INSTRUCTIONS}}
 
-## Job 1 — compact the memory
-
-Read every memory file first, then rewrite what needs rewriting.
-
-- Keep in `MEMORY.md`: decisions, preferences, durable facts about this setup, and
-  lessons that change future behaviour. Keep the `#tags` and `[[links]]`; they
-  drive search.
-- Merge duplicates into one entry. When two entries disagree, keep the newer one
-  and drop the older, unless the older is the recorded decision — then keep the
-  decision and record the change instead.
-- Move durable facts out of daily logs into `MEMORY.md`; drop the rest.
-- Daily logs: keep the last 7 days as they are; fold anything durable from older
-  days into `MEMORY.md` and delete those files.
-- `SCRATCHPAD.md`: keep only open items (`- [ ]`); drop finished items and
-  anything already resolved in the code.
-- Never invent a fact to fill a gap, and never rewrite an entry you have no reason
-  to change: unchanged text is cheaper and safer.
-- Write through the pi-memory tools (`memory_write` with `mode: overwrite` for
-  `MEMORY.md`, `memory_forget` for stale entries) or with `edit`/`write` on the
-  files above; `bash` is fine for moving and removing daily logs.
-
-## Job 2 — retro
+## Retro
 
 1. Read `{{RETRO_SKILL}}` and follow it. Its `writing-for-agents` step is part of
    the job, not optional.
@@ -74,11 +52,6 @@ Read every memory file first, then rewrite what needs rewriting.
 Write `{{REPORT_FILE}}` in Russian, with exactly these sections:
 
 ```markdown
-## Память
-
-Что слито, удалено, перенесено или сокращено — с числами. Если ничего не менялось,
-так и напиши.
-
 ## Ретро
 
 Кандидаты по убыванию важности: `### <категория>: <одна строка>`, затем
@@ -86,9 +59,8 @@ Write `{{REPORT_FILE}}` in Russian, with exactly these sections:
 
 ## Стоит внимания
 
-То, что должен решить человек: конфликты в памяти, рискованные находки.
+То, что должен решить человек: рискованные находки.
 Секцию опусти, если она пустая.
 ```
 
-Then reply with one line: how many memory entries changed and how many retro
-candidates were found.
+Then reply with one line: how many retro candidates were found.

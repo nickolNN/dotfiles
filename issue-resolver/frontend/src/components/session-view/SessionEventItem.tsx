@@ -24,6 +24,7 @@ function toolStatus(
 export default function SessionEventItem({
   event,
   partialByCallId,
+  delegationByCallId,
   resultByCallId,
   answersByQuestionId,
   isLast,
@@ -31,6 +32,7 @@ export default function SessionEventItem({
 }: {
   event: SessionEvent;
   partialByCallId: Map<string, string>;
+  delegationByCallId: EventMaps['delegationByCallId'];
   resultByCallId: EventMaps['resultByCallId'];
   answersByQuestionId: Map<string, string>;
   isLast: boolean;
@@ -39,6 +41,7 @@ export default function SessionEventItem({
   const streaming = isLast && running;
   const maps: EventMaps = {
     partialByCallId,
+    delegationByCallId,
     resultByCallId,
     answersByQuestionId,
   };
@@ -71,6 +74,7 @@ export default function SessionEventItem({
           toolName={event.toolName}
           args={event.args}
           partialText={partialByCallId.get(event.toolCallId)}
+          delegation={delegationByCallId.get(event.toolCallId)}
           status={toolStatus(event.toolCallId, maps)}
           durationMs={result?.durationMs ?? null}
           isError={result?.isError ?? false}

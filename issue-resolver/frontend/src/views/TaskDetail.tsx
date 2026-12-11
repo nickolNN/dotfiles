@@ -69,7 +69,6 @@ function TaskDetailView({ issueId, autoOpenResult }: TaskDetailProps) {
   const form = useIterationForm({
     issueId,
     state,
-    models,
     setState,
     onCreated: () => setRefreshTick((tick) => tick + 1),
   });

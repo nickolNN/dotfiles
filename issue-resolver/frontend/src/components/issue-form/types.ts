@@ -30,6 +30,8 @@ export interface IssueFormProps {
     workerCount?: number | null;
   };
   onSubmit: (payload: CreateIssueRequest, files: File[]) => Promise<void>;
+  defaultStepModels?: StepModels;
+  defaultStepThinkingLevels?: StepThinkingLevels;
   submitLabel?: string;
   showSaveButton?: boolean;
   showRunButton?: boolean;

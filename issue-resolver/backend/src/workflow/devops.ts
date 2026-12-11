@@ -3,10 +3,11 @@ import { dirname, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PipelineStep } from '@issue-resolver/shared';
 import type { SessionEvent, SessionStats, ThinkingLevel } from '@issue-resolver/shared';
+import { childRosterDirFor, stepChildAllow } from '../pi/child-agents';
 import type { PiRunner } from '../pi/runner';
 import { PORT_RANGE_LABEL } from '../port-allocator';
 import { issueSessionDir, sessionDisplayName } from '../pi/session-paths';
-import { soloRunExcludeTools, stepSkills } from '../pi/tool-policy';
+import { stepExcludeTools, stepSkills } from '../pi/tool-policy';
 import { DEVOPS_SYSTEM_APPEND, withSharedFragments } from './prompts';
 import { skillRouting } from './prompts/skill-routing';
 import { messageOf } from '../util/errors';
@@ -90,8 +91,8 @@ export function renderDevOpsPrompt(
     TAG_INSTRUCTIONS: tagInstructions?.trim()
       ? `\n## Tag Instructions (workspace-level)\n\n${tagInstructions.trim()}\n`
       : '',
-    REPOS_NAMES: reposNames ?? '',
-    REPOS_REQUIRE_DEV_SERVER: reposRequireDevServer ?? '',
+    REPOS_NAMES: reposNames?.trim() || '(none)',
+    REPOS_REQUIRE_DEV_SERVER: reposRequireDevServer?.trim() || '(none)',
     REPOS_INSTRUCTIONS: buildReposInstructions(reposInstructions),
     CACHED_INSTRUCTIONS: cachedInstructions?.trim()
       ? cachedInstructions.trim()
@@ -132,7 +133,11 @@ export function loadDevOpsPrompt(
     credentials,
   );
   const routing = skillRouting(PipelineStep.devops);
-  return withSharedFragments(routing ? `${body}\n\n${routing}` : body);
+  return withSharedFragments(
+    routing ? `${body}\n\n${routing}` : body,
+    PipelineStep.devops,
+    ['browser-driving-brief.md'],
+  );
 }
 
 
@@ -185,6 +190,8 @@ export class PiDevOpsAgent implements DevOpsAgent {
         prompt,
         {
           cwd: workspaceDir,
+          childAllow: stepChildAllow(PipelineStep.devops),
+          childRosterDir: childRosterDirFor(dirname(workspaceDir)),
           model: this.options.model,
           thinkingLevel: this.options.thinkingLevel,
           timeoutMs: this.options.timeoutMs,
@@ -192,7 +199,7 @@ export class PiDevOpsAgent implements DevOpsAgent {
           iterationId: this.options.iterationId,
           stepRunId: this.options.stepRunId,
           registry: this.options.registry,
-          excludeTools: soloRunExcludeTools(),
+          excludeTools: stepExcludeTools(),
           skills: stepSkills(PipelineStep.devops),
           systemAppend: DEVOPS_SYSTEM_APPEND,
           ...(this.options.issueId

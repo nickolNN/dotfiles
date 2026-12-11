@@ -24,7 +24,7 @@ docker inspect -f '{{.State.Running}}' "${CONTAINER}" 2>/dev/null | grep -q true
 # Names come from the same `set -- "repo:subpath"` block the build consumes, and
 # the repo→name mapping is copied from the build loop: a bare `.` subpath means
 # the skill is the repository's own basename.
-if ! block=$(sed -n '/skills-clone/,/&& repos=/p' "${DOCKERFILE}" 2>/dev/null); then
+if ! block=$(sed -n '/&& set --/,/&& repos=/p' "${DOCKERFILE}" 2>/dev/null); then
   exit 0
 fi
 
@@ -40,8 +40,9 @@ while IFS= read -r entry; do
   fi
 done < <(printf '%s\n' "${block}" | grep -oE '"[^"]+:[^"]+"' | tr -d '"')
 
-# clean-code is not cloned — it is curl'd straight from an aggregator's raw URL.
-names="${names} clean-code"
+# Fetched outside the CLI list: clean-code is curl'd from an aggregator's raw
+# URL; glyph is sparse-cloned from orchestkit (a whole-repo tarball is wasteful).
+names="${names} clean-code glyph"
 
 missing="$(docker exec "${CONTAINER}" sh -c \
   'for n in '"${names}"'; do [ -d "/home/agent/.agents/skills/$n" ] || echo "$n"; done' \

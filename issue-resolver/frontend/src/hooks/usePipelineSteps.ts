@@ -1,24 +1,22 @@
 import {
   useCallback,
+  useEffect,
   useMemo,
+  useRef,
   useState,
   type Dispatch,
   type SetStateAction,
 } from 'react';
 import { PipelineStep } from '@issue-resolver/shared';
-import type {
-  ModelDescriptor,
-  StepModels,
-  StepThinkingLevels,
-  ThinkingLevel,
-} from '@issue-resolver/shared';
-import { thinkingLevelsFor, isThinkingLevel } from '../constants/thinking-levels';
+import type { StepModels, StepThinkingLevels } from '@issue-resolver/shared';
+import { isThinkingLevel } from '../constants/thinking-levels';
 
 interface UsePipelineStepsOptions {
-  models: ModelDescriptor[];
   prAvailable?: boolean;
   initialSteps?: PipelineStep[];
   initialStepModels?: StepModels;
+  presetStepModels?: StepModels;
+  presetStepThinkingLevels?: StepThinkingLevels;
   initialStepThinkingLevels?: StepThinkingLevels;
   initialPrRepoIds?: Iterable<string>;
   defaultPrRepoIds?: ReadonlyArray<string>;
@@ -41,10 +39,11 @@ interface UsePipelineStepsResult {
 }
 
 export function usePipelineSteps({
-  models,
   prAvailable = true,
   initialSteps,
   initialStepModels,
+  presetStepModels,
+  presetStepThinkingLevels,
   initialStepThinkingLevels,
   initialPrRepoIds,
   defaultPrRepoIds,
@@ -60,6 +59,19 @@ export function usePipelineSteps({
   const [prRepoIds, setPrRepoIds] = useState<Set<string>>(
     () => new Set(initialPrRepoIds ?? []),
   );
+
+  const presetApplied = useRef(false);
+  useEffect(() => {
+    if (presetApplied.current || !presetStepModels) return;
+    presetApplied.current = true;
+    setStepModels((current) => ({ ...presetStepModels, ...current }));
+    if (presetStepThinkingLevels) {
+      setStepThinkingLevels((current) => ({
+        ...presetStepThinkingLevels,
+        ...current,
+      }));
+    }
+  }, [presetStepModels, presetStepThinkingLevels]);
 
   const toggleStep = useCallback(
     (step: PipelineStep) => {
@@ -96,19 +108,8 @@ export function usePipelineSteps({
         }
         return next;
       });
-
-      const allowed = value
-        ? thinkingLevelsFor(models.find((model) => model.id === value))
-        : [];
-      setStepThinkingLevels((current) => {
-        const level = current[step];
-        if (!level || (value && allowed.includes(level))) return current;
-        const next: StepThinkingLevels = { ...current };
-        delete next[step];
-        return next;
-      });
     },
-    [models],
+    [],
   );
 
   const updateStepThinkingLevel = useCallback(

@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import type { Issue, IssueRepository, Iteration } from '@issue-resolver/shared';
+import type { Issue, IssueRepository, Iteration, StepRunWithLog } from '@issue-resolver/shared';
 import TaskDetail from './TaskDetail';
-import { TaskStatus, WorkspaceProgressStatus } from '@issue-resolver/shared';
+import { TaskStatus, StepRunStatus, WorkspaceProgressStatus } from '@issue-resolver/shared';
 
 function makeRepo(overrides: Partial<IssueRepository> = {}): IssueRepository {
   return {
@@ -85,11 +85,24 @@ class FakeEventSource {
   }
 }
 
-function stubFetch(issue: Issue) {
+function stubFetch(
+  issue: Issue,
+  devops: { status?: unknown; run?: unknown } = {},
+) {
   vi.stubGlobal(
     'fetch',
     vi.fn((input: RequestInfo | URL) => {
       const url = String(input);
+      if (url.endsWith('/devops/status')) {
+        return Promise.resolve(jsonResponse(devops.status ?? { status: 'idle' }));
+      }
+      if (url.endsWith('/devops/run')) {
+        return Promise.resolve(
+          devops.run !== undefined
+            ? jsonResponse(devops.run)
+            : ({ ok: false, status: 404, json: async () => ({ error: 'not found' }) } as Response),
+        );
+      }
       if (url.endsWith('/step-runs')) return Promise.resolve(jsonResponse([]));
       if (url.endsWith('/iterations')) {
         return Promise.resolve(jsonResponse([makeIteration()]));
@@ -97,6 +110,28 @@ function stubFetch(issue: Issue) {
       return Promise.resolve(jsonResponse(issue));
     }),
   );
+}
+
+function makeDevopsRunLog(overrides: Partial<StepRunWithLog> = {}): StepRunWithLog {
+  return {
+    id: 'run-1',
+    issue_id: 'issue-1',
+    iteration_id: null,
+    step: 'devops',
+    attempt: 1,
+    context: 'post-prepare',
+    status: StepRunStatus.success,
+    feedback: null,
+    created_at: '2026-10-09T00:00:00.000Z',
+    updated_at: '2026-10-09T00:01:00.000Z',
+    stdout: '',
+    stderr: '',
+    events: [],
+    stats: null,
+    report: null,
+    screenshots_dir: null,
+    ...overrides,
+  } as StepRunWithLog;
 }
 
 beforeEach(() => {
@@ -484,5 +519,81 @@ describe('TaskDetail — сводка репозиториев в шапке', (
     expect(row).toHaveAttribute('data-status', 'skipped');
     expect(screen.queryByTestId('repo-dev-port')).not.toBeInTheDocument();
     expect(screen.queryByTestId('panel-stop-dev')).toBeInTheDocument();
+  });
+});
+
+describe('TaskDetail — dev-сервер не поднят', () => {
+  it('pid null и devops завершён успешно → состояние и причина из отчёта шага', async () => {
+    stubFetch(
+      makeIssue({ status: TaskStatus.running, dev_server_pid: null, dev_server_port: null }),
+      {
+        status: { status: 'success', runId: 'run-1' },
+        run: makeDevopsRunLog({ report: 'порт 5173 занят другим процессом' }),
+      },
+    );
+    const row = await renderAndGetRow();
+
+    expect(row).toHaveAttribute('data-status', 'ready');
+    expect(screen.queryByTestId('repo-dev-port')).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByTestId('repo-dev-down')).toHaveTextContent('порт 5173 занят другим процессом'),
+    );
+    expect(screen.getByTestId('repo-dev-down')).toHaveTextContent('dev-сервер не поднят');
+  });
+
+  it('pid null и devops failed → причина из feedback', async () => {
+    stubFetch(
+      makeIssue({ status: TaskStatus.running, dev_server_pid: null }),
+      { status: { status: 'failed', feedback: 'DEV_SERVER.sh не найден' } },
+    );
+    await renderAndGetRow();
+
+    await waitFor(() =>
+      expect(screen.getByTestId('repo-dev-down')).toHaveTextContent('DEV_SERVER.sh не найден'),
+    );
+    expect(screen.getByTestId('repo-dev-down')).toHaveTextContent('dev-сервер не поднят');
+  });
+
+  it('pid null, devops завершён, текста причины нет → состояние без причины', async () => {
+    stubFetch(
+      makeIssue({ status: TaskStatus.running, dev_server_pid: null }),
+      { status: { status: 'success', runId: 'run-1' }, run: makeDevopsRunLog() },
+    );
+    await renderAndGetRow();
+
+    const down = await screen.findByTestId('repo-dev-down');
+    expect(down.textContent).toBe('dev-сервер не поднят');
+  });
+
+  it('devops ещё не запускался (idle) → состояние не показывается', async () => {
+    stubFetch(makeIssue({ status: TaskStatus.running, dev_server_pid: null }));
+    await renderAndGetRow();
+
+    expect(screen.queryByTestId('repo-dev-down')).not.toBeInTheDocument();
+  });
+
+  it('pid жив → чип порта, без состояния «не поднят»', async () => {
+    stubFetch(
+      makeIssue({ status: TaskStatus.running, dev_server_port: 4173, dev_server_pid: 4321 }),
+      { status: { status: 'success', runId: 'run-1' }, run: makeDevopsRunLog() },
+    );
+    await renderAndGetRow();
+
+    expect(screen.getByTestId('repo-dev-port')).toHaveTextContent('4173');
+    expect(screen.queryByTestId('repo-dev-down')).not.toBeInTheDocument();
+  });
+
+  it('обычная строка (dev_server false) не получает состояние', async () => {
+    stubFetch(
+      makeIssue({
+        status: TaskStatus.running,
+        dev_server_pid: null,
+        repositories: [makeRepo({ dev_server: false })],
+      }),
+      { status: { status: 'failed', feedback: 'boom' } },
+    );
+    await renderAndGetRow();
+
+    expect(screen.queryByTestId('repo-dev-down')).not.toBeInTheDocument();
   });
 });

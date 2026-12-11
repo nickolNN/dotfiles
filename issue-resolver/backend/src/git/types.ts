@@ -47,8 +47,14 @@ export interface RepoChangeDigest {
   omittedFiles: number;
 }
 
+export interface TrackedChanges {
+  repoPath: string;
+  files: string[];
+}
+
 export interface GitService {
   prepare(input: GitPrepareInput): Promise<GitPrepareResult>;
+  trackedChanges(repoPaths: string[]): Promise<TrackedChanges[]>;
   installDependencies(
     repoPaths: string[],
     onRepoProgress?: InstallProgressReporter,

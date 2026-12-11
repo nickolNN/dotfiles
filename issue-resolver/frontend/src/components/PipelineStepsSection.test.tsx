@@ -6,8 +6,8 @@ import PipelineStepsSection, {
 } from './PipelineStepsSection';
 
 const MODELS: ModelDescriptor[] = [
-  { id: 'gpt-4', name: 'GPT-4', thinkingLevels: ['off', 'low', 'medium'] },
-  { id: 'opus', name: 'Claude Opus', thinkingLevels: ['off', 'xhigh'] },
+  { id: 'gpt-4', provider: 'p1', name: 'GPT-4', thinkingLevels: ['off', 'low', 'medium'] },
+  { id: 'opus', provider: 'p1', name: 'Claude Opus', thinkingLevels: ['off', 'xhigh'] },
 ];
 
 const MR_REPOS = [
@@ -101,7 +101,7 @@ describe('PipelineStepsSection', () => {
   it('thinking-опции строятся из выбранной модели', () => {
     const { onStepModelChange, onStepThinkingChange } = renderSection({
       selectedSteps: ['refine'],
-      stepModels: { refine: 'gpt-4' },
+      stepModels: { refine: 'p1/gpt-4' },
     });
 
     const thinking = screen.getByLabelText(
@@ -111,9 +111,9 @@ describe('PipelineStepsSection', () => {
     expect(within(thinking).getByText('medium')).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('Модель для шага Планирование'), {
-      target: { value: 'opus' },
+      target: { value: 'p1/opus' },
     });
-    expect(onStepModelChange).toHaveBeenCalledWith('refine', 'opus');
+    expect(onStepModelChange).toHaveBeenCalledWith('refine', 'p1/opus');
 
     fireEvent.change(thinking, { target: { value: 'medium' } });
     expect(onStepThinkingChange).toHaveBeenCalledWith('refine', 'medium');

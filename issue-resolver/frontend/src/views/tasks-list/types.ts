@@ -9,6 +9,11 @@ export interface TasksListProps {
 export type IssueWithActiveStep = Issue & {
   activeStep?: string;
   activeModel?: string | null;
+  liveStreams?: number;
+  delegatedTokens?: number;
+  delegatedCalls?: number;
+  delegatedMalformed?: number;
+  planExecutors?: number;
 };
 
 export type LoadState = AsyncState<IssueWithActiveStep[]>;

@@ -62,6 +62,16 @@ export function useIssueSubscription({
     resetDevops();
 
     const unsubscribe = subscribeToIssueEvents(issueId, {
+      onReconnect: () => {
+        setRefreshTick((tick) => tick + 1);
+        void queryClient.invalidateQueries({
+          queryKey: queryKeys.issue(issueId),
+        });
+        void queryClient.invalidateQueries({
+          queryKey: queryKeys.iterations(issueId),
+        });
+        void queryClient.invalidateQueries({ queryKey: ["step-runs"] });
+      },
       onLog: (event) => {
         if (event.stream === SSEStream.mr) {
           const url = event.data.trim();

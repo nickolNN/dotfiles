@@ -573,7 +573,7 @@ describe('PiDevOpsAgent', () => {
       'DIR=/workspaces/issue-1/app NAME=app',
     );
     expect(pi.calls[0].prompt).toContain('One step, one axis');
-    expect(pi.calls[0].prompt).toContain('## Memory');
+    expect(pi.calls[0].prompt).not.toContain('## Memory');
     expect(pi.calls[0].prompt).not.toContain('Output contract');
     expect(pi.calls[0].options?.cwd).toBe('/workspaces/issue-1');
     expect(pi.calls[0].options?.systemAppend).toContain(
@@ -726,6 +726,13 @@ describe('PiDevOpsAgent', () => {
     const text = loadDevOpsPrompt('/a', 'app', 5100);
 
     expect(text).toContain('`codemode` — prefer it over a pile of single calls');
+  });
+
+  it('промпт девопса несёт правила вождения страницей', () => {
+    const text = loadDevOpsPrompt('/a', 'app', 5100);
+
+    expect(text).toContain('Driving a page');
+    expect(text).toContain('ONE `bash` call');
   });
 
   it('промпт девопса несёт routing-блок своих скиллов', () => {

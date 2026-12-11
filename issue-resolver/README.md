@@ -18,7 +18,7 @@
 | `frontend/` | React 19 + Vite 6 + Tailwind 4 SPA (тема Matrix/hackerman) |
 | `prompts/` | Тексты шагов конвейера и разовых прогонов (devops, retro) |
 | `frontend/e2e/` | Playwright на мок-стеке: `flows/` (жизненный цикл, bootstrap-тоггл/лог, вопрос, статусы, обрыв SSE, отчёт, две задачи), `scenarios/` (мок-ответы агента), `backend/` (HTTP-сценарии) |
-| `bin/` | Операционные скрипты: `up.sh`, `service.sh`, `pw-browsers.sh`, `embed-screenshots.mjs`, `skill-usage.mjs` |
+| `bin/` | Операционные скрипты: `up.sh`, `service.sh`, `smoke.mjs`, `pw-browsers.sh`, `embed-screenshots.mjs`, `skill-usage.mjs` |
 
 ## Запуск
 
@@ -58,6 +58,23 @@ cd frontend && npx playwright test
   `browserType.launch: Executable doesn't exist at /opt/ms-playwright/…`.
   Скрипт идемпотентен и сам копируется в рабочую папку задачи как
   `pw-browsers.sh` — его и вызывают промпты `devops` и `test`.
+- **`bin/smoke.mjs`** — сквозной прогон **настоящей** задачи через живой backend,
+  без моков: создаёт временный git-репозиторий с `calc.js`, заводит задачу
+  «добавь `subtract`», ведёт конвейер и отвечает за человека **только на
+  интерактивном refine**. Вопрос на любом другом шаге — это дефект (шаг повиснет
+  в ожидании человека), и прогон печатает `VIOLATION` и падает. Вердикт `SMOKE
+  PASS` требует: статус задачи `completed`, каждый заказанный шаг `success`,
+  ноль вопросов вне refine, ноль `failed`. Репозиторий удаляется, рабочая папка
+  задачи остаётся для разбора. Переменные: `SMOKE_API` (адрес API),
+  `SMOKE_STEPS` (по умолчанию `refine,resolve,review,test`; `report` не шаг
+  конвейера — он запускается сам после итерации), `SMOKE_TIMEOUT_MS`,
+  `SMOKE_KEEP=1` (сохранить временный репозиторий), `SMOKE_CREATE_MR=1`.
+  `SMOKE_CREATE_MR=1` — **диагностический** режим, не критерий PASS: репозиторий
+  фикстуры лежит под `file://`, поэтому публикация MR неизбежно падает на
+  определении хоста, и шаг `pr` получит `failed`. Смотреть надо на вердикт
+  самого агента в `step_outputs.report` (`pass`) и на
+  `iterations/<n>/mr-description.md`: агент обязан написать описание файлом,
+  а в JSON оставить только `repository_url` и `title`.
 - **`bin/skill-usage.mjs [--days N | --since YYYY-MM-DD]`** — что реально
   использовалось на шагах конвейера: читает логи сессий pi и печатает по шагу
   число сессий, вызовов инструментов, сколько сессий открыли файл скилла,
@@ -191,6 +208,8 @@ same-origin POST, поэтому `isSameOrigin` сравнивает host:port �
 | `DELETE /tags/:id` | — | `204` / `404`; связи `tag_repositories` снимаются каскадом |
 | `GET /settings/hostname` | — | `{ hostname }` (пустая строка, если не задан) |
 | `PUT /settings/hostname` | `{ hostname }` (≤ 100 символов) | `{ hostname }` / `400 { error }` |
+| `GET /settings/step-models` | — | `{ step_models, step_thinking_levels }` — сохранённые модели и thinking шагов по умолчанию (пустые карты, если не заданы) |
+| `PUT /settings/step-models` | `{ step_models, step_thinking_levels? }` (шаг → полный `provider/id` модели; шаг → уровень размышления; пустые карты очищают значения) | `{ step_models, step_thinking_levels }` / `400 { error }` |
 | `POST /settings/retro` | `{ model?, thinking_level?, session_limit?, instructions? }` (JSON; `thinking_level` — `off…max`, `session_limit` 1–50, `instructions` ≤ 4000) | `202 RetroRun` (`status: 'running'`, прогон идёт в фоне) / `400 { error }` / `409 { error, id }`, если прогон уже идёт / `503 { error }`, если запуск не сконфигурирован. Живой вывод — SSE `log`/`step_event`/`step_status` с `issueId: '__settings__'` и `stepRunId` = id прогона (глобальный поток `GET /stream`) |
 | `GET /settings/retro` | — | `{ runs: RetroRun[] }` (последние 20, новые первыми) |
 | `POST /settings/retro/:id/abort` | — | `202 { ok: true }` — останавливает идущий прогон (SIGKILL сессии), строка получает `status: 'failed'`, `error: 'прогон остановлен оператором'` / `404 { error }` / `409 { error }` — прогон уже завершён / `503 { error }` — сессия недоступна |

@@ -3,17 +3,32 @@ import { existsSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isValidPiSessionId } from '@issue-resolver/shared';
+import { childConcurrencyFor } from './child-concurrency';
 import type { PiRunOptions } from './runner';
 
 const READ_ONLY_EXTENSION_CANDIDATES = ['read-only-extension.ts', 'read-only-extension.js'];
 
-export function readOnlyExtensionPath(): string | null {
+const extensionPathCache = new Map<string, string | null>();
+
+function resolveExtensionPath(names: readonly string[]): string | null {
+  const key = names.join('|');
+  const cached = extensionPathCache.get(key);
+  if (cached !== undefined) return cached;
   const dir = dirname(fileURLToPath(import.meta.url));
-  for (const name of READ_ONLY_EXTENSION_CANDIDATES) {
+  let found: string | null = null;
+  for (const name of names) {
     const path = join(dir, name);
-    if (existsSync(path)) return path;
+    if (existsSync(path)) {
+      found = path;
+      break;
+    }
   }
-  return null;
+  extensionPathCache.set(key, found);
+  return found;
+}
+
+export function readOnlyExtensionPath(): string | null {
+  return resolveExtensionPath(READ_ONLY_EXTENSION_CANDIDATES);
 }
 
 function readOnlyExtensionArgs(): string[] {
@@ -29,12 +44,7 @@ function readOnlyExtensionArgs(): string[] {
 const ROUND_EXTENSION_CANDIDATES = ['round-extension.ts', 'round-extension.js'];
 
 export function roundExtensionPath(): string | null {
-  const dir = dirname(fileURLToPath(import.meta.url));
-  for (const name of ROUND_EXTENSION_CANDIDATES) {
-    const path = join(dir, name);
-    if (existsSync(path)) return path;
-  }
-  return null;
+  return resolveExtensionPath(ROUND_EXTENSION_CANDIDATES);
 }
 
 function roundExtensionArgs(): string[] {
@@ -42,6 +52,44 @@ function roundExtensionArgs(): string[] {
   if (path === null) {
     throw new Error(
       'pi: refine step has no round extension — refusing to spawn without the round tool',
+    );
+  }
+  return ['--extension', path];
+}
+
+const IMAGE_GUARD_EXTENSION_CANDIDATES = [
+  'image-guard-extension.ts',
+  'image-guard-extension.js',
+];
+
+export function imageGuardExtensionPath(): string | null {
+  return resolveExtensionPath(IMAGE_GUARD_EXTENSION_CANDIDATES);
+}
+
+function imageGuardExtensionArgs(): string[] {
+  const path = imageGuardExtensionPath();
+  if (path === null) {
+    throw new Error(
+      'pi: step has no image guard extension — refusing to spawn a step that can pull images into its own context',
+    );
+  }
+  return ['--extension', path];
+}
+
+const STEP_RESULT_EXTENSION_CANDIDATES = [
+  'step-result-extension.ts',
+  'step-result-extension.js',
+];
+
+export function stepResultExtensionPath(): string | null {
+  return resolveExtensionPath(STEP_RESULT_EXTENSION_CANDIDATES);
+}
+
+function stepResultExtensionArgs(): string[] {
+  const path = stepResultExtensionPath();
+  if (path === null) {
+    throw new Error(
+      'pi: step has no step_result extension — refusing to spawn a step that cannot end on its own deliverable',
     );
   }
   return ['--extension', path];
@@ -63,6 +111,10 @@ export function skillAllowList(skills: string[] | undefined): string | undefined
   return skills.map((dir) => basename(dir)).join(':');
 }
 
+export function guardsDir(): string {
+  return join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'bin', 'guards');
+}
+
 const LAUNCHER_ENV_KEYS = [
   'PI_SESSION_FILE',
   'PI_SESSION_ID',
@@ -77,14 +129,25 @@ export function stepAgentEnv(
   room?: string,
   skillAllow?: string,
   autonomous?: boolean,
+  childConcurrency?: number,
+  childAllow?: string,
+  childRosterDir?: string,
 ): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...base };
   for (const key of LAUNCHER_ENV_KEYS) delete env[key];
   if (room) env.PI_AGENT_ROOM = room;
   if (skillAllow !== undefined) env.PI_SKILL_ALLOW = skillAllow;
   if (autonomous) env.PI_REFINE_AUTONOMOUS = '1';
+  env.PI_SUBAGENT_SCOPE = 'user';
+  env.PI_SUBAGENT_ALLOW = childAllow ?? '';
+  if (childRosterDir) env.PI_SUBAGENT_ROSTER_DIR = childRosterDir;
+  else delete env.PI_SUBAGENT_ROSTER_DIR;
+  env.PI_SUBAGENT_MAX_CONCURRENCY = String(
+    childConcurrency ?? childConcurrencyFor(1),
+  );
   env.PI_OFFLINE = '1';
   env.PI_SKIP_VERSION_CHECK = '1';
+  env.PATH = base.PATH ? `${guardsDir()}:${base.PATH}` : guardsDir();
   return env;
 }
 
@@ -120,11 +183,30 @@ export function sessionArgs(options: PiRunOptions): string[] {
       ? ['--exclude-tools', options.excludeTools.join(',')]
       : []),
     ...ISOLATION_FLAGS,
+    ...imageGuardExtensionArgs(),
+    ...stepResultExtensionArgs(),
     ...(options.readOnly ? readOnlyExtensionArgs() : []),
     ...(options.round ? roundExtensionArgs() : []),
     ...skillArgs(options.skills),
     ...verboseFlags,
   ];
+}
+
+export function killProcessTree(
+  child: ChildProcess,
+  signal: NodeJS.Signals,
+): void {
+  const pid = child.pid;
+  if (pid !== undefined) {
+    try {
+      process.kill(-pid, signal);
+      return;
+    } catch {
+      if (!child.killed) child.kill(signal);
+      return;
+    }
+  }
+  if (!child.killed) child.kill(signal);
 }
 
 export function spawnRpcSession(launch: RpcLaunchOptions): ChildProcess {
@@ -151,7 +233,16 @@ export function spawnRpcSession(launch: RpcLaunchOptions): ChildProcess {
       {
         cwd: options.cwd,
         stdio: ['pipe', 'pipe', 'pipe'],
-        env: stepAgentEnv(process.env, room, skillAllow, options.autonomous),
+        detached: true,
+        env: stepAgentEnv(
+          process.env,
+          room,
+          skillAllow,
+          options.autonomous,
+          options.childConcurrency,
+          options.childAllow,
+          options.childRosterDir,
+        ),
       },
     );
   }
@@ -163,6 +254,15 @@ export function spawnRpcSession(launch: RpcLaunchOptions): ChildProcess {
       '-i',
       ...(options.cwd ? ['-w', options.cwd] : []),
       ...(room ? ['-e', `PI_AGENT_ROOM=${room}`] : []),
+      '-e',
+      'PI_SUBAGENT_SCOPE=user',
+      '-e',
+      `PI_SUBAGENT_ALLOW=${options.childAllow ?? ''}`,
+      ...(options.childRosterDir
+        ? ['-e', `PI_SUBAGENT_ROSTER_DIR=${options.childRosterDir}`]
+        : []),
+      '-e',
+      `PI_SUBAGENT_MAX_CONCURRENCY=${options.childConcurrency ?? childConcurrencyFor(1)}`,
       ...(skillAllow !== undefined
         ? ['-e', `PI_SKILL_ALLOW=${skillAllow}`]
         : []),

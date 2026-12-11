@@ -12,9 +12,15 @@ received. Every step is optional, and the default set is `refine` + `resolve`;
 `desired_result: 'pr'` (or by `create_mr` on a repository). The engine executes
 in canonical order regardless of how the form ordered the checkboxes.
 
-Each step writes `.issue-step-result.json` at the working-folder root
+Each step ends by calling `step_result`, a terminating tool
+(`backend/src/pi/step-result-extension.ts`) that validates `status` and `summary`,
+writes `.issue-step-result.json` at the working-folder root and ends the run
 (`status`, `summary`, `scenarios`, `findings`; shape in
-`prompts/output-contract.md`). The engine reads it after the step and maps
+`prompts/output-core.md` plus the per-role sections `output-narrative.md`,
+`output-findings.md`, `output-decisions.md`, `output-reuse.md`,
+`output-publishing.md`, `output-artifact-style.md`). It takes no path, so the verdict cannot be placed
+inside a clone, and the run stops at submission rather than drifting on afterwards.
+The engine reads the file after the step and maps
 `pass → success`, `fail → failed`. `blocked → needs_input` is **refine's alone**:
 only the planning step may stop for a user decision; every other step's
 `blocked` is normalized to `failed` (`resolveStepReport` in
@@ -59,7 +65,8 @@ pipeline-attempt budgets are unchanged.
 files it, and the other mentions it in `summary` — one defect, one development
 cycle. A prompt that hands work to a step that may not be in the pipeline is
 dead advice; name the condition instead. The rule is `prompts/step-scope.md`,
-appended to every step prompt.
+appended to every step prompt; the axis itself is the role line at the top of
+each step body, so a stage worker is not handed a list of all seven steps.
 
 **Read-only is enforced, not requested.** The `review` session is spawned with a
 pi extension (`backend/src/pi/read-only-extension.ts`) that rejects `bash` calls
@@ -69,15 +76,20 @@ included) — and `ast_grep_replace` or a browser-driving tool (`agent-browser`,
 `chrome_devtools`, `playwright`). `codemode` stays available but is not a way
 around the rule: its nested tool calls go through the same hook, so
 `tools.bash(…)` inside a script is blocked and the script fails with the reason.
-`write`/`edit` stay available, because the
-verdict file is the step's deliverable; inspection commands
+`write`/`edit` stay available for the narrative and the
+report — the verdict file itself is written by `step_result`; inspection commands
 (`git status|diff|log|show|blame`, `cat|grep|sed -n|find|ls|wc|jq`) pass. A
 blocked call comes back to the agent with the reason, so a round cannot
 "verify by running" a suite or a build: anything only running can show belongs
 to `test`. The ways around the first-word check are closed too: running a file
-(`./scripts/check.sh`), command substitution (`$(…)`, backticks), redirecting
+(`./scripts/check.sh`), redirecting
 into anything but `/dev/null` or `/tmp`, and git config injection (`git -c`,
-`!` alias). Segments are split on `;`/`|`/`&&` outside quotes only, so a grep
+`!` alias). Command substitution is judged by its inner command and its position, not
+banned outright: `FILES=$(git diff --name-only HEAD | grep -E '\.(ts|tsx)$') && npx eslint $FILES`
+is inspection in assignment position and passes, while `$(npm test)`, a nested
+substitution, process substitution (`<(…)`) and a substitution in command-head
+position stay blocked — head position would reopen the first-word bypass
+(`$(echo npm) test`). The blanket ban made a legal file list cost two turns. Segments are split on `;`/`|`/`&&` outside quotes only, so a grep
 alternation such as `grep -E "a|utils/words"` is read as one command instead of
 a script to run — quoting, not cosmetics: five of six blocks in the first two
 live reviews were that false positive.
@@ -131,7 +143,12 @@ allowlist (`STEP_SKILLS`): refine gets `refine`, `grilling`, `codebase-design`,
 verbatim. Refine, resolve, review and test also get the two `pi-lens-*` skills,
 but the habit comes from the injected `prompts/lens.md`, not from them: the tools
 were always present and went unused in every one of 263 pipeline sessions while
-`bash` ran 12,148 times. Anything else a step does not see, and `pr` shows what
+`bash` ran 12,148 times. Two facts the fragment now states instead of assuming:
+a cold index answers `available: false` and starts a background build (retry
+once, do not walk away to grep), and devops warms it with one `project_report`
+before the steps that navigate. The verification ladder the lenses sit beside —
+typecheck, lint with autofix, the tests covering your files — is container-wide
+context (`CONTAINER_AGENTS.md` → `/home/agent/AGENTS.md`), not a per-step copy. Anything else a step does not see, and `pr` shows what
 that saves: the full advertised set costs ~10.5 KB of system prompt in every
 session. Resolve's TDD obligation is not left to that allowlist — it is injected
 text (`prompts/resolve-tdd.md`). Staged resolve hands the same allowlist and the
@@ -139,9 +156,14 @@ same `skillRouting` trigger block to every agent it spawns — workers, stage
 coordinators and the final lead (`staged-resolve/agents.ts`, `stage-prompt.ts`);
 before that they spawned with discovery unbounded and no triggers, and across
 75 recorded worker sessions the only skill ever called was `agent-browser`.
-Staged agents also read the same `lens.md` and `resolve-tdd.md` fragments as a
-single-mode resolve, and devops gets its own routing block in
-`loadDevOpsPrompt`.
+Staged agents also read the same `lens.md`, `resolve-tdd.md` and
+`browser-driving-brief.md` fragments as a single-mode resolve, and devops gets its
+own routing block in `loadDevOpsPrompt` plus the same brief driving fragment.
+`test` and the children whose tool selection allows a browser keep the full
+`browser-driving.md`: they drive the scenario matrices the brief only summarises.
+The driving
+rules reach a child when its own tool selection allows a browser
+(`childDrivesBrowser`), not by role name.
 
 **Skills are called, not opened.** Pi ships skills as name + description + a
 file path and tells the model to `read` the file "when the task matches". Nobody
@@ -156,10 +178,9 @@ is not pasted twice. The pipeline bounds it the same way it bounds `--skill`:
 from the step's own allowlist) makes a step advertise exactly its own set, and
 `pr`, with an empty set, sees no skills at all. The limit is enforced, not just
 advertised: while `PI_SKILL_ALLOW` is set the extension blocks a tool call whose
-arguments name `…/skills/<id>/` for an id off the list. That clause is not
-hypothetical — a resolve session (`2026-11-09T14-42`, issue `e2a10403`) ran
-`sed -n 1,80p /home/agent/.agents/skills/issue-resolver-ops/SKILL.md`, a skill
-no step loads.
+arguments name `…/skills/<id>/` for an id off the list. The block exists
+because a resolve step once read a skill off the list by path; the clause is
+enforced, not hypothetical.
 
 **Skills say when to call them.** Each allowlisted skill has a routing line
 (`backend/src/workflow/prompts/skill-routing.ts`), placed **before the step
@@ -191,6 +212,13 @@ to finish. Aborting an iteration releases the slot to the queued one, and a back
 restart resumes a queued iteration instead of leaving it waiting. A `pending`
 iteration can be aborted from the card, which is also how a queued draft is called
 off.
+
+A backend restart also recovers an interrupted `running`/`preparing` iteration:
+its unfinished step is marked failed (`process restarted`) and the run resumes
+from that step — or from the next pipeline step when every recorded step already
+succeeded, and straight to `completed` when the pipeline was exhausted.
+`POST /iterations/:id/resume` answers immediately after validation; the resumed
+run continues in the background.
 
 ## Workspace preparation
 
@@ -315,6 +343,46 @@ limit.
   `run.<stepRunId>.s2.lead`, `<stepRunId>` for the final lead), its own SSE
   stream (`/agents/stream?agentId=`) and aggregated stats.
 
+### Delegation to subagent children
+
+Every step can delegate bounded work to its own subagent children through the
+vendored `subagent` extension. The engine writes the roster into
+`<workspace>/.pi/agents/` before spawning the step, replacing whatever the
+previous step left there, and sets `PI_SUBAGENT_SCOPE=project`, which outranks the
+tool's own `agentScope` argument: a review step has no writing `worker` on disk.
+A roster that cannot be written fails the step rather than leaving a stale child
+behind. `viewer` (only `read`) exists for every step; `recon` for refine/pr/report;
+`worker` for resolve/test/devops; `standards` and `spec` for review, each judging
+one axis in its own context and returning findings the reviewer merges into one
+list and one verdict. Children cannot delegate further, and a child's answer
+returns as text — the step still owns its deliverable and its verdict.
+
+Child token usage is added to the calling session's totals and shown on the task
+card as delegated spend. A report whose counts cannot be read is marked
+`usageMalformed` and counted separately instead of being folded into zero.
+
+While a delegation runs, the tool narrates one progress line and the engine turns
+the extension's own per-child detail into a roster the UI can read: each child is
+shown in the step's session view with its name, status (pending, running, done,
+failed, aborted), turn and token counters, model, and a one-line tail of what it
+said last (`subagentDelegation` in `backend/src/pi/rpc-events.ts`, carried on the
+`tool_update` event as `delegation`, rendered by
+`components/session-view/DelegationBlock.tsx`). Only that summary crosses the
+stream — a child's transcript never leaves the parent's event. At most eight
+children are listed, matching `MAX_PARALLEL_TASKS`; the rest are counted in
+`dropped` and named as such. When a step agent's extension is older than this and
+reports no detail, the roster falls back to the numbers in the narrated line.
+
+Images never enter a step's context: an engine extension replaces an image tool
+result with a text notice naming the file and the `viewer` child, because an image
+left in history is re-sent on every later turn.
+
+The desktop header shows the total live LLM streams across running tasks; the task
+card shows the planned executor width of the current stage, the observed live
+streams, and the delegated spend. All three are observation, not a quota. While an
+agent is delegating, its stream count is the number of children running now, not
+the one blocked parent — a step with three live children counts as three.
+
 ## Report artifacts
 
 On a terminal iteration — and on `POST /issues/:id/report` — a separate agent
@@ -328,18 +396,6 @@ Every terminal iteration also writes `report-<n>.md` at the task root — the
 engine's mechanical log (step statuses and the raw step reports). It is the
 fallback source for an iteration whose agents left no narrative, and the report
 agent is told to prefer the narratives over it.
-
-The report agent also tidies the shared memory before it writes (see
-`prompts/step-report.md`): memory is re-read at the start of every session and
-shared across tasks on the same repositories, and the report is the last step of
-the pipeline, so it owns the cleanup. It reads first, then removes what
-`memory-rules.md` forbids — round verdicts, a second entry for the same fact,
-statements a later entry contradicts, inventories the repository already
-carries — with `memory_forget` (a match string, reversible through
-`memory_restore`), merges near-duplicates through `memory_write`, and keeps every
-`#decision` that still governs the code and every `#lesson` whose trap can
-recur. The count goes into the narrative (`memory: N removed, M merged`), never
-into the memory itself.
 
 The page is single-file and opens from `file://`: inline CSS with light and dark
 themes, a `<dialog>` lightbox, markdown rendered through an escaping subset (raw
@@ -580,7 +636,11 @@ with the scenarios that depend on it named and their findings kept at
 `GET /models` reads `MODELS_JSON` and answers `[{ id: 'user-default', name:
 'Default' }]` when it is empty or broken. A chosen `model` is stored on the
 iteration and passed to the pi runner; the report run resolves its model through
-`reportModelFor` instead (see above).
+`reportModelFor` instead (see above). Steps without an explicit model get
+catalog-checked per-step model and thinking defaults at iteration creation
+from the saved settings row (`GET/PUT /settings/step-models`, edited in
+Settings «Модели шагов по умолчанию»); precedence, catalog checks and
+fallbacks are in `docs/DESIGN-NOTES.md`.
 
 ## UI
 
@@ -599,6 +659,21 @@ agent (worker 1..N, stage lead, final lead). Run output and transcripts live
 behind «Развернуть» in one shared modal frame (`components/ModalShell.tsx`), and
 every run kind renders through `components/RunOutcome.tsx` — a new kind is a
 `prefix`, not a fourth renderer.
+
+The artifacts modal (`components/ArtifactsModal.tsx`) is a tree, not a flat list:
+folders collapse and each row carries the file count and byte total of its subtree,
+a search box filters by path substring (every word must appear somewhere in the
+path) and auto-expands what it matched, and the folder of the selected file stays
+open when the search is cleared. Root folders come before root files because a real
+workspace held 2531 files with 126 of them loose at the root. «развернуть всё»
+renders all 2531 rows without a perceptible stall.
+
+The inline attachment lists (`components/IssueFilesList.tsx`, under the task
+header and in every iteration card) carry the same idea in one line: a filter box
+matches the file name and its path, case-insensitively, shows `N из M`, and says
+«Ничего не найдено по «…»» instead of leaving an empty block. Counts of files use
+`formatFileCount` (`lib/format.ts`) so the Russian ending follows the last digits:
+`1 файл`, `2 файла`, `11 файлов`, `2531 файл`.
 
 A finished run is hydrated once per `(runId, updatedAt)`, not on every poll: the
 key lives in `hydrateLaggingRun`, is marked when the fetch starts and released if

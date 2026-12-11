@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react';
+import type { DelegationProgress } from '@issue-resolver/shared';
 import CollapsibleHead from './CollapsibleHead';
+import DelegationBlock from './DelegationBlock';
 import { prettyJsonValue } from '../../lib/json';
 import { formatToolDuration } from './format';
 import { ToolStatus } from './types';
@@ -8,6 +10,7 @@ export default function ToolUseBlock({
   toolName,
   args,
   partialText,
+  delegation,
   status,
   durationMs,
   isError,
@@ -15,6 +18,7 @@ export default function ToolUseBlock({
   toolName: string;
   args: unknown;
   partialText?: string;
+  delegation?: DelegationProgress;
   status: ToolStatus;
   durationMs: number | null;
   isError: boolean;
@@ -53,14 +57,18 @@ export default function ToolUseBlock({
           {argsText}
         </pre>
       )}
-      {partialText !== undefined && (
-        <pre
-          data-testid={`tool-partial-${toolName}`}
-          className="session-tool-body session-tool-partial"
-        >
-          {partialText}
-        </pre>
+      {delegation && delegation.children.length > 0 && (
+        <DelegationBlock delegation={delegation} />
       )}
+      {partialText !== undefined &&
+        !(delegation && delegation.children.length > 0) && (
+          <pre
+            data-testid={`tool-partial-${toolName}`}
+            className="session-tool-body session-tool-partial"
+          >
+            {partialText}
+          </pre>
+        )}
     </div>
   );
 }

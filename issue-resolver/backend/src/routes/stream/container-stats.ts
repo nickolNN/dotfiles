@@ -18,8 +18,6 @@ import { JSON_PARSE_FAILED, tryParseJson } from '../../util/json-file';
 import { notFound } from '../params';
 import { nowIso } from '../../db/rows';
 
-const CONTAINER_STATS_HEARTBEAT_MS = 15_000;
-
 const GLOBAL_CONTAINER_STATS_CONTAINER = 'host';
 const GLOBAL_CONTAINER_STATS_ISSUE_ID = '__global__';
 
@@ -32,11 +30,7 @@ function attachContainerStatsStream(
 ): void {
   openSse(reply);
 
-  const heartbeat = setInterval(() => {
-    reply.raw.write(': keepalive\n\n');
-  }, CONTAINER_STATS_HEARTBEAT_MS);
   const teardown = (): void => {
-    clearInterval(heartbeat);
     (
       stream as NodeJS.ReadableStream & { destroy?: () => void }
     ).destroy?.();

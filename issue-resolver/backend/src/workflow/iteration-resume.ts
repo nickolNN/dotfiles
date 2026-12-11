@@ -14,6 +14,7 @@ import { getIterationRow } from '../routes/params';
 import { nowIso } from '../db/rows';
 import { DEFAULT_WORKSPACE_ROOT, workspaceHostDirFor } from '../workspace/paths';
 import { readExpandedPlan } from './plan-brief';
+import { previousAttemptFeedback } from './prompts/feedback';
 import { prepareIssueWorkspace } from './prepare-issue-workspace';
 import { runIssueIteration } from './run-issue-iteration';
 import { iterationPrepareDeps, startIterationIssue } from './start-iteration';
@@ -61,7 +62,6 @@ export async function resumeNeedsInputIteration(
   const issue = getIssueRow(db, iteration.issue_id);
   if (!issue) return false;
 
-  const repositories = listIssueRepositories(db, issue.id);
   const fromStep =
     parked.step === PipelineStep.refine
       ? PipelineStep.refine
@@ -78,6 +78,93 @@ export async function resumeNeedsInputIteration(
     execution: refineExecutionOf(db, iterationId),
   };
 
+  await launchResume(db, deps, iterationId, resume);
+  return true;
+}
+
+export function latestStepRunFailed(
+  db: Db,
+  iterationId: string,
+  fromStep: PipelineStep,
+): boolean {
+  const latest = db
+    .select({ status: stepRuns.status })
+    .from(stepRuns)
+    .where(
+      and(
+        eq(stepRuns.iteration_id, iterationId),
+        eq(stepRuns.step, fromStep),
+      ),
+    )
+    .orderBy(desc(stepRuns.created_at), desc(stepRuns.attempt))
+    .get();
+  return latest?.status === StepRunStatus.failed;
+}
+
+export async function resumeFailedIteration(
+  db: Db,
+  deps: IterationRunDeps,
+  iterationId: string,
+  fromStep: PipelineStep,
+  feedback: string | null,
+): Promise<boolean> {
+  const iteration = getIterationRow(db, iterationId);
+  if (
+    !iteration ||
+    (iteration.status !== TaskStatus.failed &&
+      iteration.status !== TaskStatus.cancelled &&
+      !(
+        iteration.status === TaskStatus.completed &&
+        latestStepRunFailed(db, iterationId, fromStep)
+      ))
+  )
+    return false;
+  const issue = getIssueRow(db, iteration.issue_id);
+  if (!issue) return false;
+  const workspaceHostDir = workspaceHostDirFor(
+    deps.workspaceRoot ?? DEFAULT_WORKSPACE_ROOT,
+    issue.id,
+  );
+  const expanded = await readExpandedPlan(workspaceHostDir);
+  let text = feedback;
+  if (text === null && fromStep === PipelineStep.resolve) {
+    const row = db
+      .select({ report: stepOutputs.report })
+      .from(stepOutputs)
+      .innerJoin(stepRuns, eq(stepOutputs.step_run_id, stepRuns.id))
+      .where(
+        and(
+          eq(stepRuns.iteration_id, iterationId),
+          eq(stepRuns.step, PipelineStep.review),
+        ),
+      )
+      .orderBy(desc(stepRuns.created_at))
+      .get();
+    text = previousAttemptFeedback(
+      PipelineStep.review,
+      row ? parseStepReport(row.report) : null,
+    );
+  }
+  await launchResume(db, deps, iterationId, {
+    fromStep,
+    feedback: text,
+    plan: expanded?.text ?? null,
+    execution: refineExecutionOf(db, iterationId),
+  });
+  return true;
+}
+
+async function launchResume(
+  db: Db,
+  deps: IterationRunDeps,
+  iterationId: string,
+  resume: IterationResume,
+): Promise<void> {
+  const iteration = getIterationRow(db, iterationId);
+  if (!iteration) throw new Error(`iteration ${iterationId} not found`);
+  const issue = getIssueRow(db, iteration.issue_id);
+  if (!issue) throw new Error(`issue ${iteration.issue_id} not found`);
+  const repositories = listIssueRepositories(db, issue.id);
   const now = nowIso();
   setIterationStatus(db, iterationId, TaskStatus.running, now);
   setIssueStatus(db, issue.id, TaskStatus.running, now);
@@ -115,5 +202,4 @@ export async function resumeNeedsInputIteration(
     },
     resume,
   );
-  return true;
 }

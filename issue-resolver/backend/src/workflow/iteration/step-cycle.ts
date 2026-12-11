@@ -21,6 +21,7 @@ export interface StepAttemptArgs {
   model?: string;
   thinkingLevel?: ThinkingLevel;
   autonomous?: boolean;
+  resumeWorkers?: boolean;
 }
 
 export interface StepAttempt {
@@ -73,6 +74,7 @@ export async function runStepAttempt(
       model,
       thinkingLevel,
       autonomous: args.autonomous,
+      resumeWorkers: args.resumeWorkers,
     });
   } catch (error) {
     const message = await recordStepCrash({
@@ -99,7 +101,7 @@ export async function runStepAttempt(
     autonomous: args.autonomous,
   });
   await deps.store.updateStepRun(stepRun.id, { status });
-  await recordStepCompletion({
+  const finalStatus = await recordStepCompletion({
     deps,
     input,
     step,
@@ -113,6 +115,6 @@ export async function runStepAttempt(
 
   return {
     kind: 'ok',
-    attempt: { stepRun, result, report, status, agentWorkingDir },
+    attempt: { stepRun, result, report, status: finalStatus, agentWorkingDir },
   };
 }

@@ -476,6 +476,7 @@ describe('RepositoryStatusPanel — редактирование и dev-порт
             devServerPort: undefined,
           },
         ]}
+        devServerDown={null}
         mrItems={[]}
         reviewIteration={null}
         fetchingReviewId={null}

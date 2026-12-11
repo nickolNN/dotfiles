@@ -7,6 +7,9 @@ export interface PiRunOptions {
   cwd?: string;
   tools?: string[];
   excludeTools?: string[];
+  childConcurrency?: number;
+  childAllow?: string;
+  childRosterDir?: string;
   readOnly?: boolean;
   round?: boolean;
   autonomous?: boolean;

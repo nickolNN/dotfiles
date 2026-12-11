@@ -1,5 +1,5 @@
-import { mkdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { basename, join } from 'node:path';
 import {
   detectGitHost,
   type PrPublishError,
@@ -47,6 +47,29 @@ export interface PrPublishOutcome {
   errors: PrPublishError[];
 }
 
+export async function mrDescriptionFromFile(
+  workspaceDir: string,
+  iterationNumber: number,
+  repoName: string,
+  allowShared: boolean,
+): Promise<string | null> {
+  const dir = join(workspaceDir, 'iterations', String(iterationNumber));
+  const names = allowShared
+    ? [`mr-description-${repoName}.md`, 'mr-description.md']
+    : [`mr-description-${repoName}.md`];
+  for (const name of names) {
+    try {
+      const text = await readFile(join(dir, name), 'utf8');
+      if (text.trim()) {
+        return text;
+      }
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}
+
 export async function publishPrResult(
   deps: WorkflowDeps,
   input: RunIterationInput,
@@ -72,6 +95,13 @@ export async function publishPrResult(
 
   const artifacts: MrResultArtifact[] = [];
   const errors: PrPublishError[] = [];
+  const workspaceDir = workspaceHostDirFor(
+    deps.workspaceRoot ?? DEFAULT_WORKSPACE_ROOT,
+    input.issue.id,
+  );
+  const publishTargets = repoWorkspaces.filter((workspace) =>
+    createMrByUrl.get(workspace.repoUrl),
+  );
 
   const perRepoMap = new Map<string, { title: string; description: string }>();
   if (reportMrEntries) {
@@ -86,13 +116,17 @@ export async function publishPrResult(
     return { artifacts, errors };
   }
 
-  for (const workspace of repoWorkspaces) {
-    if (!createMrByUrl.get(workspace.repoUrl)) {
-      continue;
-    }
+  for (const workspace of publishTargets) {
     const repoOverride = perRepoMap.get(workspace.repoUrl);
     const repoTitle = repoOverride?.title || title;
-    const repoDescription = repoOverride?.description || description;
+    const fileDescription = await mrDescriptionFromFile(
+      workspaceDir,
+      input.iteration.number,
+      basename(workspace.path),
+      publishTargets.length === 1,
+    );
+    const repoDescription =
+      fileDescription || repoOverride?.description || description;
     let phase = 'commit/push';
     try {
       const baseBranch =
@@ -212,13 +246,9 @@ export async function publishPrResult(
 
   if (artifacts.length > 0) {
     try {
-      const dir = workspaceHostDirFor(
-        deps.workspaceRoot ?? DEFAULT_WORKSPACE_ROOT,
-        input.issue.id,
-      );
-      await mkdir(dir, { recursive: true });
+      await mkdir(workspaceDir, { recursive: true });
       await writeFile(
-        join(dir, 'result.json'),
+        join(workspaceDir, 'result.json'),
         JSON.stringify(
           {
             merge_requests: artifacts.map((a) => ({

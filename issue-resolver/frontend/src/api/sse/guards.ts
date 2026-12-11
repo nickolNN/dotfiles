@@ -1,5 +1,7 @@
 import {
   CompactionReason,
+  DelegatedChildStatus,
+  DelegationMode,
   RetryKind,
   SessionNoticeLevel,
   SummarizationRetrySource,
@@ -32,11 +34,36 @@ const STATS_COUNT_KEYS = [
   'totalMessages',
 ] as const;
 const QUESTION_METHODS = ['select', 'confirm', 'input', 'editor'] as const;
+const DELEGATION_MODES = Object.values(DelegationMode);
+const DELEGATED_CHILD_STATUSES = Object.values(DelegatedChildStatus);
 const RETRY_KINDS = Object.values(RetryKind);
 const WIDGET_PLACEMENTS = ['aboveEditor', 'belowEditor'] as const;
 
 function isNumberMap(value: unknown, keys: readonly string[]): boolean {
   return isRecord(value) && keys.every((key) => isNumber(value[key]));
+}
+
+function isDelegatedChild(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    isString(value.agent) &&
+    isOneOf(DELEGATED_CHILD_STATUSES, value.status) &&
+    isNumber(value.turns) &&
+    isNumber(value.outputTokens) &&
+    isNumber(value.contextTokens) &&
+    isNullableString(value.model) &&
+    isString(value.task) &&
+    isString(value.lastText)
+  );
+}
+
+function isDelegation(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    (value.mode === null || isOneOf(DELEGATION_MODES, value.mode)) &&
+    isArrayWhere(value.children, isDelegatedChild) &&
+    isNumber(value.dropped)
+  );
 }
 
 function narrowWireOrigin(
@@ -121,7 +148,8 @@ export const SESSION_EVENT_GUARDS: Record<SessionEventType, EventGuard> = {
   tool_update: (event) =>
     isString(event.toolCallId) &&
     isString(event.toolName) &&
-    isString(event.partialText),
+    isString(event.partialText) &&
+    isOptionalOf(event.delegation, isDelegation),
   compaction_start: (event) =>
     isOneOf(Object.values(CompactionReason), event.reason),
   compaction_end: (event) =>

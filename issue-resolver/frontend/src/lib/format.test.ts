@@ -4,6 +4,7 @@ import {
   formatCompactionTokens,
   formatCost,
   formatFileSize,
+  formatFileCount,
   formatInstantSpeed,
   formatTokens,
 } from './format';
@@ -54,5 +55,20 @@ describe('lib/format', () => {
     expect(formatFileSize(1536)).toBe('1.5 КБ');
     expect(formatFileSize(10 * 1024)).toBe('10 КБ');
     expect(formatFileSize(2 * 1024 * 1024)).toBe('2.0 МБ');
+  });
+
+  it('formatFileCount склоняет «файл» по-русски', () => {
+    expect(formatFileCount(0)).toBe('0 файлов');
+    expect(formatFileCount(1)).toBe('1 файл');
+    expect(formatFileCount(2)).toBe('2 файла');
+    expect(formatFileCount(4)).toBe('4 файла');
+    expect(formatFileCount(5)).toBe('5 файлов');
+    expect(formatFileCount(11)).toBe('11 файлов');
+    expect(formatFileCount(14)).toBe('14 файлов');
+    expect(formatFileCount(21)).toBe('21 файл');
+    expect(formatFileCount(104)).toBe('104 файла');
+    expect(formatFileCount(2531)).toBe('2531 файл');
+    expect(formatFileCount(2532)).toBe('2532 файла');
+    expect(formatFileCount(2535)).toBe('2535 файлов');
   });
 });

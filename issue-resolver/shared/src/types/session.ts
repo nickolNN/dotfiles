@@ -1,5 +1,7 @@
 import type {
   CompactionReason,
+  DelegatedChildStatus,
+  DelegationMode,
   RetryKind,
   SessionNoticeLevel,
   SummarizationRetrySource,
@@ -63,6 +65,38 @@ export interface SessionStats {
   costFromProvider?: boolean;
 }
 
+export interface ToolUsage {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  totalTokens: number;
+}
+
+/** One child of a running `subagent` call, as the extension reports it. */
+export interface DelegatedChildState {
+  agent: string;
+  status: DelegatedChildStatus;
+  turns: number;
+  outputTokens: number;
+  contextTokens: number;
+  model: string | null;
+  /** First line of the task the child was given, shortened. */
+  task: string;
+  /** Tail of the child's latest assistant text, shortened; empty until it speaks. */
+  lastText: string;
+}
+
+/**
+ * Live view of a delegation, read out of the `subagent` tool's partial result.
+ * `dropped` counts children omitted because of the reporting cap.
+ */
+export interface DelegationProgress {
+  mode: DelegationMode | null;
+  children: DelegatedChildState[];
+  dropped: number;
+}
+
 export type SessionEvent =
   | { type: 'text'; text: string }
   | { type: 'text_update'; contentIndex: number; partialText: string }
@@ -85,8 +119,16 @@ export type SessionEvent =
       isError: boolean;
       durationMs: number | null;
       resultText: string;
+      usage?: ToolUsage;
+      usageMalformed?: boolean;
     }
-  | { type: 'tool_update'; toolCallId: string; toolName: string; partialText: string }
+  | {
+      type: 'tool_update';
+      toolCallId: string;
+      toolName: string;
+      partialText: string;
+      delegation?: DelegationProgress;
+    }
   | { type: 'compaction_start'; reason: CompactionReason }
   | {
       type: 'compaction_end';

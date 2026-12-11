@@ -2,19 +2,61 @@ import { join } from 'node:path';
 
 import type { PipelineStep } from '@issue-resolver/shared';
 import type { RepoChangeDigest } from '../../git/service';
+import { childAgentId, stepChildAgents } from '../../pi/child-agents';
 import { readPrompt, render } from './loader';
 
 export interface PrTarget {
   path: string;
+  repoUrl: string;
   baseBranch: string;
   createMr: boolean;
 }
 
-export function outputContract(workingDir?: string): string {
-  const contract = readPrompt('output-contract.md');
-  if (!workingDir) return contract;
+const CONTRACT_EXTRAS: Record<PipelineStep, readonly string[]> = {
+  refine: ['output-narrative.md', 'output-decisions.md'],
+  resolve: [
+    'output-narrative.md',
+    'output-findings.md',
+    'output-decisions.md',
+    'output-reuse.md',
+    'output-publishing.md',
+  ],
+  review: [
+    'output-narrative.md',
+    'output-findings.md',
+    'output-reuse.md',
+    'output-publishing.md',
+  ],
+  test: [
+    'output-narrative.md',
+    'output-findings.md',
+    'output-reuse.md',
+    'output-publishing.md',
+  ],
+  pr: [
+    'output-narrative.md',
+    'output-decisions.md',
+    'output-reuse.md',
+    'output-publishing.md',
+  ],
+  report: [],
+  devops: [],
+} satisfies Record<PipelineStep, readonly string[]>;
+
+export function outputContract(
+  step: PipelineStep,
+  workingDir?: string,
+): string {
+  const contract = [
+    readPrompt('output-core.md'),
+    ...CONTRACT_EXTRAS[step].map((name) => readPrompt(name)),
+    readPrompt('output-artifact-style.md'),
+  ].join('\n\n');
+  const target = workingDir
+    ? `\`${join(workingDir, '.issue-step-result.json')}\``
+    : '`.issue-step-result.json` at the working-folder root';
   return [
-    `Output contract — write exactly \`${join(workingDir, '.issue-step-result.json')}\` (absolute path).`,
+    `Output contract — call \`step_result\` as your last action; it writes ${target} and ends the run.`,
     '',
     contract,
   ].join('\n');
@@ -100,7 +142,7 @@ export function credentialsBlock(credentials?: string | null): string {
       'name the scenarios that depend on it. Only findings that also hold on the',
       'real stand may be `major` or `critical`; the rest belong in `low`/`info`',
       'with the mock named as the reason. If the change cannot be judged any other',
-      'way, the verdict is `blocked` with the missing-login reason.',
+      'way, the verdict is `fail` with a `critical` finding naming the missing login.',
     ].join('\n');
   }
   return [
@@ -215,17 +257,29 @@ export function grouped(value: number): string {
   return value.toLocaleString('en-US').replace(/,/g, ' ');
 }
 
-const SHARED_FRAGMENTS = ['step-scope.md', 'capabilities.md', 'memory-rules.md'];
+const SHARED_FRAGMENTS = [
+  'step-scope.md',
+  'capabilities.md',
+  'delegation.md',
+];
+
+export function childRosterBlock(step: PipelineStep): string {
+  return stepChildAgents(step)
+    .map((agent) => `- \`${childAgentId(agent.name)}\` — ${agent.description}`)
+    .join('\n');
+}
 
 export function withSharedFragments(
   prompt: string,
+  step: PipelineStep,
   extra: readonly string[] = [],
   values: Record<string, string> = {},
 ): string {
+  const shared = { CHILD_ROSTER: childRosterBlock(step), ...values };
   return [
     prompt,
-    ...extra.map((name) => render(readPrompt(name), values).trim()),
-    ...SHARED_FRAGMENTS.map((name) => readPrompt(name).trim()),
+    ...extra.map((name) => render(readPrompt(name), shared).trim()),
+    ...SHARED_FRAGMENTS.map((name) => render(readPrompt(name), shared).trim()),
   ].join('\n\n');
 }
 
@@ -233,12 +287,18 @@ const CODEMODE_DIRECTIVE = [
   'Prefer `codemode` over a pile of single calls: one script that calls the other',
   'tools does the work of twenty turns of `bash`. The plain tool stays right for',
   'a single call.',
+  'Shape the output inside the script: filter, count, list paths — return the',
+  'answer, not the dump. Over the cap the result is truncated and its full log',
+  'goes to a temp file; read that file with offset/limit only when the truncated',
+  'part is what you need.',
 ].join(' ');
 
 export const STEP_SYSTEM_APPEND = [
   'The deliverable of this run is `.issue-step-result.json` in the working folder.',
   'A summary in chat is not a deliverable: do not substitute prose for that file,',
   'and do not paste the plan, the report, or the diff into chat instead of writing it.',
+  'A child you delegate to is the opposite case: its text answer is its result,',
+  'and you write the deliverable from what it returns.',
   CODEMODE_DIRECTIVE,
 ].join(' ');
 

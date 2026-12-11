@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { stepAgentEnv } from '../src/pi/rpc-runner';
+import { guardsDir } from '../src/pi/rpc-spawn';
 
 describe('stepAgentEnv', () => {
   it('не наследует идентичность сессии и модель запускающего', () => {
@@ -22,7 +23,7 @@ describe('stepAgentEnv', () => {
     expect(env.PI_MODEL).toBeUndefined();
     expect(env.PI_PROVIDER).toBeUndefined();
     expect(env.PI_CODING_AGENT_DIR).toBe('/home/agent/.pi/agent');
-    expect(env.PATH).toBe('/usr/bin');
+    expect(env.PATH).toBe(`${guardsDir()}:/usr/bin`);
     expect(env.PI_AGENT_ROOM).toBe('issue-123');
   });
 
@@ -41,6 +42,40 @@ describe('stepAgentEnv', () => {
 
     expect(env.PI_OFFLINE).toBe('1');
     expect(env.PI_SKIP_VERSION_CHECK).toBe('1');
+  });
+
+  it('не ограничивает одиночный шаг и держит потолок детей в окружении', () => {
+    const env = stepAgentEnv({ PATH: '/usr/bin' });
+
+    expect(env.PI_SUBAGENT_MAX_CONCURRENCY).toBe('4');
+  });
+
+  it('берёт детей из operator-owned ростера, а не из project-каталога задачи', () => {
+    const env = stepAgentEnv(
+      { PATH: '/usr/bin' },
+      'issue-1',
+      undefined,
+      undefined,
+      2,
+      'ir-viewer,ir-recon',
+      '/workspaces/.child-roster',
+    );
+
+    expect(env.PI_SUBAGENT_SCOPE).toBe('user');
+    expect(env.PI_SUBAGENT_ALLOW).toBe('ir-viewer,ir-recon');
+    expect(env.PI_SUBAGENT_ROSTER_DIR).toBe('/workspaces/.child-roster');
+    expect(env.PI_SUBAGENT_MAX_CONCURRENCY).toBe('2');
+  });
+
+  it('без явного списка не даёт ни одного ребёнка и не наследует чужой ростер', () => {
+    const env = stepAgentEnv({
+      PATH: '/usr/bin',
+      PI_SUBAGENT_ALLOW: 'ir-worker',
+      PI_SUBAGENT_ROSTER_DIR: '/tmp/foreign',
+    });
+
+    expect(env.PI_SUBAGENT_ALLOW).toBe('');
+    expect(env.PI_SUBAGENT_ROSTER_DIR).toBeUndefined();
   });
 
   it('autonomous refine выставляет PI_REFINE_AUTONOMOUS, интерактивный — нет', () => {

@@ -130,6 +130,45 @@ export default function TaskCard({
                   {issue.worker_count}
                 </span>
               )}
+              {issue.status === TaskStatus.running &&
+                (issue.planExecutors ?? 0) > 1 && (
+                  <span
+                    data-testid="plan-executors-badge"
+                    className="mt-1 ml-2 inline-flex items-center gap-1 text-[#00FF41]/50 text-[11px]"
+                    title={`План: ${issue.planExecutors} исполнителей в текущей стадии. Потолок задаёт «Макс. число параллельных агентов», живые потоки показаны отдельно.`}
+                  >
+                    план {issue.planExecutors}
+                  </span>
+                )}
+              {issue.status === TaskStatus.running &&
+                (issue.liveStreams ?? 0) > 0 && (
+                  <span
+                    data-testid="live-streams-badge"
+                    className="mt-1 ml-2 inline-flex items-center gap-1 text-[#00B4FF] text-[11px]"
+                    title={`Живых потоков LLM сейчас: ${issue.liveStreams}. Наблюдение по событиям инструментов, не квота. Субагенты засчитываются по числу запущенных, которое сообщает делегирующий вызов.`}
+                  >
+                    ⇶ {issue.liveStreams}
+                  </span>
+                )}
+              {((issue.delegatedCalls ?? 0) > 0 ||
+                (issue.delegatedMalformed ?? 0) > 0) && (
+                <span
+                  data-testid="delegated-usage-badge"
+                  className="mt-1 ml-2 inline-flex items-center gap-1 text-[#00FF41]/60 text-[11px]"
+                  title={`Делегировано субагентам в текущем шаге: ${issue.delegatedTokens} токенов за ${issue.delegatedCalls} вызовов. Уже входит в общую сумму токенов шага.${
+                    (issue.delegatedMalformed ?? 0) > 0
+                      ? ` Отчётов с нечитаемым расходом: ${issue.delegatedMalformed} — их токены не учтены.`
+                      : ''
+                  }`}
+                >
+                  ↳ {issue.delegatedTokens} · {issue.delegatedCalls}
+                  {(issue.delegatedMalformed ?? 0) > 0 && (
+                    <span data-testid="delegated-malformed">
+                      {' '}⚠ {issue.delegatedMalformed}
+                    </span>
+                  )}
+                </span>
+              )}
               {issue.status === TaskStatus.running && issue.activeModel && (
                 <span
                   data-testid="active-model-badge"

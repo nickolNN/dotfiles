@@ -45,7 +45,7 @@ describe('buildStepPrompt', () => {
     expect(text.toLowerCase()).toContain('commit');
     expect(text.toLowerCase()).toContain('push');
     expect(text).toContain('/workspaces/issue-1/app');
-    expect(text).toContain('build/tests/typecheck');
+    expect(text).toContain('the tests covering');
     expect(text).not.toContain(
       'running build, test, commit, or push is forbidden',
     );
@@ -67,12 +67,20 @@ describe('buildStepPrompt', () => {
     expect(prompt('refine')).not.toContain('Maximum parallel agents');
   });
 
-  it('refine: бюджет инлайна брифа = константа движка, а не цифра в тексте', () => {
+  it('refine: бриф воркера — отдельный файл, лимит символов не рендерится', () => {
     const text = prompt('refine');
 
     expect(text).not.toContain('{{PLAN_CHAR_LIMIT}}');
+    expect(text).not.toContain(
+      REFINED_PLAN_CHAR_LIMIT.toLocaleString('en-US').replace(/,/g, ' '),
+    );
+    expect(text).not.toContain(String(REFINED_PLAN_CHAR_LIMIT));
+    expect(text).toContain('iterations/<n>/brief-s<i>-w<n>.md');
     expect(text).toContain(
-      `inlines the leading ${REFINED_PLAN_CHAR_LIMIT.toLocaleString('en-US').replace(/,/g, ' ')} characters`,
+      "The engine inlines that file into the executor's prompt",
+    );
+    expect(flat(text)).toContain(
+      'a solo executor or lead without a brief file gets the head of `plan.md`',
     );
   });
 
@@ -94,8 +102,8 @@ describe('buildStepPrompt', () => {
 
   it('refine/resolve: репозитории помечены create MR из задачи, а не спрашиваются', () => {
     const targets: PrTarget[] = [
-      { path: '/workspaces/issue-1/app', baseBranch: 'dev', createMr: true },
-      { path: '/workspaces/issue-1/lib', baseBranch: 'dev', createMr: false },
+      { path: '/workspaces/issue-1/app', repoUrl: 'https://git.example.com/scm/project/app.git', baseBranch: 'dev', createMr: true },
+      { path: '/workspaces/issue-1/lib', repoUrl: 'https://git.example.com/scm/project/lib.git', baseBranch: 'dev', createMr: false },
     ];
 
     for (const step of ['refine', 'resolve', 'test'] as PipelineStep[]) {
@@ -111,7 +119,7 @@ describe('buildStepPrompt', () => {
   it('refine/resolve: репозиторий без цели публикации остаётся без разметки MR', () => {
     const text = prompt('resolve', {
       prTargets: [
-        { path: '/workspaces/issue-1/app', baseBranch: 'dev', createMr: true },
+        { path: '/workspaces/issue-1/app', repoUrl: 'https://git.example.com/scm/project/app.git', baseBranch: 'dev', createMr: true },
       ],
     });
 
@@ -123,7 +131,7 @@ describe('buildStepPrompt', () => {
   it('refine: цель публикации для пути вне рабочей копии молча игнорируется', () => {
     const text = prompt('refine', {
       prTargets: [
-        { path: '/workspaces/other/repo', baseBranch: 'dev', createMr: true },
+        { path: '/workspaces/other/repo', repoUrl: 'https://git.example.com/scm/project/repo.git', baseBranch: 'dev', createMr: true },
       ],
     });
 
@@ -135,7 +143,7 @@ describe('buildStepPrompt', () => {
     const text = prompt('refine', {
       repoPaths: [],
       prTargets: [
-        { path: '/workspaces/issue-1/app', baseBranch: 'dev', createMr: true },
+        { path: '/workspaces/issue-1/app', repoUrl: 'https://git.example.com/scm/project/app.git', baseBranch: 'dev', createMr: true },
       ],
     });
 
@@ -145,6 +153,79 @@ describe('buildStepPrompt', () => {
 
   it('системный промпт шага требует codemode до начала работы', () => {
     expect(STEP_SYSTEM_APPEND).toContain('Prefer `codemode`');
+  });
+
+  it('teaches batching as a shape, not only as a preference', () => {
+    const steps: PipelineStep[] = ['refine', 'resolve', 'review', 'test', 'pr'];
+
+    for (const step of steps) {
+      const text = prompt(step, { workingDir: '/workspaces/issue-1' }).replace(
+        /\s+/g,
+        ' ',
+      );
+      expect(text).toContain('Promise.allSettled');
+      expect(text).toContain('run independent calls at the same time');
+      expect(text).toContain('A script wrapping a **single** call');
+      expect(text).toContain('Independent calls belong in one turn');
+    }
+  });
+
+  it('tells every step to write its deliverable once, at the end', () => {
+    const steps: PipelineStep[] = ['refine', 'resolve', 'review', 'test', 'pr'];
+
+    for (const step of steps) {
+      const text = prompt(step, { workingDir: '/workspaces/issue-1' }).replace(
+        /\s+/g,
+        ' ',
+      );
+      expect(text).toContain('Write each deliverable once, at the end');
+      expect(text).toContain('not a work log');
+      expect(text).toContain('Do not maintain it while you work');
+    }
+  });
+
+  it('gives the pr step the exact repository_url the backend matches on', () => {
+    const url = 'https://git.example.com/scm/project/app.git';
+    const text = prompt('pr', {
+      prTargets: [
+        {
+          path: '/workspaces/issue-1/app',
+          repoUrl: url,
+          baseBranch: 'dev',
+          createMr: true,
+        },
+      ],
+    });
+
+    expect(text).toContain('use the exact URL from the Targets block');
+    expect(text).toContain('repository_url `' + url + '`');
+  });
+
+  it('makes the tester inventory existing verification assets before authoring', () => {
+    const text = prompt('test', { workingDir: '/workspaces/issue-1' }).replace(
+      /\s+/g,
+      ' ',
+    );
+
+    expect(text).toContain('Inventory before you author');
+    expect(text).toContain('e2e/helpers/');
+    expect(text).toContain('Run the covering spec FIRST');
+    expect(text).toContain('Reuse or extend what you find');
+    expect(text).toContain('name that gap');
+  });
+
+  it('gives the tester a stopping condition', () => {
+    const text = prompt('test', { workingDir: '/workspaces/issue-1' }).replace(
+      /\s+/g,
+      ' ',
+    );
+
+    expect(text).toContain('When you are done');
+    expect(text).toContain('not when your curiosity is satisfied');
+    expect(text).toContain('recorded ONCE');
+    expect(text).toContain('Debugging your own harness is not verification');
+    expect(text).toContain('ONE fix attempt');
+    expect(text).toContain('Never end the step with a probe still being edited');
   });
 
   it('каждый шаг конвейера требует отчёт шага по контрактному пути', () => {
@@ -186,12 +267,13 @@ describe('buildStepPrompt', () => {
     expect(prompt('resolve')).toContain('No test account is configured');
   });
 
-  it('test: браузер водит agent-browser с таймаутом 10 с, а не свой харнесс', () => {
+  it('test: браузер водит agent-browser с таймаутом 10 с, свой скрипт — для названного пробела', () => {
     const text = prompt('test');
 
     expect(text).toContain('Drive the real app with `agent-browser`');
-    expect(text).toContain('Do NOT drive the page with raw JavaScript');
-    expect(text).toContain('no `eval` loop');
+    expect(text).toContain('Drive the page with these semantic commands');
+    expect(text).toContain('Your own script is legal for a gap you NAME');
+    expect(text).toContain('a loop of raw-JS actions, one per turn');
     expect(text).toContain('NO prior snapshot');
     expect(text).toContain('AGENT_BROWSER_DEFAULT_TIMEOUT=10000');
     expect(text).toContain('not found after 10 s');
@@ -199,16 +281,48 @@ describe('buildStepPrompt', () => {
     expect(text).toContain('ONE `bash` call');
   });
 
+  it('browser driving: фрагмент получают роли с браузером, остальные — нет', () => {
+    for (const step of ['test', 'resolve'] as PipelineStep[]) {
+      expect(prompt(step)).toContain('Driving a page');
+    }
+    for (const step of ['refine', 'review', 'pr', 'report'] as PipelineStep[]) {
+      expect(prompt(step)).not.toContain('Driving a page');
+    }
+  });
+
+  it('browser driving: граница локальное/интернет — ссылка на глобальные правила, без пересказа пейсинга', () => {
+    const text = flat(prompt('test'));
+
+    expect(text).toContain('Internet & browser tools');
+    expect(text).toContain('host.docker.internal');
+    expect(text).not.toContain('randomized 2–8s');
+    expect(text).not.toContain('one internet call per message');
+  });
+
+  it('test: бюджет починки harness — 1 попытка обычной пробе, 3 единственному проверяющему критерию', () => {
+    const text = flat(prompt('test'));
+
+    expect(text).toContain('ONE fix attempt');
+    expect(text).toContain(
+      'A harness that is the only way to verify a named acceptance criterion gets THREE attempts',
+    );
+  });
+
   it('pr: разметка create MR сосуществует с блоком целей (base-ветка не потеряна)', () => {
     const text = prompt('pr', {
       prTargets: [
-        { path: '/workspaces/issue-1/app', baseBranch: 'release-7', createMr: true },
+        {
+          path: '/workspaces/issue-1/app',
+          repoUrl: 'https://git.example.com/scm/project/app.git',
+          baseBranch: 'release-7',
+          createMr: true,
+        },
       ],
     });
 
     expect(text).toContain('- /workspaces/issue-1/app — create MR: yes');
     expect(text).toContain(
-      '- /workspaces/issue-1/app — base `release-7`, create MR: yes',
+      '- /workspaces/issue-1/app — repository_url `https://git.example.com/scm/project/app.git`, base `release-7`, create MR: yes',
     );
   });
 
@@ -250,7 +364,7 @@ describe('buildStepPrompt', () => {
     expect(flat(text)).toContain('you size the work and decide its shape');
     expect(text).toContain('how big this task actually is');
     expect(text).toContain('## 3. Size the work');
-    expect(text).toContain('Default is `single`');
+    expect(text).toContain('a genuinely coherent small change → `single`');
     expect(text).toContain('This object is the point of the step');
   });
 
@@ -323,14 +437,16 @@ describe('buildStepPrompt', () => {
 
     expect(flat(text)).toContain('write the delta, not a copy of the');
     expect(flat(text)).toContain('restating them here is a second copy that drifts');
-    expect(flat(text)).toContain('Memory is not a third copy');
+    expect(flat(text)).toContain('neither home is a second copy of them');
   });
 
-  it('refine: в память — не решения задачи, а то, что не прочитать в коде', () => {
+  it('refine: знание — в TASK-NOTES.md и документах репозитория, не в памяти', () => {
     const text = prompt('refine');
 
-    expect(flat(text)).toContain('only what a later task on this repository would need');
-    expect(flat(text)).toContain('two sources that disagree after the next iteration');
+    expect(flat(text)).toContain('Knowledge has two homes');
+    expect(flat(text)).toContain("the repository's own `AGENTS.md`");
+    expect(flat(text)).toContain("only on the user's explicit word");
+    expect(text).not.toContain('## Memory');
   });
 
   it('refine: планировщик не жмёт бриф в потолок — движок режет сам и зовёт в файл', () => {
@@ -477,21 +593,26 @@ describe('buildStepPrompt', () => {
     expect(flat(prompt('test'))).not.toContain('Tests are the specification');
   });
 
-  it('report: сначала чистит память, потом пишет отчёт', () => {
+  it('report: read-only — ничего не запускает, вердикты проверки берёт из JSON и narrative', () => {
     const text = flat(prompt('report'));
 
-    expect(text).toContain('compact the shared memory');
-    expect(text).toContain('leave it shorter than you found it');
-    expect(text).toContain('`memory_forget` with a match string');
-    expect(text).toContain('`memory_restore` undoes a mistake');
-    expect(text).toContain('round verdicts');
-    expect(text).toContain('never delete an entry only because it belongs to another repository');
-    expect(text).toContain('N removed, M');
+    expect(text).toContain('**Do not execute anything**');
+    expect(text).toContain('this step is read-only');
+    expect(text).toContain(
+      'verification results come from the step JSON and the narratives',
+    );
+    expect(text).toContain(
+      'either re-check it by reading the code or name the source and the gap',
+    );
+    expect(text).not.toContain('re-measure');
+    expect(text).not.toContain('Do not run heavy builds');
+    expect(text).not.toContain('compact the shared memory');
   });
 
-  it('уборка памяти — обязанность report-шага, а не всех подряд', () => {
-    for (const step of ['resolve', 'review', 'test', 'pr'] as const) {
+  it('уборка памяти не назначена ни одному шагу', () => {
+    for (const step of ['report', 'resolve', 'review', 'test', 'pr'] as const) {
       expect(flat(prompt(step)), step).not.toContain('compact the shared memory');
+      expect(flat(prompt(step)), step).not.toContain('memory_forget');
     }
   });
 
@@ -560,16 +681,15 @@ describe('buildStepPrompt', () => {
   );
 
   it.each(['refine', 'resolve', 'review', 'test', 'pr'] as PipelineStep[])(
-    '%s: граница шага подключена раньше возможностей и памяти',
+    '%s: граница шага подключена раньше возможностей, блока Memory нет',
     (step) => {
       const text = prompt(step);
       const scope = text.indexOf('One step, one axis');
       const capabilities = text.indexOf('## Tools you have');
-      const memory = text.indexOf('## Memory');
 
       expect(scope).toBeGreaterThan(-1);
       expect(scope).toBeLessThan(capabilities);
-      expect(scope).toBeLessThan(memory);
+      expect(text).not.toContain('## Memory');
     },
   );
 
@@ -768,6 +888,24 @@ describe('staged prompts', () => {
     }
   });
 
+  it('staged resolve: правила вождения страницей есть у всех ролей resolve', () => {
+    const texts = [
+      buildStageWorkerPrompt(stagedInput, stage, { index: 0, task: 'frontend' }, 2),
+      buildStageCoordinatorPrompt(stagedInput, stage, [
+        { index: 0, summary: 'frontend done' },
+      ]),
+      buildStageSoloPrompt(stagedInput, stage),
+      buildStagedFinalCoordinatorPrompt(stagedInput, {
+        kind: 'stages',
+        outcomes: [{ stage, outcome: 'stage 1 done' }],
+      }),
+    ];
+
+    for (const text of texts) {
+      expect(text).toContain('Driving a page');
+    }
+  });
+
   it('stage worker: stage name, peer-not-lead, own stage-worker file', () => {
     const text = buildStageWorkerPrompt(
       stagedInput,
@@ -781,7 +919,7 @@ describe('staged prompts', () => {
     expect(text).toContain('Sub-task 2 of 2: backend');
     expect(text).toContain('.issue-stage-1-worker-2.json');
     expect(text).not.toContain('.issue-step-result.json');
-    expect(text).toContain('build/tests/typecheck');
+    expect(text).toContain('the tests covering');
     expect(text).toContain('Commit/push are FORBIDDEN');
     expect(text).toContain('stage coordinator');
     expect(text).toContain('read their outcome files');
@@ -798,6 +936,8 @@ describe('staged prompts', () => {
 
     expect(text).toContain('План: сделать X, затем Y');
     expect(text).toContain('`plan.md` at the working-folder root is this brief');
+    expect(flat(text)).toContain("this worker's own brief file");
+    expect(flat(text)).toContain('the full `plan.md` stays readable on disk');
   });
 
   it('волна: исполнитель знает, что координатора этапа нет и интегрирует финальный lead', () => {
@@ -815,7 +955,7 @@ describe('staged prompts', () => {
     expect(text).not.toContain('read their outcome files');
   });
 
-  it('stage coordinator: integrates workers, stage file, shared memory read/write', () => {
+  it('stage coordinator: integrates workers, stage file; без блока Memory', () => {
     const text = buildStageCoordinatorPrompt(stagedInput, stage, [
       { index: 0, summary: 'frontend done' },
       { index: 1, summary: 'backend done' },
@@ -825,31 +965,27 @@ describe('staged prompts', () => {
     expect(text).toContain('frontend done');
     expect(text).toContain('backend done');
     expect(text).toContain('.issue-stage-1.json');
-    expect(text).toContain('## Memory');
-    expect(text).toContain('memory_search');
-    expect(text).toContain('#decision');
-    expect(text).toContain('[[stage-N]]');
     expect(text).toContain('verdict does not go to memory');
+    expect(text).not.toContain('## Memory');
+    expect(text).not.toContain('memory_search');
   });
 
-  it('stage solo (executors=1): роль единственного исполнителя, файл этапа, память; без интеграции исполнителей', () => {
+  it('stage solo (executors=1): роль единственного исполнителя, файл этапа; без интеграции исполнителей', () => {
     const text = buildStageSoloPrompt(stagedInput, stage);
 
     expect(text).toContain('the only worker of stage 1');
     expect(text).toContain('there are no other workers and no stage coordinator');
     expect(text).toContain('Сбор контекста');
     expect(text).toContain('.issue-stage-1.json');
-    expect(text).toContain('## Memory');
-    expect(text).toContain('memory_search');
-    expect(text).toContain('#decision');
-    expect(text).toContain('[[stage-N]]');
     expect(text).toContain('verdict does not go to memory');
+    expect(text).not.toContain('## Memory');
+    expect(text).not.toContain('memory_search');
     expect(text).not.toContain('Role: coordinator');
     expect(text).not.toContain("Integrate the workers' changes");
     expect(text).toContain('This is NOT the step result');
   });
 
-  it('final lead: integrates all stage outcomes + final report + memory, без HTML-deliverable', () => {
+  it('final lead: integrates all stage outcomes + final report, без HTML-deliverable', () => {
     const text = buildStagedFinalCoordinatorPrompt(stagedInput, {
       kind: 'stages',
       outcomes: [
@@ -868,10 +1004,8 @@ describe('staged prompts', () => {
     expect(text).not.toContain('report.md');
     expect(text).not.toContain('report.html');
     expect(text).toContain('.issue-step-result.json');
-    expect(text).toContain('## Memory');
-    expect(text).toContain('#decision');
-    expect(text).toContain('[[resolve]]');
-    expect(text).toContain('not in memory');
+    expect(text).not.toContain('## Memory');
+    expect(text).not.toContain('memory_search');
   });
 });
 
@@ -931,9 +1065,8 @@ describe('prompt hygiene — роль видит всё, что нужно им�
     for (const text of texts) {
       expect(text).toContain('## Tools you have');
       expect(text).toContain('web-search');
-      expect(text).toContain('## Memory');
       expect(text.match(/## Tools you have/g)).toHaveLength(1);
-      expect(text.match(/## Memory/g)).toHaveLength(1);
+      expect(text).not.toContain('## Memory');
     }
   });
 
@@ -951,7 +1084,7 @@ describe('prompt hygiene — роль видит всё, что нужно им�
     const withTargets: StagePromptInput = {
       ...full,
       prTargets: [
-        { path: '/workspaces/issue-1/app', baseBranch: 'dev', createMr: true },
+        { path: '/workspaces/issue-1/app', repoUrl: 'https://git.example.com/scm/project/app.git', baseBranch: 'dev', createMr: true },
       ],
     };
     const texts = [
@@ -989,7 +1122,7 @@ describe('prompt hygiene — роль видит всё, что нужно им�
           attachmentPaths: ['attachments/spec.pdf'],
           reviewContext: 'контекст ревьюера',
           prTargets: [
-            { path: '/workspaces/issue-1/app', baseBranch: 'main', createMr: true },
+            { path: '/workspaces/issue-1/app', repoUrl: 'https://git.example.com/scm/project/app.git', baseBranch: 'main', createMr: true },
           ],
         }),
       ),
@@ -1080,31 +1213,39 @@ describe('prompt hygiene — роль видит всё, что нужно им�
     const text = prompt('test');
 
     expect(text).toContain('playwright screenshot --full-page');
-    expect(text).toContain('NODE_PATH=/opt/bun/install/global/node_modules');
+    expect(text).toContain('NODE_PATH=$(npm root -g)');
+    expect(text).toContain("args: ['--no-sandbox']");
     expect(text).toContain('/opt/ms-playwright');
     expect(text).toContain('pw-browsers.sh');
     expect(text).not.toContain("Never borrow Playwright");
   });
 
-  it('память: вердикты раундов не пишутся, решение живёт в [[resolve]]', () => {
+  it('память: вердикт шага test живёт в result-файле, блока Memory нет', () => {
     const text = prompt('test');
 
-    expect(text).toContain('round verdicts');
-    expect(text).toContain('The verdict belongs in the result file this');
-    expect(text).toContain('`[[resolve]]` entry');
-    expect(text).toContain('per task at most');
+    expect(text).toContain('Report the verdict as the output contract below describes');
+    expect(text).not.toContain('## Memory');
+    expect(text).not.toContain('round verdicts');
+    expect(text).not.toContain('[[resolve]]');
   });
 
   it('pr: диф рабочего дерева (коммитит бэкенд после шага) + цели публикации', () => {
     const text = prompt('pr', {
       prTargets: [
-        { path: '/workspaces/issue-1/app', baseBranch: 'release-7', createMr: true },
+        {
+          path: '/workspaces/issue-1/app',
+          repoUrl: 'https://git.example.com/scm/project/app.git',
+          baseBranch: 'release-7',
+          createMr: true,
+        },
       ],
     });
 
     expect(text).toContain('git status --porcelain');
     expect(text).toContain('nothing is committed yet');
-    expect(text).toContain('/workspaces/issue-1/app — base `release-7`, create MR: yes');
+    expect(text).toContain(
+      '/workspaces/issue-1/app — repository_url `https://git.example.com/scm/project/app.git`, base `release-7`, create MR: yes',
+    );
     expect(text).not.toContain('<base>...HEAD');
   });
 
@@ -1192,7 +1333,8 @@ describe('buildStepPrompt — report агент (E18–E21)', () => {
     expect(text).not.toMatch(/## Iteration \d+/);
     expect(text).not.toContain('### Plan (refine)');
     expect(text).toContain('Evidence placement');
-    expect(text).toContain('ceiling');
+    expect(text).toContain('A documented measurement is verified');
+    expect(text).toContain('Structured facts come from the step JSON');
     for (const kind of ['flow', 'bars', 'matrix', 'svg']) {
       expect(text).toContain(`\`${kind}\``);
     }
@@ -1212,15 +1354,15 @@ describe('buildStepPrompt — report агент (E18–E21)', () => {
     expect(text).toMatch(/previous report is never a source/i);
     expect(text).toMatch(/iteration-results\/\*\*\/report/);
     expect(text).toMatch(/reports\/\*\*/);
-    expect(text).toMatch(/No previous report was read as a source/);
+    expect(text).toMatch(/no\s+previous report was read as a source/i);
 
     expect(text).toContain('Final self-check');
     const checklistAt = text.indexOf('## Final self-check');
     const outputAt = text.indexOf('## Output: `.issue-step-result.json`');
     expect(checklistAt).toBeGreaterThan(outputAt);
-    expect(text).toMatch(/Both authored files written from scratch this run/);
-    expect(text).toMatch(/Diagrams declared, never drawn/);
-    expect(text).toMatch(/Screenshots cited where they prove something/);
+    expect(text).toMatch(/Written from scratch, once each/);
+    expect(text).toMatch(/Structure declared, media cited/);
+    expect(text).toMatch(/markdown image right after it/);
     expect(text).not.toMatch(/grep -c 'target="_blank"'/);
     expect(text).not.toMatch(/Budget respected/);
   });
@@ -1278,8 +1420,8 @@ describe('buildStepPrompt — report агент (E18–E21)', () => {
   });
 });
 
-describe('правила памяти в промптах шагов', () => {
-  it('каждый шаговый промпт несёт блок Memory с тегами и ссылками', () => {
+describe('память исключена из промптов шагов', () => {
+  it('шаговый промпт не несёт блока Memory с тегами и ссылками', () => {
     const prompt = buildStepPrompt({
       step: 'review',
       issueTitle: 'T',
@@ -1291,10 +1433,10 @@ describe('правила памяти в промптах шагов', () => {
       iterationCount: 1,
     });
 
-    expect(prompt).toContain('## Memory');
-    expect(prompt).toContain('#decision');
-    expect(prompt).toContain('[[issue-');
-    expect(prompt).toContain('Do not write');
+    expect(prompt).not.toContain('## Memory');
+    expect(prompt).not.toContain('memory_search');
+    expect(prompt).not.toContain('#decision');
+    expect(prompt).not.toContain('[[issue-');
   });
 
   it('system-append фиксирует файл как единственный deliverable', () => {
@@ -1348,5 +1490,111 @@ describe('previousAttemptFeedback — blockers never get cut', () => {
     const text = previousAttemptFeedback('review', report(findings)) ?? '';
 
     expect(text).toContain('3 more non-blocking findings');
+  });
+});
+
+describe('output contract per role', () => {
+  const core = 'Either way the file is the single source of truth';
+  const narrative = '## The narrative — what JSON cannot carry';
+  const findings = '- `findings`: defects and risks you hand downstream';
+  const decisions = '- `decisions`: autonomous choices you made this step';
+  const reuse = "## Reusing an earlier step's evidence";
+  const publishing = "Publishing is the backend's job";
+  const style = '**No model or provider name in an artifact.**';
+
+  it('every JSON role gets the core and the artifact style', () => {
+    for (const step of ['refine', 'resolve', 'review', 'test', 'pr', 'report'] as const) {
+      const text = prompt(step);
+      expect(text).toContain(core);
+      expect(text).toContain(style);
+    }
+  });
+
+  it('refine: narrative and decisions, no findings ladder, reuse or publishing', () => {
+    const text = prompt('refine');
+    expect(text).toContain(narrative);
+    expect(text).toContain(decisions);
+    expect(text).not.toContain(findings);
+    expect(text).not.toContain(reuse);
+    expect(text).not.toContain(publishing);
+  });
+
+  it('resolve: every section', () => {
+    const text = prompt('resolve');
+    for (const section of [narrative, findings, decisions, reuse, publishing]) {
+      expect(text).toContain(section);
+    }
+  });
+
+  it('review and test: findings, reuse, publishing, no decisions doc', () => {
+    for (const step of ['review', 'test'] as const) {
+      const text = prompt(step);
+      expect(text).toContain(narrative);
+      expect(text).toContain(findings);
+      expect(text).toContain(reuse);
+      expect(text).toContain(publishing);
+      expect(text).not.toContain(decisions);
+    }
+  });
+
+  it('pr: decisions, reuse, publishing, no findings ladder', () => {
+    const text = prompt('pr');
+    expect(text).toContain(narrative);
+    expect(text).toContain(decisions);
+    expect(text).toContain(reuse);
+    expect(text).toContain(publishing);
+    expect(text).not.toContain(findings);
+  });
+
+  it('report: core and style only — it writes no step narrative and owns its reuse policy', () => {
+    const text = prompt('report');
+    expect(text).not.toContain(narrative);
+    expect(text).not.toContain(findings);
+    expect(text).not.toContain(decisions);
+    expect(text).not.toContain(reuse);
+    expect(text).not.toContain(publishing);
+  });
+
+  it('the final lead carries the resolve contract; stage workers carry their own', () => {
+    const stage: NormalizedStage = {
+      index: 1,
+      name: 'stage',
+      task: 'task',
+      executors: 1,
+      decomposition: ['frontend'],
+    };
+    const input: StagePromptInput = {
+      issueTitle: base.issueTitle,
+      description: base.description,
+      jiraText: base.jiraText,
+      context: base.context,
+      feedback: null,
+      refinedPlan: 'plan',
+      repoPaths: base.repoPaths,
+      desiredResult: 'md',
+      previousOutcome: null,
+      attachmentPaths: [],
+    };
+    expect(
+      buildStageWorkerPrompt(input, stage, { index: 0, task: 'frontend' }, 1),
+    ).not.toContain(core);
+    expect(buildStageSoloPrompt(input, stage)).not.toContain(core);
+    expect(
+      buildStagedFinalCoordinatorPrompt(input, {
+        kind: 'stages',
+        outcomes: [{ stage, outcome: 'stage 1 done' }],
+      }),
+    ).toContain(findings);
+  });
+});
+
+describe('codemode directive and test delegation', () => {
+  it('system append requires shaping script output, not dumping it', () => {
+    expect(STEP_SYSTEM_APPEND).toContain('return the answer, not the dump');
+    expect(STEP_SYSTEM_APPEND).toContain('read that file with offset/limit');
+  });
+
+  it('test delegates the browser matrix to a worker child', () => {
+    expect(prompt('test')).toContain('The browser matrix belongs to a child');
   });
 });

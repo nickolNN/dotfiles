@@ -14,6 +14,7 @@ export interface StepStatusOptions {
   iterationId?: string;
   step?: PipelineStep | 'retro';
   model?: string | null;
+  executors?: number;
 }
 
 export const stepStatusEvent = (
@@ -31,6 +32,9 @@ export const stepStatusEvent = (
         status,
         step: options.step,
         ...(options.model !== undefined ? { model: options.model } : {}),
+        ...(options.executors !== undefined
+          ? { executors: options.executors }
+          : {}),
       })
     : status,
   ts: nowIso(),

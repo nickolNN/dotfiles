@@ -1,3 +1,4 @@
+import { dirname } from 'node:path';
 import {
   IssueRunKind,
   PipelineStep,
@@ -9,8 +10,9 @@ import {
   issueSessionDir,
   sessionDisplayName,
 } from '../../pi/session-paths';
+import { childRosterDirFor, stepChildAllow } from '../../pi/child-agents';
 import { runTarget } from '../../pi/session-registry';
-import { soloRunExcludeTools } from '../../pi/tool-policy';
+import { stepExcludeTools } from '../../pi/tool-policy';
 import { stallRecoveries } from '../../pi/stall-recovery';
 import { describeReportArtifacts } from '../report-archive';
 import { STEP_SYSTEM_APPEND } from '../prompts';
@@ -74,13 +76,15 @@ export async function runReportAgent(
   try {
     const reportRun = deps.pi.run(input.containerName, input.prompt, {
       cwd: input.hostDir,
+      childAllow: stepChildAllow(PipelineStep.report),
+      childRosterDir: childRosterDirFor(dirname(input.hostDir)),
       model: input.model,
       thinkingLevel: input.thinkingLevel,
       stepRunId: reportRunId,
       issueId: input.issueId,
       registry: deps.control,
       sessionDir: issueSessionDir(input.issueId),
-      excludeTools: soloRunExcludeTools(),
+      excludeTools: stepExcludeTools(),
       systemAppend: STEP_SYSTEM_APPEND,
       sessionName: sessionDisplayName({
         step: PipelineStep.report,

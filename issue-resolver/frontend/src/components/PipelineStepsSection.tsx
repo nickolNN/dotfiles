@@ -7,6 +7,7 @@ import type {
 import { thinkingLevelsFor } from '../constants/thinking-levels';
 import { compactInputClass, labelClass } from './formStyles';
 import StepRow from './StepRow';
+import { fullModelId } from './ModelThinkingSelect';
 
 const DEFAULT_STEP_OPTIONS: ReadonlyArray<{
   value: PipelineStep;
@@ -78,7 +79,7 @@ export default function PipelineStepsSection({
             const checked = !prBlocked && selectedSteps.includes(step.value);
             const modelEnabled = chosenSteps.has(step.value) && !prBlocked;
             const selectedModel = models.find(
-              (model) => model.id === stepModels[step.value],
+              (model) => fullModelId(model) === stepModels[step.value],
             );
             const labelSuffix = prBlocked ? ' (нужен репозиторий)' : undefined;
 

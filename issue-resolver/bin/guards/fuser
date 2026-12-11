@@ -1,0 +1,8 @@
+#!/bin/sh
+case " $* " in
+  *" -k "*|*" -k")
+    echo "fuser -k is banned in the agent container: kill the pid from .dev-server.pid instead" >&2
+    exit 1
+    ;;
+esac
+exec /usr/bin/fuser "$@"

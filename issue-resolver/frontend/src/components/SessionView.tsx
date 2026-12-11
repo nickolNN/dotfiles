@@ -27,6 +27,7 @@ export default function SessionView({
   const {
     visible,
     partialByCallId,
+    delegationByCallId,
     resultByCallId,
     answersByQuestionId,
     bashText,
@@ -60,6 +61,7 @@ export default function SessionView({
       key={index}
       event={event}
       partialByCallId={partialByCallId}
+      delegationByCallId={delegationByCallId}
       resultByCallId={resultByCallId}
       answersByQuestionId={answersByQuestionId}
       isLast={index === visible.length - 1}

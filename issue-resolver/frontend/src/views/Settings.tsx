@@ -6,6 +6,7 @@ import {
 import type { CleanupResult } from '../api/client';
 import QueryBoundary from '../components/QueryBoundary';
 import RetroRunModal from '../components/RetroRunModal';
+import StepModelDefaultsSection from '../components/StepModelDefaultsSection';
 import { btnOutline } from '../components/buttonStyles';
 import { inputClass } from '../components/formStyles';
 import { messageOf } from '../lib/errors';
@@ -165,6 +166,10 @@ function SettingsView({ hostname, onHostnameChange }: SettingsProps) {
           )}
         </div>
       </form>
+
+      <hr className="my-8 max-w-md border-[#008F11]/20" />
+
+      <StepModelDefaultsSection />
 
       <hr className="my-8 max-w-md border-[#008F11]/20" />
 

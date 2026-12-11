@@ -326,11 +326,14 @@ line is unverified.
 
 ## Knowledge goes in docs, not comments
 
-Code carries no comments. The reason a non-obvious invariant exists belongs in
-`docs/DESIGN-NOTES.md`, next to the decision it explains — see that file's
-opening rule.
+Code carries no comments. Directive comments only (`eslint-disable`,
+`@ts-expect-error`, `@vite-ignore`, `@vitest-environment`, shebangs). The reason
+a non-obvious invariant exists belongs in `docs/DESIGN-NOTES.md`, next to the
+decision it explains — see that file's opening rule.
 
 ## Language
 
-Russian only in user-facing strings and test titles. Code, identifiers, commit
-messages, and these docs are English.
+Russian only in user-facing strings and test titles, and in `README.md`, the
+human-facing manual. Code, identifiers, commit messages, `docs/`, `prompts/`,
+`AGENTS.md` and these docs are English. The law itself is global
+(`GLOBAL_AGENTS.md` §Language).

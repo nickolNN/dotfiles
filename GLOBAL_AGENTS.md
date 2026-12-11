@@ -8,18 +8,23 @@
   code. Markdown files have NO line-length constraint — don't
   waste time reflowing paragraphs. Write naturally.
 
-## Language of agent-facing docs
+## Language
 
-- Anything an agent reads as instructions is English: `AGENTS.md`, skills
-  (`SKILL.md` and their references), step prompts, design notes, tool
-  descriptions. A rule half-translated between languages is a rule the next
-  agent reads differently than you meant it.
-- Russian stays where it is data, not instruction: user-facing strings quoted
-  as examples, keyword lists, report bodies, test titles. Quoting Russian
-  output inside an English rule is fine; writing the rule in Russian is not.
+- English carries everything an agent reads as instruction and everything
+  written into code: `AGENTS.md`, skills, step prompts, design notes, tool
+  descriptions, and code comments. Comments are English always — law,
+  independent of whether the repo allows comments at all.
+- Russian lives only where the reader is a human or the text is data: README,
+  UI copy, reports and messages addressed to a person, keyword lists, test
+  titles. Quoting Russian data inside an English rule is fine.
 
 ## Tools & execution
 
+- Use the tool built for the job before its shell equivalent: a dedicated tool
+  (navigation lens, CLI, MCP, `read`/`edit`) returns shaped, bounded output;
+  bash returns raw text you then pay to filter. Bash is the fallback when no
+  tool exists for the job, not the default. Before a shell command, name the
+  tool that owns this job — the map is the bullets below.
 - `bash` (rg/grep/find) plus `read` directly when the target is
   known — you can name the file, symbol, or pattern. pi-lens:
   `symbol_search` for identifier-ish queries, `project_report` /
@@ -41,14 +46,34 @@
   when supported; parallel tool calls in one message for a few);
   internet calls strictly sequential (below).
 
+## Execution discipline
+
+- Act now, confirm by event: issue the state-changing call
+  (abort/resume/restart) immediately, then confirm with one short query or a
+  stream event. A running pipeline advances steps in the same tick; the only
+  reliable confirmation is an event or a fresh read after it. Pacing waits
+  between external calls stay governed by "Internet & browser tools".
+- Read the consumer before surgery: before editing data a live process reads,
+  open the code that reads it — the process may hold a launch-time copy and
+  never see your edit.
+- "Verified live" means observed on the user's surface (his page, his open
+  session). Tests and logs prove code, not his screen; report them as such.
+
 ## Internet & browser tools
 
-- Scope: live external sites (webfetch, browser automation,
-  search/fetch MCPs). Local MCPs/offline sources exempt.
-  Precedence: dedicated MCP tools first, `agent-browser` as the
-  fallback (it is not the default). Fall back after one failure,
-  never retry a broken MCP in a loop.
-- Anti-bot pacing: one internet call per message; randomized 2–8s
+- Two regimes, by the address the tool points at. **Local work**:
+  `localhost`, `127.0.0.1`, `::1`, `host.docker.internal`,
+  `*.localhost` — the app under development, its dev server, local
+  MCPs and offline sources. Drive it for throughput: any batches,
+  your own scripts, parallel children; the pacing and precedence
+  rules below do not apply to it. An app that reaches an external
+  API through itself stays local — you drive the app, not the API's
+  host. **Internet**: every other target — a remote stand, docs,
+  search, someone else's service.
+- Internet precedence: dedicated MCP tools first, `agent-browser`
+  as the fallback (it is not the default). Fall back after one
+  failure, never retry a broken MCP in a loop.
+- Internet anti-bot pacing: one internet call per message; randomized 2–8s
   wait between calls (`sleep <N>` via Bash, random N 2–8); never
   idle — batch the sleep with local work (process fetched
   results); don't block a turn on sleep alone. In pi this rules

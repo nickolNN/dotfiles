@@ -20,6 +20,7 @@ import type {
   GitService,
   InstallProgressReporter,
   RepoChangeDigest,
+  TrackedChanges,
 } from './types';
 
 export class GitCliService implements GitService {
@@ -52,6 +53,28 @@ export class GitCliService implements GitService {
 
   changeDigest(repoPaths: string[]): Promise<RepoChangeDigest[]> {
     return readChangeDigests(this.ctx, repoPaths);
+  }
+
+  async trackedChanges(repoPaths: string[]): Promise<TrackedChanges[]> {
+    return Promise.all(
+      repoPaths.map(async (repoPath) => {
+        const status = await this.ctx.git([
+          '-C',
+          repoPath,
+          'status',
+          '--porcelain=v1',
+          '-uno',
+        ]);
+        return {
+          repoPath,
+          files: status
+            .split('\n')
+            .map((line) => line.trimEnd())
+            .filter((line) => line.length > 0)
+            .map((line) => line.slice(3)),
+        };
+      }),
+    );
   }
 
   startDevServer(

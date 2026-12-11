@@ -11,6 +11,7 @@ import {
   type PrepareIssueWorkspaceDeps,
 } from './prepare-issue-workspace';
 import { runIssueIteration } from './run-issue-iteration';
+import { readStepModelDefaults, resolveStepModels, resolveStepThinkingLevels } from './step-model-defaults';
 import { publishIterationStatus } from './iteration-status';
 import type { IterationRunDeps, RunIssueIterationInput } from './service-contracts';
 import type { DevopsModelSettings } from './run-deps';
@@ -102,6 +103,25 @@ export async function createNextIteration(
   input: CreateNextIterationInput,
 ): Promise<CreateNextIterationResult> {
   const fields = input.iteration;
+  const issueDefaults = db
+    .select({
+      step_models: issues.step_models,
+      step_thinking_levels: issues.step_thinking_levels,
+    })
+    .from(issues)
+    .where(eq(issues.id, fields.issueId))
+    .get();
+  const preset = readStepModelDefaults(db);
+  const mergedStepModels = await resolveStepModels(
+    { ...issueDefaults?.step_models, ...fields.step_models },
+    deps.modelSource,
+    preset.stepModels,
+  );
+  const mergedStepThinkingLevels = resolveStepThinkingLevels(
+    { ...issueDefaults?.step_thinking_levels, ...fields.step_thinking_levels },
+    preset.stepThinkingLevels,
+    mergedStepModels,
+  );
   const lastNumber =
     db
       .select({ value: max(iterations.number) })
@@ -119,9 +139,15 @@ export async function createNextIteration(
     is_review_need: fields.isReviewNeed,
     steps: fields.steps,
     model: fields.model ?? null,
-    step_models: fields.step_models,
+    step_models:
+      Object.keys(mergedStepModels).length > 0
+        ? mergedStepModels
+        : fields.step_models,
     thinking_level: fields.thinking_level ?? null,
-    step_thinking_levels: fields.step_thinking_levels,
+    step_thinking_levels:
+      Object.keys(mergedStepThinkingLevels).length > 0
+        ? mergedStepThinkingLevels
+        : fields.step_thinking_levels,
     worker_count: fields.worker_count,
     status: TaskStatus.pending,
     created_at: now,
@@ -181,7 +207,7 @@ export async function createNextIteration(
   db.insert(iterations).values(iteration).run();
   if (input.afterCreate) await input.afterCreate(iteration);
 
-  startIteration(db, deps, {
+  const startInput: StartIterationInput = {
     issue: input.issue,
     iteration: {
       id: iteration.id,
@@ -201,11 +227,13 @@ export async function createNextIteration(
     },
     repositories: input.repositories,
     devops: input.devops,
-    ...(input.beforePrepare ? { beforePrepare: input.beforePrepare } : {}),
-    ...(input.markIssueFailedOnPrepareError !== undefined
-      ? { markIssueFailedOnPrepareError: input.markIssueFailedOnPrepareError }
-      : {}),
-  });
+  };
+  if (input.beforePrepare) startInput.beforePrepare = input.beforePrepare;
+  if (input.markIssueFailedOnPrepareError !== undefined) {
+    startInput.markIssueFailedOnPrepareError =
+      input.markIssueFailedOnPrepareError;
+  }
+  startIteration(db, deps, startInput);
 
   return { ok: true, iteration };
 }
@@ -214,17 +242,18 @@ export function iterationPrepareDeps(
   deps: IterationRunDeps,
   models: IterationModels,
 ): PrepareIssueWorkspaceDeps {
-  return {
+  const prepared: PrepareIssueWorkspaceDeps = {
     container: deps.container,
     git: deps.git,
     sse: deps.sse,
     local: deps.local,
-    ...(deps.devopsFactory ? { devopsFactory: deps.devopsFactory } : {}),
     devopsModel: models.devopsModel,
     devopsThinkingLevel: models.devopsThinkingLevel,
     devopsTimeoutMs: deps.devopsTimeoutMs,
     workspaceRoot: deps.workspaceRoot,
   };
+  if (deps.devopsFactory) prepared.devopsFactory = deps.devopsFactory;
+  return prepared;
 }
 
 export function startIteration(

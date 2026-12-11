@@ -1,5 +1,5 @@
 import type { ModelDescriptor, ThinkingLevel } from '@issue-resolver/shared';
-import ModelThinkingSelect from '../ModelThinkingSelect';
+import ModelThinkingSelect, { fullModelId } from '../ModelThinkingSelect';
 import { thinkingLevelsFor, isThinkingLevel } from '../../constants/thinking-levels';
 import { inputClass } from '../formStyles';
 
@@ -28,7 +28,7 @@ export default function DevopsModelField({
       <ModelThinkingSelect
         models={models}
         thinkingLevels={thinkingLevelsFor(
-          models.find((item) => item.id === model),
+          models.find((item) => fullModelId(item) === model),
         )}
         modelValue={model}
         thinkingValue={thinking}

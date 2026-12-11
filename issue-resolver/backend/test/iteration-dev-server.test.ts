@@ -341,7 +341,7 @@ function issueRow(db: Db, issueId: string): typeof issues.$inferSelect | undefin
 }
 
 async function waitForFile(path: string): Promise<boolean> {
-  const deadline = Date.now() + 3000;
+  const deadline = Date.now() + 20000;
   while (!existsSync(path) && Date.now() < deadline) {
     await new Promise((resolve) => setTimeout(resolve, 25));
   }

@@ -6,6 +6,7 @@ import {
 import type {
   CompactionReason,
   SessionEvent,
+  ToolUsage,
   SessionQuestion,
   SummarizationRetrySource,
 } from '@issue-resolver/shared';
@@ -18,6 +19,7 @@ import {
   isCompactionReason,
   isDialogMethod,
   isSummarizationSource,
+  subagentDelegation,
   toolResultText,
   type RpcEvent,
 } from './rpc-events';
@@ -127,6 +129,41 @@ function retryStartEvent(
   };
 }
 
+type NestedUsage = { kind: 'valid'; usage: ToolUsage } | { kind: 'malformed' };
+
+function optionalCounter(
+  usage: Record<string, unknown>,
+  key: string,
+): number | null {
+  return usage[key] === undefined ? 0 : numberOrNull(usage[key]);
+}
+
+function nestedToolUsage(result: unknown): NestedUsage | undefined {
+  const record = asRecord(result);
+  if (!record) return undefined;
+  const usage = asRecord(record.usage);
+  if (!usage) return undefined;
+  const input = numberOrNull(usage.input);
+  const output = numberOrNull(usage.output);
+  if (input === null && output === null) return undefined;
+  const cacheRead = optionalCounter(usage, 'cacheRead');
+  const cacheWrite = optionalCounter(usage, 'cacheWrite');
+  const totalTokens = optionalCounter(usage, 'totalTokens');
+  if (
+    input === null ||
+    output === null ||
+    cacheRead === null ||
+    cacheWrite === null ||
+    totalTokens === null
+  ) {
+    return { kind: 'malformed' };
+  }
+  return {
+    kind: 'valid',
+    usage: { input, output, cacheRead, cacheWrite, totalTokens },
+  };
+}
+
 export function mapStatelessEvent(event: RpcEvent): SessionEvent | null {
   if (event.type === 'tool_execution_start') {
     return {
@@ -138,7 +175,7 @@ export function mapStatelessEvent(event: RpcEvent): SessionEvent | null {
   }
 
   if (event.type === 'tool_execution_end') {
-    return {
+    const mapped: Extract<SessionEvent, { type: 'tool_result' }> = {
       type: 'tool_result',
       toolCallId: String(event.toolCallId ?? ''),
       toolName: String(event.toolName ?? ''),
@@ -147,14 +184,20 @@ export function mapStatelessEvent(event: RpcEvent): SessionEvent | null {
         typeof event.durationMs === 'number' ? event.durationMs : null,
       resultText: toolResultText(event.result),
     };
+    const usage = nestedToolUsage(event.result);
+    if (usage?.kind === 'valid') mapped.usage = usage.usage;
+    else if (usage?.kind === 'malformed') mapped.usageMalformed = true;
+    return mapped;
   }
 
   if (event.type === 'tool_execution_update') {
+    const delegation = subagentDelegation(event.partialResult);
     return {
       type: 'tool_update',
       toolCallId: String(event.toolCallId ?? ''),
       toolName: String(event.toolName ?? ''),
       partialText: toolResultText(event.partialResult),
+      ...(delegation ? { delegation } : {}),
     };
   }
 

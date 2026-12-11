@@ -3,7 +3,13 @@ import { loadConfig } from './config';
 import { createDb, dbPathFromEnv } from './db/client';
 import { reconcileInterruptedRuns } from './db/reconcile';
 import { buildDepsFromEnv } from './deps';
-import { resumePendingIterations } from './workflow/iteration-queue';
+import { writeChildRoster } from './pi/child-agents';
+import {
+  resumeOrphanedIterations,
+  resumePendingIterations,
+} from './workflow/iteration-queue';
+import { resumeOrphanedReportRuns } from './workflow/report-recovery';
+import { DEFAULT_WORKSPACE_ROOT } from './workspace/paths';
 
 const config = loadConfig();
 for (const [key, val] of Object.entries(config)) {
@@ -16,9 +22,12 @@ const HOST = '127.0.0.1';
 const port = Number(process.env.PORT) || DEFAULT_PORT;
 
 const db = createDb(dbPathFromEnv(process.env));
-reconcileInterruptedRuns(db);
+reconcileInterruptedRuns(db, { leaveOrphanedIterations: true });
 
-const app = buildApp(db, buildDepsFromEnv(process.env));
+const deps = buildDepsFromEnv(process.env);
+await writeChildRoster(deps.workspaceRoot ?? DEFAULT_WORKSPACE_ROOT);
+
+const app = buildApp(db, deps);
 
 try {
   await app.listen({ host: HOST, port });
@@ -29,4 +38,10 @@ try {
 
 void resumePendingIterations(db, app.iterationRunDeps).catch((error) =>
   console.error('[queue] resumePendingIterations failed', error),
+);
+void resumeOrphanedIterations(db, app.iterationRunDeps).catch((error) =>
+  console.error('[queue] resumeOrphanedIterations failed', error),
+);
+void resumeOrphanedReportRuns(db, app.iterationRunDeps).catch((error) =>
+  console.error('[queue] resumeOrphanedReportRuns failed', error),
 );

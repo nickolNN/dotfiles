@@ -12,8 +12,8 @@ import NewIssue from './NewIssue';
 import { TaskStatus, RepoConnectionStatus, RunInstructionsStatus } from '@issue-resolver/shared';
 
 const thinkingModels: ModelDescriptor[] = [
-  { id: 'm1', name: 'Model One', thinkingLevels: ['off', 'low', 'high'] },
-  { id: 'm2', name: 'Model Two', thinkingLevels: ['off', 'max'] },
+  { id: 'm1', provider: 'p1', name: 'Model One', thinkingLevels: ['off', 'low', 'high'] },
+  { id: 'm2', provider: 'p1', name: 'Model Two', thinkingLevels: ['off', 'max'] },
 ];
 
 const createdIssue: Issue = {
@@ -607,7 +607,7 @@ describe('NewIssue', () => {
     });
   });
 
-  it('селектор thinking level disabled без выбранной модели; с моделью — её thinkingLevels', async () => {
+  it('селектор thinking level disabled без выбранной модели; с моделью — полный список уровней pi', async () => {
     stubApi({ models: thinkingModels });
 
     render(<NewIssue />);
@@ -623,7 +623,7 @@ describe('NewIssue', () => {
     ).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('Модель для шага Исполнение'), {
-      target: { value: 'm1' },
+      target: { value: 'p1/m1' },
     });
 
     expect(resolveLevel).toBeEnabled();
@@ -631,7 +631,7 @@ describe('NewIssue', () => {
       within(resolveLevel)
         .getAllByRole('option')
         .map((option) => option.textContent),
-    ).toEqual(['По умолчанию', 'off', 'low', 'high']);
+    ).toEqual(['По умолчанию', 'off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
   });
 
   it('выбор thinking level для выбранной модели → payload.step_thinking_levels', async () => {
@@ -644,7 +644,7 @@ describe('NewIssue', () => {
       target: { value: 'Fix login bug' },
     });
     fireEvent.change(screen.getByLabelText('Модель для шага Исполнение'), {
-      target: { value: 'm1' },
+      target: { value: 'p1/m1' },
     });
     fireEvent.change(
       screen.getByLabelText('Уровень размышления для шага Исполнение'),
@@ -659,7 +659,7 @@ describe('NewIssue', () => {
     });
   });
 
-  it('смена модели сбрасывает несовместимый thinking level', async () => {
+  it('смена модели сохраняет выбранный thinking level и полный список уровней', async () => {
     const fetchMock = stubApi({ models: thinkingModels });
 
     render(<NewIssue />);
@@ -673,24 +673,23 @@ describe('NewIssue', () => {
       'Уровень размышления для шага Исполнение',
     ) as HTMLSelectElement;
 
-    fireEvent.change(modelSelect, { target: { value: 'm1' } });
+    fireEvent.change(modelSelect, { target: { value: 'p1/m1' } });
     fireEvent.change(levelSelect, { target: { value: 'high' } });
     expect(levelSelect.value).toBe('high');
 
-    fireEvent.change(modelSelect, { target: { value: 'm2' } });
-    expect(levelSelect.value).toBe('');
+    fireEvent.change(modelSelect, { target: { value: 'p1/m2' } });
+    expect(levelSelect.value).toBe('high');
     expect(
-      within(levelSelect).queryByRole('option', { name: 'high' }),
-    ).toBeNull();
-    expect(
-      within(levelSelect).getByRole('option', { name: 'max' }),
-    ).toBeInTheDocument();
+      within(levelSelect)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual(['По умолчанию', 'off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
 
     fireEvent.click(screen.getByRole('button', { name: 'Запустить' }));
 
     await waitFor(() => {
       const body = issuePostBody(fetchMock);
-      expect(body.step_thinking_levels).toBeUndefined();
+      expect(body.step_thinking_levels).toEqual({ resolve: 'high' });
     });
   });
 
@@ -722,7 +721,7 @@ describe('NewIssue', () => {
 
     fireEvent.click(screen.getByLabelText('Планирование'));
     fireEvent.change(screen.getByLabelText('Модель для шага Планирование'), {
-      target: { value: 'm1' },
+      target: { value: 'p1/m1' },
     });
     fireEvent.change(
       screen.getByLabelText('Уровень размышления для шага Планирование'),

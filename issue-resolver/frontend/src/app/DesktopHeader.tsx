@@ -6,6 +6,7 @@ import { TABS, type Tab } from './routing';
 interface DesktopHeaderProps {
   activeTab: Tab;
   stats: ContainerStatsPayload | null;
+  liveStreams: number;
   primaryLabel: string;
   onTabClick: (tab: Tab) => void;
   onNavigateSettings: () => void;
@@ -33,6 +34,7 @@ function SettingsIcon() {
 export default function DesktopHeader({
   activeTab,
   stats,
+  liveStreams,
   primaryLabel,
   onTabClick,
   onNavigateSettings,
@@ -85,10 +87,19 @@ export default function DesktopHeader({
             <SettingsIcon />
           </button>
         </nav>
+        {liveStreams > 0 && (
+          <span
+            data-testid="live-streams-total"
+            className="ml-auto mr-3 whitespace-nowrap text-xs text-[#00B4FF]"
+            title={`Живых потоков LLM по всем задачам: ${liveStreams}. Наблюдение по событиям инструментов, не квота. Субагенты засчитываются по числу запущенных, которое сообщает делегирующий вызов.`}
+          >
+            ⇶ {liveStreams}
+          </span>
+        )}
         <ContainerStatsBlock
           stats={stats}
           suffix=""
-          className="ml-auto mr-3"
+          className={liveStreams > 0 ? 'mr-3' : 'ml-auto mr-3'}
         />
         <button
           type="button"

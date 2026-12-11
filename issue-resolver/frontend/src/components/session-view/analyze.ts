@@ -1,3 +1,4 @@
+import type { DelegationProgress } from '@issue-resolver/shared';
 import type { SessionEvent } from '../../api/session-events';
 import type { AnalyzedEvents, SessionInfo, ToolResultInfo } from './types';
 
@@ -16,6 +17,7 @@ export function analyzeEvents(events: SessionEvent[]): AnalyzedEvents {
   const visible: SessionEvent[] = [];
   const openRetryIndex = new Map<string, number>();
   const partialByCallId = new Map<string, string>();
+  const delegationByCallId = new Map<string, DelegationProgress>();
   const resultByCallId = new Map<string, ToolResultInfo>();
   const answersByQuestionId = new Map<string, string>();
   const bashDeltas: string[] = [];
@@ -41,6 +43,9 @@ export function analyzeEvents(events: SessionEvent[]): AnalyzedEvents {
         break;
       case 'tool_update':
         partialByCallId.set(event.toolCallId, event.partialText);
+        if (event.delegation) {
+          delegationByCallId.set(event.toolCallId, event.delegation);
+        }
         break;
       case 'tool_result':
         resultByCallId.set(event.toolCallId, {
@@ -135,6 +140,7 @@ export function analyzeEvents(events: SessionEvent[]): AnalyzedEvents {
   return {
     visible,
     partialByCallId,
+    delegationByCallId,
     resultByCallId,
     answersByQuestionId,
     bashText: bashDeltas.length > 0 ? bashDeltas.join('') : null,

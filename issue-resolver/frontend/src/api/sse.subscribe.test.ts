@@ -115,3 +115,121 @@ describe('subscribeToAgentEvents — конверт и плоское событ
     });
   });
 });
+
+describe('watchdog тишины', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('issue: тишина 45 секунд закрывает старый EventSource и создаёт новый', () => {
+    const unsubscribe = subscribeToIssueEvents('issue-1', {});
+    const first = FakeEventSource.instances[0];
+
+    vi.advanceTimersByTime(44_000);
+    expect(FakeEventSource.instances).toHaveLength(1);
+
+    vi.advanceTimersByTime(1_000);
+    expect(first.close).toHaveBeenCalledTimes(1);
+    expect(FakeEventSource.instances).toHaveLength(2);
+    expect(FakeEventSource.instances[1].url).toBe(first.url);
+    unsubscribe();
+  });
+
+  it('issue: сообщение сбрасывает watchdog', () => {
+    const unsubscribe = subscribeToIssueEvents('issue-1', {});
+
+    vi.advanceTimersByTime(40_000);
+    FakeEventSource.instances[0].emit(envelope());
+    vi.advanceTimersByTime(40_000);
+    expect(FakeEventSource.instances).toHaveLength(1);
+
+    vi.advanceTimersByTime(5_000);
+    expect(FakeEventSource.instances).toHaveLength(2);
+    unsubscribe();
+  });
+
+  it('issue: backoff 1s/2s/4s/8s пока тихо, сообщение сбрасывает до 45s', () => {
+    const unsubscribe = subscribeToIssueEvents('issue-1', {});
+
+    vi.advanceTimersByTime(45_000);
+    expect(FakeEventSource.instances).toHaveLength(2);
+    vi.advanceTimersByTime(1_000);
+    expect(FakeEventSource.instances).toHaveLength(3);
+    vi.advanceTimersByTime(2_000);
+    expect(FakeEventSource.instances).toHaveLength(4);
+    vi.advanceTimersByTime(4_000);
+    expect(FakeEventSource.instances).toHaveLength(5);
+    vi.advanceTimersByTime(8_000);
+    expect(FakeEventSource.instances).toHaveLength(6);
+
+    FakeEventSource.instances[5].emit(envelope());
+    vi.advanceTimersByTime(44_000);
+    expect(FakeEventSource.instances).toHaveLength(6);
+    vi.advanceTimersByTime(1_000);
+    expect(FakeEventSource.instances).toHaveLength(7);
+    unsubscribe();
+  });
+
+  it('issue: unsubscribe очищает таймеры и закрывает источник', () => {
+    const unsubscribe = subscribeToIssueEvents('issue-1', {});
+    unsubscribe();
+
+    expect(FakeEventSource.instances[0].close).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(120_000);
+    expect(FakeEventSource.instances).toHaveLength(1);
+  });
+
+  it('issue: onReconnect вызывается на каждом пересоздании, не на сообщениях', () => {
+    const onReconnect = vi.fn();
+    const unsubscribe = subscribeToIssueEvents('issue-1', { onReconnect });
+
+    FakeEventSource.instances[0].emit(envelope());
+    expect(onReconnect).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(45_000);
+    expect(onReconnect).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(1_000);
+    expect(onReconnect).toHaveBeenCalledTimes(2);
+
+    FakeEventSource.instances[2].emit(envelope());
+    expect(onReconnect).toHaveBeenCalledTimes(2);
+    unsubscribe();
+  });
+
+  it('agent: onReconnect вызывается при пересоздании и не вызывается после unsubscribe', () => {
+    const onReconnect = vi.fn();
+    const unsubscribe = subscribeToAgentEvents('iter-1', 'agent-1', {
+      onReconnect,
+    });
+
+    vi.advanceTimersByTime(45_000);
+    expect(onReconnect).toHaveBeenCalledTimes(1);
+
+    unsubscribe();
+    vi.advanceTimersByTime(120_000);
+    expect(onReconnect).toHaveBeenCalledTimes(1);
+  });
+
+  it('agent: тишина пересоздаёт, сообщение сбрасывает, unsubscribe останавливает', () => {
+    const unsubscribe = subscribeToAgentEvents('iter-1', 'agent-1', {});
+    const first = FakeEventSource.instances[0];
+
+    vi.advanceTimersByTime(44_000);
+    first.emit({ type: 'text', text: 'привет' });
+    vi.advanceTimersByTime(44_000);
+    expect(FakeEventSource.instances).toHaveLength(1);
+
+    vi.advanceTimersByTime(1_000);
+    expect(first.close).toHaveBeenCalledTimes(1);
+    expect(FakeEventSource.instances).toHaveLength(2);
+    expect(FakeEventSource.instances[1].url).toBe(first.url);
+
+    unsubscribe();
+    vi.advanceTimersByTime(120_000);
+    expect(FakeEventSource.instances).toHaveLength(2);
+  });
+});

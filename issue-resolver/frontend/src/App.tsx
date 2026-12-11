@@ -10,6 +10,7 @@ import {
 } from './app/routing';
 import { useAppRoute } from './app/useAppRoute';
 import { useContainerStats } from './app/useContainerStats';
+import { useLiveStreamsTotal } from './app/useLiveStreamsTotal';
 import { useHostname } from './app/useHostname';
 import NewIssue from './views/NewIssue';
 import Repositories from './views/Repositories';
@@ -22,6 +23,7 @@ export default function App() {
   const { route, navigate, openTask, openResult } = useAppRoute();
   const { hostname, setHostname } = useHostname();
   const containerStats = useContainerStats();
+  const liveStreams = useLiveStreamsTotal();
   const [repoCreateSignal, setRepoCreateSignal] = useState(0);
   const [tagCreateSignal, setTagCreateSignal] = useState(0);
 
@@ -60,6 +62,7 @@ export default function App() {
       <DesktopHeader
         activeTab={activeTab}
         stats={containerStats}
+        liveStreams={liveStreams}
         primaryLabel={primaryLabel}
         onTabClick={handleTabClick}
         onNavigateSettings={() => navigate('/settings')}

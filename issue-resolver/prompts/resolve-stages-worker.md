@@ -16,6 +16,10 @@ Sub-task {{WORKER_INDEX}} of {{TOTAL_WORKERS}}: {{WORKER_TASK}}
 
 {{REFINED_PLAN}}
 
+The brief inlined above is this worker's own brief file
+(`iterations/<n>/brief-s<i>-w<n>.md`); the full `plan.md` stays readable on disk
+at the working-folder root.
+
 {{ATTACHMENTS}}
 
 {{PREVIOUS_OUTCOME}}
@@ -27,12 +31,30 @@ Sub-task {{WORKER_INDEX}} of {{TOTAL_WORKERS}}: {{WORKER_TASK}}
 - Solve ONLY sub-task {{WORKER_INDEX}} of stage {{STAGE_INDEX}}. Leave files
   outside its scope to the other workers and the coordinators.
 - {{STAGE_CONTEXT}}
-- Verify your OWN change: build/tests/typecheck, plus the running app when your
-  part is user-visible.
+- Verify your OWN change in the order the tools fail: typecheck, lint with autofix
+  on the files you touched, then the tests covering those files — named test files
+  or the runner's related-test selection (the ladder is in the container toolchain
+  rules).
+  The full suite is the `test` step's: it runs it once, while N workers running it
+  at once is N× the wait on a shared machine. Add the running app when your part is
+  user-visible.
 - Leave your change uncommitted in the working copy. Commit/push are FORBIDDEN —
   the backend publishes after the pipeline.
 
 {{DOWNSTREAM_AWARENESS}}
+
+## Knowledge homes
+
+Task-specific operational facts — the dev server, its port, execution nuances —
+live in `TASK-NOTES.md` at the task workspace root: read it before you start and
+append what a later iteration must not rediscover. Repository-specific
+conventions and traps go to the repository's own `AGENTS.md` or docs in the same
+change, so they land in the same commit. Promoting task knowledge into repository
+docs across tasks happens only on the user's explicit word.
+
+A one-off document edit is done with `edit`/`write` directly. A script pipeline
+is justified only when the same transformation repeats across many files AND
+the script itself is a deliverable.
 
 ## Hand-off
 

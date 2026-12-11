@@ -6,6 +6,8 @@ services:
       args:
         AGENT_UID: "${AGENT_UID:-1000}"
         AGENT_GID: "${AGENT_GID:-1000}"
+      secrets:
+        - npmrc
     image: dotfiles-agent
     container_name: dotfiles-agent
     command: sleep infinity
@@ -46,3 +48,11 @@ volumes:
   agent-memory:
   agent-rooms:
   agent-node-modules-dotfiles-agent:
+
+# npm registry secret for the build (mounted as .npmrc, never baked in).
+# Default /dev/null = empty npmrc = public npmjs. For the corporate
+# Artifactory registry set NPMRC_FILE=$HOME/.npmrc (build.sh does this
+# automatically with a reachability probe + fallback; compose does not).
+secrets:
+  npmrc:
+    file: ${NPMRC_FILE:-/dev/null}

@@ -1061,6 +1061,14 @@ describe('точка входа dev-сервера', () => {
     chmodSync(scriptPath, 0o755);
   }
 
+  async function waitForMarker(markerPath: string, timeoutMs = 2000): Promise<boolean> {
+    const deadline = Date.now() + timeoutMs;
+    while (!existsSync(markerPath) && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    return existsSync(markerPath);
+  }
+
   it('стартует скрипт строки с dev_server, а не первого bootstrap-репозитория', async () => {
     const db = createDb(':memory:');
     const root = tempRoot();
@@ -1085,7 +1093,7 @@ describe('точка входа dev-сервера', () => {
       ],
     });
 
-    expect(existsSync(join(libDir, 'started.txt'))).toBe(true);
+    expect(await waitForMarker(join(libDir, 'started.txt'))).toBe(true);
     expect(existsSync(join(repoDir, 'started.txt'))).toBe(false);
   });
 
@@ -1204,6 +1212,107 @@ describe('точка входа dev-сервера', () => {
     expect(storedPort).toBe(port);
     } finally {
       if (child.pid !== undefined) process.kill(child.pid, 'SIGKILL');
+      releaseIssueDevPorts(issueId);
+    }
+  });
+
+  it('стартует скрипт bootstrap-репозитория, когда точка входа — он сам', async () => {
+    const db = createDb(':memory:');
+    const root = tempRoot();
+    const sse = new RecordingSseHub();
+    const { issueId, repoDir, repoRowId } = seedIssue(db, root);
+    const libRowId = seedRepositoryRow(db, issueId, { repository_url: LIB_URL });
+    const libDir = join(root, issueId, 'lib');
+    makeClonedRepo(repoDir);
+    makeClonedRepo(libDir);
+    const { factory } = trackingFactory((repoName) => {
+      scriptWritingMarker(repoName === 'app' ? repoDir : libDir);
+      return { success: true, instructions: '# Run', stats: null };
+    });
+
+    await runDevopsAgent(buildDeps(db, root, factory, sse), {
+      issueId,
+      repositories: [
+        { id: repoRowId, repository_url: REPO_URL },
+        { id: libRowId, repository_url: LIB_URL },
+      ],
+    });
+
+    expect(await waitForMarker(join(repoDir, 'started.txt'))).toBe(true);
+    expect(existsSync(join(libDir, 'started.txt'))).toBe(false);
+  });
+
+  it('точка входа в середине списка из трёх репозиториев — стартует только она', async () => {
+    const db = createDb(':memory:');
+    const root = tempRoot();
+    const sse = new RecordingSseHub();
+    const { issueId, repoDir, repoRowId } = seedIssue(db, root, undefined, {
+      dev_server: false,
+    });
+    const libRowId = seedRepositoryRow(db, issueId, {
+      repository_url: LIB_URL,
+      dev_server: true,
+    });
+    const webRowId = seedRepositoryRow(db, issueId, {
+      repository_url: 'https://example.com/acme/web.git',
+    });
+    const libDir = join(root, issueId, 'lib');
+    const webDir = join(root, issueId, 'web');
+    makeClonedRepo(repoDir);
+    makeClonedRepo(libDir);
+    makeClonedRepo(webDir);
+    const { factory } = trackingFactory((repoName) => {
+      scriptWritingMarker(join(root, issueId, repoName));
+      return { success: true, instructions: '# Run', stats: null };
+    });
+
+    await runDevopsAgent(buildDeps(db, root, factory, sse), {
+      issueId,
+      repositories: [
+        { id: repoRowId, repository_url: REPO_URL },
+        { id: libRowId, repository_url: LIB_URL },
+        { id: webRowId, repository_url: 'https://example.com/acme/web.git' },
+      ],
+    });
+
+    expect(await waitForMarker(join(libDir, 'started.txt'))).toBe(true);
+    expect(existsSync(join(repoDir, 'started.txt'))).toBe(false);
+    expect(existsSync(join(webDir, 'started.txt'))).toBe(false);
+  });
+
+  it('поднятый скриптом порт отвечает, и порт с pid ложатся в задачу', async () => {
+    const db = createDb(':memory:');
+    const root = tempRoot();
+    const sse = new RecordingSseHub();
+    const { issueId, repoDir, repoRowId } = seedIssue(db, root);
+    makeClonedRepo(repoDir);
+    const scriptPath = join(repoDir, 'DEV_SERVER.sh');
+    const { factory } = trackingFactory(() => {
+      writeFileSync(
+        scriptPath,
+        `#!/bin/sh\nexec "${process.execPath}" -e "require('node:http')\n          .createServer((_request, response) => response.end('ok'))\n          .listen(Number(process.env.PORT), '127.0.0.1');"\n`,
+      );
+      chmodSync(scriptPath, 0o755);
+      return { success: true, instructions: '# Run', stats: null };
+    });
+
+    try {
+      await runDevopsAgent(
+        { ...buildDeps(db, root, factory, sse), devServerStartupMs: 5000 },
+        { issueId, repositories: [{ id: repoRowId, repository_url: REPO_URL }] },
+      );
+
+      const row = db.select().from(issues).where(eq(issues.id, issueId)).get();
+      const port = row?.dev_server_port ?? 0;
+      const pid = row?.dev_server_pid ?? 0;
+      expect(port).toBeGreaterThan(0);
+      expect(pid).toBeGreaterThan(0);
+      const response = await fetch(`http://127.0.0.1:${port}/`);
+      expect(await response.text()).toBe('ok');
+      const run = await getLatestStepRunForIssue(db, issueId, 'devops');
+      expect(run?.status).toBe('success');
+      expect(run?.feedback).toBeNull();
+    } finally {
       releaseIssueDevPorts(issueId);
     }
   });

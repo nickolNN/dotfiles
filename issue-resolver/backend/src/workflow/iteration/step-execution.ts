@@ -1,3 +1,4 @@
+import { dirname } from 'node:path';
 import { PipelineStep } from '@issue-resolver/shared';
 import type {
   ExecutionPlan,
@@ -9,21 +10,23 @@ import type {
 import {
   ExecutionMode,
   SessionAddress,
+  StepRunStatus,
   TaskStatus,
   planExecutionMode,
 } from '@issue-resolver/shared';
 import type { RepoChangeDigest } from '../../git/service';
+import { childRosterDirFor, stepChildAllow } from '../../pi/child-agents';
 import { issueSessionDir, sessionDisplayName } from '../../pi/session-paths';
 import { iterationTarget, type StepAgentInfo } from '../../pi/session-registry';
 import { stallRecoveries } from '../../pi/stall-recovery';
-import { soloRunExcludeTools, readOnlyStep, roundStep, stepSkills } from '../../pi/tool-policy';
+import { stepExcludeTools, readOnlyStep, roundStep, stepSkills } from '../../pi/tool-policy';
 import { STEP_SYSTEM_APPEND, buildStepPrompt, type PrTarget } from '../prompts';
 import { runStagedResolve } from '../staged-resolve';
 import {
   withAgentStallGuard,
   withAgentTimeout,
 } from '../timeout';
-import { stepEvent, streamEvent } from '../sse-events';
+import { stepEvent, stepStatusEvent, streamEvent } from '../sse-events';
 import type { WorkflowDeps } from './contracts';
 import type { RunIterationInput } from './contracts';
 import { SSEStream } from '@issue-resolver/shared';
@@ -52,6 +55,7 @@ export interface StepExecutionRequest {
   model?: string;
   thinkingLevel?: string;
   autonomous?: boolean;
+  resumeWorkers?: boolean;
 }
 
 export interface StepExecutionOutcome {
@@ -82,7 +86,6 @@ export async function executeStepAgent(
   const agentWorkingDir = deps.local
     ? plan.workspaceHostDir
     : plan.workspaceContainerPath;
-
   const stateDigest = await changeDigestOf(deps.git, plan.repoPaths);
   const promptContext = {
     issueTitle: issue.title,
@@ -109,6 +112,8 @@ export async function executeStepAgent(
     model: request.model,
     thinkingLevel: request.thinkingLevel,
     cwd: agentWorkingDir,
+    childAllow: stepChildAllow(step),
+    childRosterDir: childRosterDirFor(dirname(agentWorkingDir)),
     iterationId: iteration.id,
     issueId: issue.id,
     registry: deps.control,
@@ -182,16 +187,27 @@ export async function executeStepAgent(
       ),
     );
 
+  const onStageStart = (executors: number): void =>
+    deps.sse.publish(
+      stepStatusEvent(issue.id, stepRun.id, StepRunStatus.running, {
+        iterationId: iteration.id,
+        step,
+        model: request.model ?? null,
+        executors,
+      }),
+    );
+
   const stagedOptions = {
     ...runOptions,
+    excludeTools: stepExcludeTools(),
     stepRunId: stepRun.id,
     onWorkerStart,
+    onStageStart,
     hostWorkspaceDir: plan.workspaceHostDir,
+    resumeWorkers: request.resumeWorkers,
+    iterationNumber: iteration.number,
   };
-  const soloStepOptions =
-    topology === ExecutionMode.stages
-      ? runOptions
-      : { ...runOptions, excludeTools: soloRunExcludeTools() };
+  const soloStepOptions = { ...runOptions, excludeTools: stepExcludeTools() };
 
   let agentRun: Promise<StepExecutionResult>;
   if (topology === ExecutionMode.stages) {

@@ -2,39 +2,21 @@ FROM --platform=$BUILDPLATFORM node:24-bookworm
 
 ARG TARGETARCH
 
-# ── Extra CA certificates (optional, name-agnostic) ────────────────
-# `dotfiles-agent/certs/` is a DROP FOLDER, not a file this build knows the
-# name of. On a machine inside a corporate network, put root/intermediate
-# certificates there (`*.pem` or `*.crt`, any names, any number) and rebuild.
-# The folder is gitignored and a fresh clone holds nothing but `.gitkeep`, so
-# every step here is conditional and the build must succeed with ZERO
-# certificates — that is the normal case, not an error.
+# ── Extra CA certificates (optional) ─────────────────────────────
+# Deployment instructions (what to drop here, how to find/verify a CA):
+# dotfiles-agent/certs/README.md. The folder is a gitignored drop folder;
+# the build must succeed with ZERO certificates (the normal case).
 #
-# Two trust stores have to be fed, and they are independent:
-#   · OpenSSL's (`/usr/local/share/ca-certificates/*.crt` + `update-ca-certificates`)
-#     → git, curl, openssl, chromium/playwright. The rename to `.crt` is
-#     required: `update-ca-certificates` ignores files not ending in `.crt`, so
-#     a `*.pem` dropped there would be trusted by nobody, silently.
-#   · Node's own store → Node does NOT read the system bundle (it ships a
-#     compiled-in Mozilla store), so `update-ca-certificates` alone never fixes
-#     npm / yarn / pi / its MCP servers. They need `NODE_EXTRA_CA_CERTS`, which
-#     accepts ONE file holding MANY certificates.
-# The bundle is created even when empty: Node ignores an empty file silently,
-# while a MISSING one prints a warning on every start. So the baked path always
-# exists and is always safe to point at.
-#
-# Certificates only: a private key in this folder is a mistake, and the loop
-# refuses it instead of quietly baking a secret into the image. The loop also
-# rejects files with no `BEGIN CERTIFICATE` in them — `update-ca-certificates`
-# does NOT inspect content, it appends whatever a `*.crt` file holds straight
-# into the bundle, so without this filter a CSR or a stray text file would
-# become a permanent junk entry in the system trust store.
-# Two details here are load-bearing and easy to get wrong:
-#   · `-e` before every pattern — a pattern starting with `-----` is parsed by
-#     grep as an OPTION and exits 2, so `if ! grep` reads as "no certificate
-#     here" and would silently skip every file while printing `0 trusted`.
-#   · if files were provided but none passed the checks, the build FAILS —
-#     succeeding with an untrusted store would look like success.
+# Load-bearing details of the loop below:
+#   · rename to .crt — update-ca-certificates ignores other extensions.
+#   · the Node bundle is created even when empty: Node ignores an empty
+#     file silently, a MISSING one warns on every start (NODE_EXTRA_CA_CERTS).
+#   · grep -e before every "-----" pattern — otherwise grep reads it as an
+#     option, exits 2, and every file is silently skipped.
+#   · files present but none usable → FAIL (a silently untrusted store
+#     would look like success).
+#   · content filter: update-ca-certificates appends whatever a .crt holds
+#     without inspecting it, so reject keys / non-certificates here.
 COPY dotfiles-agent/certs/ /tmp/agent-cas/
 RUN set -eu; \
     bundle=/usr/local/share/ca-certificates/agent-extra-ca.pem; \
@@ -99,24 +81,51 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
   && apt-get update && apt-get install -y gh \
   && rm -rf /var/lib/apt/lists/*
 
+# Go module proxy (and toolchain source). Default public; build.sh forwards
+# the host $GOPROXY (e.g. a corporate Artifactory Go proxy exported in
+# ~/.zshrc) so both `go install` modules and the toolchain itself come from
+# there. The corporate URL stays in the host shell env, out of git — same
+# pattern as the npm registry secret.
+ARG GOPROXY=https://proxy.golang.org,direct
+ENV GOPROXY=${GOPROXY}
+# Artifactory's Go proxy serves a sumdb tree note Go cannot verify
+# ("note has no verifiable signatures"), which blocks every go install.
+# Disable the checksum database; integrity rests on the trusted proxy
+# (corporate Artifactory or public proxy.golang.org). Override if needed.
+ENV GOSUMDB=off
+
 # ── Go toolchain ──────────────────────────────────────────────────
+# Fetch the toolchain as the golang.org/toolchain module zip via GOPROXY
+# (not go.dev/dl, which crawls on some corporate networks). The proxy —
+# public proxy.golang.org or corporate Artifactory — serves the same bytes;
+# the zip extracts to golang.org/toolchain@<ver>/, moved to /usr/local/go.
 RUN . /etc/environment \
-  && GO_VERSION=1.26.6 \
-  && curl --retry 3 --retry-delay 5 --retry-all-errors -fsSL "https://go.dev/dl/go${GO_VERSION}.linux-${TARGETARCH}.tar.gz" \
-  | tar xz -C /usr/local
+  && GO_VERSION=1.27.5 \
+  && TC="v0.0.1-go${GO_VERSION}.linux-${TARGETARCH}" \
+  && PROXY="${GOPROXY%%,*}" \
+  && PROXY="${PROXY%%|*}" \
+  && curl --retry 3 --retry-delay 5 --retry-all-errors -fsSL "${PROXY}/golang.org/toolchain/@v/${TC}.zip" -o /tmp/go.zip \
+  && unzip -q /tmp/go.zip -d /tmp/gotc \
+  && mv "/tmp/gotc/golang.org/toolchain@${TC}" /usr/local/go \
+  && rm -rf /tmp/go.zip /tmp/gotc
 ENV PATH="/usr/local/go/bin:${PATH}"
 
 # ── Go tools (parallel) ────────────────────────────────────────
 ENV GOBIN=/usr/local/bin
+# Versions pinned, not @latest: the corporate Artifactory Go proxy caches
+# stale @latest/@v/list metadata (gopls once resolved to ancient v0.13.2),
+# and proxy.golang.org is unreachable from the build. Artifactory fetches
+# pinned versions on demand; bump them like golangci-lint / lazygit below.
+# gopls v0.24.0 needs Go >= 1.27, hence the 1.27.x toolchain above.
 RUN for pkg in \
-      github.com/go-delve/delve/cmd/dlv@latest \
-      golang.org/x/tools/cmd/goimports@latest \
-      golang.org/x/tools/gopls@latest \
-      github.com/parvez3019/go-swagger3@latest; do \
+      github.com/go-delve/delve/cmd/dlv@v1.27.2 \
+      golang.org/x/tools/cmd/goimports@v0.54.0 \
+      golang.org/x/tools/gopls@v0.24.0 \
+      github.com/parvez3019/go-swagger3@v1.2.3; do \
       for i in 1 2 3; do \
         go install "$pkg" && break; \
         echo "go install $pkg attempt $i failed, retrying..."; sleep 5; \
-        [ "$i" -lt 3 ] || { echo \"FATAL: go install $pkg failed after 3 attempts\"; exit 1; }; \
+        [ "$i" -lt 3 ] || { echo "FATAL: go install $pkg failed after 3 attempts"; exit 1; }; \
       done; \
     done \
   # go-arch-lint: optional dev tool, known to lag behind bleeding-edge Go
@@ -161,29 +170,35 @@ RUN . /etc/environment \
   && curl --retry 3 --retry-delay 5 --retry-all-errors -fsSL "https://github.com/neovim/neovim/releases/download/stable/nvim-linux-${NVIM_ARCH}.tar.gz" \
   | tar xz -C /usr/local --strip-components=1
 
-# ── Bun (fast package manager) ─────────────────────────────────
-ENV BUN_INSTALL=/opt/bun \
-    BUN_INSTALL_CACHE_DIR=/opt/bun-cache
-RUN for i in 1 2 3; do \
-      curl -fsSL https://bun.sh/install | bash && break; \
-      echo "Bun install attempt $i failed, retrying..."; sleep 5; \
-      [ "$i" -lt 3 ] || { echo "FATAL: bun install failed after 3 attempts"; exit 1; }; \
-    done \
-  && "$BUN_INSTALL/bin/bun" --version \
-  # Separate bun's download cache from the root-owned BUN_INSTALL dir
-  # (shared world-writable so a future bun backend still works unprivileged).
-  && mkdir -p "$BUN_INSTALL_CACHE_DIR" && chmod 777 "$BUN_INSTALL_CACHE_DIR"
-ENV PATH="/opt/bun/bin:${PATH}"
-
 # ── Shared, world-readable caches for tools installed as root ────
 ENV PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright
+# Playwright browser CDN: cdn.playwright.dev (Azure Front Door) is blocked on
+# some corporate networks; npmmirror mirrors the same builds. Overridable:
+# --build-arg PLAYWRIGHT_DOWNLOAD_HOST= (empty) restores the default CDN.
+ARG PLAYWRIGHT_DOWNLOAD_HOST=https://cdn.npmmirror.com/binaries/playwright
+ENV PLAYWRIGHT_DOWNLOAD_HOST=${PLAYWRIGHT_DOWNLOAD_HOST}
+
+# npm 11 (node:24) gates lifecycle scripts behind allow-scripts and blocks
+# postinstalls by default; native packages need them (agent-browser's binary
+# link, node-gyp prebuilds). Allow all scripts for this dev-tooling image —
+# build steps and runtime pi installs alike.
+ENV npm_config_dangerously_allow_all_scripts=true
 
 # ── Node tools (LSP servers, formatters, linters) ────────────────
+# npm (not bun): npm runs postinstalls — agent-browser links its own native
+# binary (@agent-browser/cli-linux-<arch>-gnu) — and resolves node-ABI
+# prebuilds correctly. bun blocked postinstalls (manual symlink workaround)
+# and mishandled some native ABIs; the build is network-bound, so its faster
+# resolve bought little. Registry/auth come from the secret .npmrc mounted
+# below: host Artifactory when reachable, else public npmjs (see build.sh).
+# PUPPETEER_SKIP_DOWNLOAD: puppeteer's postinstall would otherwise pull
+# Chrome-for-Testing (~660MB); the image uses system Chromium instead.
 # Retry loop: Angular publishes @angular/cli before its @angular-devkit/*
 # deps, so an unversioned install can hit a registry-propagation window
 # where `latest` resolves but the just-published transitive deps do not.
-RUN for i in 1 2 3; do \
-      bun install -g \
+RUN --mount=type=secret,id=npmrc,target=/root/.npmrc \
+    for i in 1 2 3; do \
+      PUPPETEER_SKIP_DOWNLOAD=1 NG_CLI_ANALYTICS=false npm install -g \
         eslint_d stylelint \
         typescript-language-server bash-language-server \
         vscode-langservers-extracted @angular/language-server \
@@ -194,35 +209,6 @@ RUN for i in 1 2 3; do \
       [ "$i" -lt 3 ] || { echo "FATAL: node tools install failed after 3 attempts"; exit 1; }; \
     done \
   && corepack enable \
-  # agent-browser >= 0.44 moved the native binary into a per-platform optional
-  # dependency (@agent-browser/cli-linux-<arch>-gnu) and links it from its
-  # postinstall — which bun blocks by default ("Blocked N postinstalls" in the
-  # install log). The launcher bin/agent-browser.js relinks on first run, but a
-  # symlink to the optional dep's binary gives a plain binary in
-  # /usr/local/bin. Bun installs only the platform package matching the build,
-  # so no other-platform copies exist to prune (the old bin/ glob is gone).
-  && AB_ARCH=$(uname -m | sed 's/x86_64/x64/;s/aarch64/arm64/') \
-  && AGENT_BROWSER_BIN=/opt/bun/install/global/node_modules/@agent-browser/cli-linux-${AB_ARCH}-gnu/bin/agent-browser \
-  && if [ -x "$AGENT_BROWSER_BIN" ]; then \
-       ln -sf "$AGENT_BROWSER_BIN" /usr/local/bin/agent-browser; \
-     else \
-       echo "WARNING: agent-browser native binary not found"; \
-     fi \
-  && find /opt/bun/install/global/node_modules -type f -path '*/bin/*' -exec chmod +x {} +
-
-# ── qmd (BM25 search backend for pi-memory) ─────────────────────
-# npm (not bun): better-sqlite3 ships prebuilt N-API binaries that real
-# Node 24 resolves, while bun's node-ABI handling fails its install script.
-#
-# npm_config_nodedir: on linux/arm64 the `tree-sitter-typescript` tarball's
-# `prebuilds/linux-arm64/` binary is mislabeled upstream — it is actually
-# x86-64 (same BuildID as the linux-x64 one). node-gyp-build cannot load it
-# and falls back to compiling from source, for which node-gyp otherwise
-# fetches headers from nodejs.org — a download that times out on corporate
-# networks. The node image already ships matching headers at
-# /usr/local/include/node, so point node-gyp at those instead. On x64 the
-# prebuild loads fine and the variable is unused.
-RUN npm_config_nodedir=/usr/local npm install -g @tobilu/qmd \
   && npm cache clean --force
 
 # ── Browser-automation browsers ────────────────────────────────
@@ -270,10 +256,14 @@ RUN . /etc/environment \
   | tar xz -C /usr/local/bin
 
 # ── web-search-mcp ───────────────────────────────────────────────
-RUN git clone --depth 1 https://github.com/mrkrsl/web-search-mcp.git /opt/web-search-mcp \
+RUN --mount=type=secret,id=npmrc,target=/root/.npmrc \
+    git clone --depth 1 https://github.com/mrkrsl/web-search-mcp.git /opt/web-search-mcp \
   && cd /opt/web-search-mcp \
-  && bun install \
-  && bun run build \
+  # Skip playwright-core's postinstall browser download (npm runs postinstalls,
+  # unlike bun): the global playwright above already installed the browsers and
+  # the aliases below bridge this repo's pinned revision names onto them.
+  && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 PUPPETEER_SKIP_DOWNLOAD=1 npm install \
+  && npm run build \
   # This repo pins an older playwright-core, while the global playwright
   # above installed newer revisions into PLAYWRIGHT_BROWSERS_PATH. Skip the
   # duplicate browser download and alias the pinned revision names onto the
@@ -349,10 +339,9 @@ ENV AGENT_BROWSER_EXECUTABLE_PATH=/usr/bin/chromium \
     AGENT_BROWSER_ARGS="--no-sandbox,--disable-dev-shm-usage" \
     PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium
 
-RUN bun install -g @earendil-works/pi-coding-agent \
-  # Drop the download cache (keep the dir: it stays world-writable for
-  # unprivileged future `bun install`s).
-  && rm -rf "${BUN_INSTALL_CACHE_DIR:?}"/*
+RUN --mount=type=secret,id=npmrc,target=/root/.npmrc \
+    npm install -g @earendil-works/pi-coding-agent \
+  && npm cache clean --force
 
 USER agent
 WORKDIR /home/agent
@@ -375,18 +364,18 @@ RUN BASE_PKGS='{"packages":["npm:pi-lens","npm:@narumitw/pi-goal","npm:pi-agents
 # `pi update --extensions` resolves + installs every package listed in
 # settings.json in a single `npm install` (the old approach ran 4× `pi
 # install` + a separate update, each a full `npm install`).
-RUN for i in 1 2 3; do \
+RUN --mount=type=secret,id=npmrc,target=/home/agent/.npmrc,mode=0444 \
+    for i in 1 2 3; do \
       pi update --extensions --no-approve && break; \
       echo "Pi packages attempt $i failed, retrying..."; sleep 5; \
       [ "$i" -lt 3 ] || { echo "FATAL: pi package install failed after 3 attempts"; exit 1; }; \
     done \
   # Drop install/download caches in the SAME layer that produced them (a
-  # later `rm` only whiteouts and still ships the bytes). yarn/go-build/qmd
-  # are defensive: today they are runtime caches, but if a future install
-  # step populates them they must not be baked into the image. qmd models
-  # in particular are dead weight while PI_MEMORY_QMD_UPDATE=off.
+  # later `rm` only whiteouts and still ships the bytes). yarn/go-build are
+  # defensive: today they are runtime caches, but if a future install step
+  # populates them they must not be baked into the image.
   && rm -rf /home/agent/.npm /home/agent/.cache/yarn \
-            /home/agent/.cache/go-build /home/agent/.cache/qmd
+            /home/agent/.cache/go-build
 
 # ── Per-process room override (PI_AGENT_ROOM) ────────────────────
 # Honor PI_AGENT_ROOM so each task forces its own room (issue-resolver
@@ -398,16 +387,21 @@ RUN ROOM_EXT=/home/agent/.pi/agent/npm/node_modules/pi-agents-talk-to-each-other
   && grep -q "process.env.PI_AGENT_ROOM" "$ROOM_EXT" \
   || { echo "ERROR: room extension anchor not found — PI_AGENT_ROOM patch failed"; exit 1; }
 
-# ── Remote skills: parallel git clone --depth 1 ─────────────────
-# (no skills CLI → no simple-git hangs). Format: repo:subpath.
+# ── Remote skills: skills CLI (codeload tarballs) ─────────────────
+# Format: repo:subpath; skill name = basename(subpath). check-remote-skills.sh
+# parses this same list. The CLI fetches each repo as a codeload.github.com
+# tarball (one CDN HTTPS GET) instead of the git protocol. The old
+# parallel-git-clone block existed because early skills CLI versions hung in
+# simple-git; v1.10+ is tarball-first (git clone is only its rate-limit
+# fallback) and runs non-interactively with --global --yes. --bypass-audit
+# keeps the build independent of skills.sh (audit + telemetry live there).
 # `writing-great-skills` was renamed upstream to `writing-for-agents`
-# (mattpocock/skills) — the stale path 404s and the clone loop used to
-# swallow it; only the live name is listed, and the loop now fails the build
-# if any listed source is missing.
+# (mattpocock/skills) — only the live name is listed; a missing/renamed skill
+# exits 1 (SKILLS_NO_MATCHING_SKILLS) and the dir check below fails the build.
 RUN git config --global protocol.version 2 \
   && git config --global --add safe.directory /home/agent/workspace \
   && export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/bin/true \
-  && TMP=/tmp/skills-clone-$$ && mkdir -p "$TMP" "$HOME/.agents/skills" \
+  && mkdir -p "$HOME/.agents/skills" \
   && set -- \
        "vercel-labs/agent-browser:skills/agent-browser" \
        "juliusbrussee/caveman:skills/caveman" \
@@ -433,51 +427,70 @@ RUN git config --global protocol.version 2 \
        "mattpocock/skills:skills/productivity/writing-for-agents" \
        "vercel-labs/agent-skills:skills/web-design-guidelines" \
        "dietrichgebert/ponytail:skills/ponytail" \
-       "yonatangross/orchestkit:src/skills/glyph" \
-       # Visual craft for human-facing artifacts. Portable (no MCP, no Claude-Code
-       # frontmatter) — unlike orchestkit's `visualize-plan`, which needs
-       # memory/page-serve/notebooklm MCP servers we do not ship.
        "anthropics/skills:skills/frontend-design" \
        "anthropics/skills:skills/theme-factory" \
+       # Interactive-only: skill discovery via the `npx skills` CLI. Baked into
+       # ~/.agents/skills so plain dotfiles-agent pi sessions advertise it.
+       # issue-resolver steps never load it: rpc-spawn always passes --no-skills
+       # + PI_SKILL_ALLOW, and stepSkills never lists find-skills.
+       "vercel-labs/skills:skills/find-skills" \
   && repos="" \
   && for entry; do \
        r="${entry%%:*}"; \
        case " $repos " in *" $r "*) ;; *) repos="$repos $r";; esac; \
      done \
+  # One CLI call per repo with repeated --skill: the tarball is fetched once
+  # per call, so all of a repo's skills ride a single download. Parallel across
+  # repos; per-job logs keep the build output readable.
   && pids="" \
   && for repo in $repos; do \
-       git clone --depth 1 --single-branch \
-         "https://github.com/$repo.git" "$TMP/$repo" & \
+       args=""; \
+       for entry; do \
+         [ "${entry%%:*}" = "$repo" ] || continue; \
+         sub="${entry#*:}"; \
+         if [ "$sub" = "." ]; then args="$args --skill ${repo##*/}"; \
+         else args="$args --skill ${sub##*/}"; fi; \
+       done; \
+       skills add "$repo" $args --global --yes --bypass-audit \
+         >"/tmp/skills-add-$(printf '%s' "$repo" | tr '/' '_').log" 2>&1 & \
        pids="$pids $!"; \
      done \
-  && for p in $pids; do wait "$p" || echo "Clone failed: $p"; done \
-  && missing="" \
-  && for entry; do \
-       repo="${entry%%:*}"; subpath="${entry#*:}"; \
-       if [ "$subpath" = "." ]; then \
-         skill="$(basename "$repo")"; src="$TMP/$repo"; \
-       else \
-         skill="$(basename "$subpath")"; src="$TMP/$repo/$subpath"; \
-       fi; \
-       # A failed clone (network hiccup, renamed/removed upstream path) must
-       # not silently drop a skill: record it and fail after the loop.
-       if [ -d "$src" ]; then \
-         cp -r "$src" "$HOME/.agents/skills/$skill" && echo "  -> $skill"; \
-       else \
-         echo "WARNING: skill source missing: $repo/$subpath"; \
-         missing="$missing $skill"; \
-       fi; \
-     done \
-  && if [ -n "$missing" ]; then \
-       echo "FATAL: remote skill(s) missing after clone:$missing" >&2; \
-       exit 1; \
-     fi \
-  && rm -rf "$TMP" \
+  && failed="" \
+  && for p in $pids; do wait "$p" || failed="$failed $p"; done \
+  # glyph: orchestkit is a huge repo — its whole-repo tarball took ~79s for one
+  # 180K skill, so it is sparse-cloned (blobless, only glyph's files, ~3s).
+  # Visual craft for human-facing artifacts. Portable (no MCP, no Claude-Code
+  # frontmatter) — unlike orchestkit's `visualize-plan`, which needs
+  # memory/page-serve/notebooklm MCP servers we do not ship.
+  && git clone --depth 1 --filter=blob:none --sparse \
+       https://github.com/yonatangross/orchestkit.git /tmp/orchestkit \
+  && git -C /tmp/orchestkit sparse-checkout set src/skills/glyph \
+  && cp -r /tmp/orchestkit/src/skills/glyph "$HOME/.agents/skills/glyph" \
+  && rm -rf /tmp/orchestkit \
+  # clean-code: a single SKILL.md from an aggregator — raw curl beats a tarball.
   && mkdir -p "$HOME/.agents/skills/clean-code" \
-  && curl -fsSL \
+  && curl -fsSL --retry 3 --retry-delay 5 --retry-all-errors \
        "https://raw.githubusercontent.com/sickn33/agentic-awesome-skills/main/skills/clean-code/SKILL.md" \
        -o "$HOME/.agents/skills/clean-code/SKILL.md" \
-  && echo "  -> clean-code"
+  # A failed job or a silently skipped skill must not drop doctrine: verify
+  # every declared name landed, then fail loudly with the job logs.
+  && missing="" \
+  && for entry; do \
+       sub="${entry#*:}"; \
+       if [ "$sub" = "." ]; then skill="${entry%%:*}"; skill="${skill##*/}"; \
+       else skill="${sub##*/}"; fi; \
+       [ -f "$HOME/.agents/skills/$skill/SKILL.md" ] || missing="$missing $skill"; \
+     done \
+  && for skill in glyph clean-code; do \
+       [ -f "$HOME/.agents/skills/$skill/SKILL.md" ] || missing="$missing $skill"; \
+     done \
+  && if [ -n "$failed" ] || [ -n "$missing" ]; then \
+       echo "FATAL: remote skills failed (jobs:$failed) missing:$missing" >&2; \
+       tail -n 15 /tmp/skills-add-*.log >&2; \
+       exit 1; \
+     fi \
+  && rm -f /tmp/skills-add-*.log \
+  && echo "remote skills installed"
 
 # Stash the package state (tiny) so the host config COPY below can't drop it.
 RUN jq -c '{packages: (.packages // [])}' \
@@ -492,6 +505,10 @@ COPY --chown=agent:agent pi/ /tmp/pi-config/
 # symlink and `COPY pi/` restores it over any file we put there. Stage it
 # separately and overwrite the symlink in the finalize step below.
 COPY --chown=agent:agent GLOBAL_AGENTS.md /tmp/GLOBAL_AGENTS.md
+# Container-wide rules: pi loads context files from the working directory and
+# every parent, so /home/agent/AGENTS.md reaches every agent in this container
+# (pipeline steps and their children included) and never the host.
+COPY --chown=agent:agent CONTAINER_AGENTS.md /home/agent/AGENTS.md
 COPY --chown=agent:agent nvim/ /home/agent/.config/nvim/
 COPY --chown=agent:agent agent-skills/ /home/agent/.agents/skills/
 
@@ -565,10 +582,11 @@ RUN mkdir -p /home/agent/.pi/agent/sessions /home/agent/.pi/agent/memory \
   && echo '{"/home/agent/workspace":true}' > /home/agent/.pi/agent/trust.json
 # pi-memory stores MEMORY.md + daily logs here (env var, not config file).
 ENV PI_MEMORY_DIR=/home/agent/.pi/agent/memory
-# Disable background qmd embedding — the GGUF models peak container/host CPU
-# with no GPU passthrough from macOS. Keyword (BM25) search still works; the
-# agent defaults to it (see GLOBAL_AGENTS.md). Set to "background" to re-enable.
-ENV PI_MEMORY_QMD_UPDATE=off
+# qmd is deliberately NOT installed: its GGUF embeddings peaked host CPU (no
+# GPU passthrough from Docker Desktop on macOS), and with background indexing
+# disabled even BM25 keyword search returned nothing. pi-memory's durable
+# store, session-start context injection and scratchpad all work without it;
+# memory_search is unavailable — grep ~/.pi/agent/memory for keyword retrieval.
 VOLUME /home/agent/.pi/agent/sessions
 VOLUME /home/agent/.pi/agent/memory
 VOLUME /home/agent/.pi/agent/rooms

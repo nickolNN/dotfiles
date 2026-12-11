@@ -1,4 +1,4 @@
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { readTextFileOrNull } from '../../util/files';
 import type {
   NormalizedStage,
@@ -12,6 +12,8 @@ import {
   StepReportStatus,
   parseStepReport,
 } from '@issue-resolver/shared';
+import { childRosterDirFor, stepChildAllow } from '../../pi/child-agents';
+import { childConcurrencyFor } from '../../pi/child-concurrency';
 import type { PiRunner } from '../../pi/runner';
 import { issueSessionDir, sessionDisplayName } from '../../pi/session-paths';
 import { stepSkills } from '../../pi/tool-policy';
@@ -95,12 +97,19 @@ export function runAgent(
   input: StagedResolveInput,
   options: StagedResolveOptions,
   run: AgentRun,
+  executors = 1,
 ): Promise<StepExecutionResult> {
   const timeoutMs = options.timeoutMs ?? resolveAgentTimeoutMs();
   const agentPromise = pi.run(input.containerName, run.prompt, {
     model: options.model,
     thinkingLevel: options.thinkingLevel,
     cwd: options.cwd,
+    excludeTools: options.excludeTools,
+    childConcurrency: childConcurrencyFor(executors),
+    childAllow: stepChildAllow(PipelineStep.resolve),
+    ...(options.cwd
+      ? { childRosterDir: childRosterDirFor(dirname(options.cwd)) }
+      : {}),
     stepRunId: run.stepRunId,
     iterationId: options.iterationId,
     issueId: options.issueId,
@@ -153,6 +162,19 @@ export function stageOutcome(
   return agentSummary(result, hostWorkspaceDir, fileName) ?? `(see ${fileName})`;
 }
 
+export function completedWorkerSummary(
+  hostWorkspaceDir: string,
+  stageIndex: number,
+  workerIndex: number,
+): string | null {
+  const fileName = `.issue-stage-${stageIndex}-worker-${workerIndex}.json`;
+  const text = readTextFileOrNull(join(hostWorkspaceDir, fileName));
+  if (text === null) return null;
+  const report = parseStepReport(text);
+  if (report?.status !== StepReportStatus.pass) return null;
+  return report.summary.trim() || `(see ${fileName})`;
+}
+
 export async function runWorkersParallel(
   pi: PiRunner,
   input: StagedResolveInput,
@@ -163,7 +185,7 @@ export async function runWorkersParallel(
   return Promise.all(
     jobs.map((job) => {
       options.onWorkerStart?.(job.item, total, job.agent);
-      return runAgent(pi, input, options, job);
+      return runAgent(pi, input, options, job, jobs.length);
     }),
   );
 }

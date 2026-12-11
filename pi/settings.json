@@ -1,5 +1,5 @@
 {
-  "lastChangelogVersion": "1.7.0",
+  "lastChangelogVersion": "1.9.1",
   "theme": "hackerman",
   "retry": {
     "enabled": true,
@@ -25,12 +25,16 @@
   "packages": [
     "npm:pi-lens",
     "npm:@narumitw/pi-goal",
-    "npm:pi-memory"
+    "npm:pi-memory",
+    "npm:pi-token-speed"
   ],
+  "tokenSpeed": {
+    "updateInterval": 200
+  },
   "hideThinkingBlock": true,
   "extensionChangelogVersions": {
-    "{\"source\":\"npm:pi-lens\",\"scope\":\"user\"}": "4.5.3",
-    "{\"source\":\"npm:@narumitw/pi-goal\",\"scope\":\"user\"}": "0.55.12",
+    "{\"source\":\"npm:pi-lens\",\"scope\":\"user\"}": "4.6.0",
+    "{\"source\":\"npm:@narumitw/pi-goal\",\"scope\":\"user\"}": "0.55.13",
     "{\"source\":\"npm:pi-memory\",\"scope\":\"user\"}": "0.4.2"
   },
   "notices": {
@@ -38,5 +42,6 @@
     "cacheWarming": true,
     "compactionCosts": true,
     "reasoningDrops": true
-  }
+  },
+  "radiusIntroShown": true
 }

@@ -16,7 +16,7 @@ function retroRun(overrides: Partial<RetroRun> = {}): RetroRun {
   return {
     id: 'run-1',
     status: RetroRunStatus.success,
-    model: 'qwen-test',
+    model: 'p1/qwen-test',
     instructions: null,
     session_limit: null,
     thinking_level: null,
@@ -60,11 +60,13 @@ function stubApi(options: StubOptions = {}) {
       return jsonOk([
         {
           id: 'qwen-test',
+          provider: 'p1',
           name: 'Qwen Test',
           thinkingLevels: ['off', 'low', 'medium', 'high', 'max'],
         },
         {
           id: 'other-model',
+          provider: 'p1',
           name: 'Other',
           thinkingLevels: ['off', 'low', 'medium', 'high'],
         },
@@ -109,7 +111,7 @@ describe('Settings — память и ретро', () => {
     expect(screen.getByTestId('retro-model')).toBeInTheDocument();
     expect(screen.getByTestId('retro-sessions')).toHaveValue(10);
     expect(screen.getByTestId('retro-instructions')).toBeInTheDocument();
-    expect(await screen.findByText('Qwen Test')).toBeInTheDocument();
+    expect((await screen.findAllByText('Qwen Test')).length).toBeGreaterThan(0);
   });
 
   it('запуск отправляет модель, лимит сессий и инструкции в запрос', async () => {
@@ -118,7 +120,7 @@ describe('Settings — память и ретро', () => {
 
     fireEvent.click(screen.getByTestId('settings-retro-open'));
     fireEvent.change(await screen.findByTestId('retro-model'), {
-      target: { value: 'qwen-test' },
+      target: { value: 'p1/qwen-test' },
     });
     fireEvent.change(await screen.findByTestId('retro-thinking'), {
       target: { value: 'high' },
@@ -138,7 +140,7 @@ describe('Settings — память и ретро', () => {
       );
       expect(post).toBeTruthy();
       expect(JSON.parse(String(post?.[1]?.body))).toEqual({
-        model: 'qwen-test',
+        model: 'p1/qwen-test',
         thinking_level: 'high',
         session_limit: 3,
         instructions: 'посмотри на миграции',
@@ -243,7 +245,7 @@ describe('Settings — память и ретро', () => {
       runs: [retroRun({ id: 'old-run' })],
       detail: retroRunWithLog({
         id: 'old-run',
-        model: 'other-model',
+        model: 'p1/other-model',
         thinking_level: 'low',
         session_limit: 5,
         instructions: 'посмотри на миграции',
@@ -256,7 +258,7 @@ describe('Settings — память и ретро', () => {
     fireEvent.click(history.querySelector('button') as HTMLButtonElement);
 
     await waitFor(() => {
-      expect(screen.getByTestId('retro-model')).toHaveValue('other-model');
+      expect(screen.getByTestId('retro-model')).toHaveValue('p1/other-model');
     });
     expect(screen.getByTestId('retro-sessions')).toHaveValue(5);
     expect(screen.getByTestId('retro-thinking')).toHaveValue('low');

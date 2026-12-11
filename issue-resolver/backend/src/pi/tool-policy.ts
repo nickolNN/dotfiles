@@ -3,6 +3,8 @@ import { PipelineStep } from '@issue-resolver/shared';
 
 export const ROOM_TOOL_PATTERNS: string[] = ['room_*'];
 
+export const MEMORY_TOOL_PATTERNS: string[] = ['memory_*'];
+
 export const SKILLS_ROOT = '/home/agent/.agents/skills';
 
 export const PI_LENS_SKILLS_ROOT =
@@ -45,12 +47,12 @@ const STEP_SKILLS: Partial<Record<PipelineStep, readonly string[]>> = {
   [PipelineStep.devops]: ['container-environment'],
 };
 
-export function soloRunExcludeTools(): string[] {
-  return [...ROOM_TOOL_PATTERNS];
+export function stepExcludeTools(): string[] {
+  return [...ROOM_TOOL_PATTERNS, ...MEMORY_TOOL_PATTERNS];
 }
 
 export function readOnlyStep(step: PipelineStep): boolean {
-  return step === PipelineStep.review;
+  return step === PipelineStep.review || step === PipelineStep.report;
 }
 
 export function roundStep(step: PipelineStep): boolean {

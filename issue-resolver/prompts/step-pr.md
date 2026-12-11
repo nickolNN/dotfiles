@@ -26,27 +26,41 @@ tree, and infrastructure files (`RUN_INSTRUCTIONS.md`, `DEV_SERVER.sh`,
 
 ## Process
 
-1. Collect the change set in each target repository (read-only). `<base>` is
+1. Read the hand-off first: `plan.md`, the previous steps'
+   `.issue-step-result.json` and their `iterations/<n>/.<step>.md`. The resolve
+   narrative already says what changed and why, with the provenance of its
+   measurements. Reuse those facts and cite their step and iteration — the
+   output contract's rule on reusing evidence governs here.
+2. Collect the change set in each target repository (read-only). `<base>` is
    the base branch given for that repository in the Targets block below — diff
    against it, because that is what the MR contains:
    ```sh
    git status --porcelain
    git log --oneline origin/<base>..HEAD
    git diff --stat origin/<base>
-   git diff origin/<base>
    ```
-   Untracked files are part of the change set — read them in full.
-2. Read the changed files around the hunks. Understand what was done and why:
-   `plan.md` and the previous steps' reports are in the working folder.
-3. Write the JSON below and exit.
+   That stat plus the hand-off is what you write from. Open a single file's diff
+   (`git diff origin/<base> -- <path>`) only where the hand-off does not tell you
+   what that file's change does, or where what you see contradicts it — not every
+   file by default. Untracked files have no diff: read the ones the hand-off does
+   not account for.
+3. Write the description file, then the JSON below, and exit.
 
-## Output: `.issue-step-result.json`
+## Output
 
-One MR description **per repository**. If several repositories carry changes,
-`merge_requests` must contain one entry for each of them, and every entry
-follows the same structure defined by the `pr` skill below — the short form is
-for the single-repository case only. The backend matches entries by
-`repository_url`, so use the exact URL from the Targets block.
+**The description is a Markdown file, not a JSON string.** Write
+`iterations/<n>/mr-description.md` with `write`, as ordinary Markdown. With
+several target repositories write one file each,
+`iterations/<n>/mr-description-<repo>.md`, where `<repo>` is the last segment of
+that repository's working path. The backend reads those files and publishes
+their content verbatim, so you never escape Markdown into a JSON string. That
+file IS the deliverable: write it once, and do not draft the text in a scratch
+file first.
+
+`.issue-step-result.json` carries the verdict and the titles. One entry **per
+repository** in `merge_requests`; the backend matches entries by
+`repository_url`, so use the exact URL from the Targets block. Every description
+follows the structure defined by the `pr` skill below.
 
 ```json
 {
@@ -57,22 +71,20 @@ for the single-repository case only. The backend matches entries by
   "merge_requests": [
     {
       "repository_url": "https://git.example.com/scm/project/repo1.git",
-      "title": "JIRA-KEY: what changed in repo1 — ≤72 chars",
-      "description": "## Summary\n…\n\n## Evidence\n…\n\n## Merge Danger\n**Door:** …\n**Blast Radius:** …"
+      "title": "JIRA-KEY: what changed in repo1 — ≤72 chars"
     },
     {
       "repository_url": "https://git.example.com/scm/project/repo2.git",
-      "title": "JIRA-KEY: what changed in repo2 — ≤72 chars",
-      "description": "## Summary\n…\n\n## Evidence\n…\n\n## Merge Danger\n**Door:** …\n**Blast Radius:** …"
+      "title": "JIRA-KEY: what changed in repo2 — ≤72 chars"
     }
   ]
 }
 ```
 
-`title` and `description` become the MR as-is; the backend takes them from this
-file, so keep them inside it (Markdown in a JSON string, `\n` for line breaks).
-Use the task's Jira key in every title when the input has one. With no change set at
-all, report `status: "fail"` and say so in `summary`.
+The title becomes the MR as-is. Use the task's Jira key in every title when the
+input has one. `description` — top-level or per entry — is a fallback the backend
+uses only when no description file exists; writing the file is the normal path.
+With no change set at all, report `status: "fail"` and say so in `summary`.
 
 ## Description shape — the original `pr` skill is the only source
 
@@ -85,7 +97,8 @@ call tree, component tree, file tree, mermaid or `diff`), `## Evidence`
 invent another outline and do not rename the sections.
 
 The skill deliberately contains no git and no tracker commands: it writes the
-body and nothing else. Collecting the change set is this file's job — the
+body and nothing else. It is already inlined below — calling `skill("pr")` again
+only repeats it. Collecting the change set is this file's job — the
 commands in `## Process` above are authoritative there, because at this step
 **nothing is committed yet** (the backend commits after you). So: where the skill
 and this file disagree about the SHAPE, the skill wins; about commands and the
@@ -100,8 +113,10 @@ project and stack. Write concrete file-level changes, not project introductions.
 
 ## Hard rules
 
-- You are a text generator: produce the JSON and exit.
+- You are a text generator: produce the description file and the JSON, and exit.
 - READ-ONLY: `git status`, `git diff`, `git log`, file reads. No builds, no
   tests, no commits, no pushes, no MR calls.
-- Write a narrative of your MR text and decisions as `iterations/<n>/.pr.md` —
-  this file will be read by the report agent to compile the full task report.
+- Write `iterations/<n>/.pr.md` as the narrative the output contract defines:
+  the reasoning behind the description and what a reviewer should look at first.
+  The MR text itself lives in `mr-description*.md` and the decisions in the JSON
+  — do not copy either into the narrative.
