@@ -1,4 +1,4 @@
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ToolCallEvent } from "@earendil-works/pi-coding-agent";
 import { isToolCallEventType } from "@earendil-works/pi-coding-agent";
 import { resolve, relative } from "node:path";
 
@@ -11,9 +11,10 @@ const CONFIG_ROOT = resolve(process.env.HOME || "/home/agent", ".config");
  * 3. Web-search MCP tools
  * 4. Asking the user questions
  * 5. Bash (write/edit guard already covers file damage)
+ * 6. Codemode (nested tool calls still pass through this guard)
  */
 export default function (pi: ExtensionAPI) {
-  pi.on("tool_call", async (event, ctx) => {
+  pi.on("tool_call", (event: ToolCallEvent) => {
     const name = event.toolName;
 
     // ── Always allowed ──────────────────────────────────────────
@@ -24,8 +25,12 @@ export default function (pi: ExtensionAPI) {
       "web_fetch",
       "mcp",
       "mcpScript",
+      "codemode",
     ]);
     if (alwaysAllowed.has(name)) return;
+    // MCP tools arrive namespaced (mcp__<server>__<tool>); only the
+    // web-search server is allowed on the host.
+    if (name.startsWith("mcp__web_search__")) return;
 
     // ── Write/Edit — only in ~/.config ──────────────────────────
     if (name === "write" || name === "edit") {

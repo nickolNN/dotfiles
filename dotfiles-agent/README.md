@@ -7,7 +7,7 @@ disposable and safe to recreate on the fly.
 
 ## What's in the image
 
-- node 24 (bookworm), Go, neovim (official release), bun
+- node 24 (bookworm), Go, neovim (official release)
 - LSPs / formatters / linters (`eslint_d`, `stylelint`,
   `typescript-language-server`, `bash-language-server`, `gopls`,
   `golangci-lint`, `delve`, `lazygit`, …)
@@ -51,6 +51,46 @@ and fails fast if they're missing:
 Optional and legitimately absent: `dotfiles-agent/certs/` — drop your
 corporate CA certificates there to have the image trust internal HTTPS; see
 [Reaching the corporate network](#reaching-the-corporate-network-vpn-internal-cas).
+
+### Optional: corporate npm registry (Artifactory)
+
+`build.sh` reads the host `~/.npmrc` and, if it defines a custom `registry=`
+(e.g. a corporate Artifactory npm repo), mounts it into the build as a
+BuildKit **secret** (`.npmrc`) — npm picks up the registry + auth from it.
+The secret lives only for the duration of each `npm install` step and is
+**never baked into a layer**; the corporate URL stays in the host npmrc,
+out of git.
+
+Reachability is probed before the build: if the registry host is unreachable
+(e.g. Artifactory with VPN off), `build.sh` falls back to public npmjs by
+mounting an empty npmrc. The same machine builds both inside and outside the
+VPN with no manual switch.
+
+- `AGENT_PUBLIC_REGISTRY=1 ./build.sh` — force public npmjs regardless of npmrc.
+- No `~/.npmrc` (or no `registry=` line) → public npmjs, unchanged.
+- `docker compose build` does **not** probe: it defaults to public npmjs
+  (`NPMRC_FILE=/dev/null`). Set `NPMRC_FILE=$HOME/.npmrc` to use the host
+  registry via compose (no fallback — prefer `build.sh` off-VPN).
+
+Only npm tarballs go through the registry. agent-browser's native CLI is an
+npm optional dep, so it is covered too; Playwright browsers come from a
+separate mirror (`PLAYWRIGHT_DOWNLOAD_HOST`, npmmirror). Runtime `pi update`
+uses public npmjs unless a registry is configured in the container separately.
+
+Go works the same way: `build.sh` forwards the host `$GOPROXY` (e.g. an
+Artifactory Go proxy exported in `~/.zshrc`) as a build arg. Both `go install`
+modules **and the Go toolchain itself** are fetched through it — the toolchain
+as the `golang.org/toolchain` module zip, not the slow go.dev/dl tarball.
+Unset → public `proxy.golang.org`. The corporate URL stays in the host shell
+env, out of git.
+
+Two corporate-proxy caveats handled in the Dockerfile: `GOSUMDB=off`
+(Artifactory's sumdb proxy serves an unverifiable tree note, which otherwise
+blocks every `go install` — integrity rests on the trusted proxy), and the Go
+tools are **pinned** rather than `@latest` (Artifactory caches stale
+`@latest`/`@v/list` metadata, and proxy.golang.org is unreachable from the
+build). Bump the pins like golangci-lint / lazygit. gopls v0.24.0 needs
+Go ≥ 1.27, so the toolchain is 1.27.x.
 
 ## Quick start
 
@@ -258,7 +298,7 @@ the container — otherwise installs fail with `EACCES`. The volume outlives the
 container, so recreating one to change ports or flags costs no reinstall; it is
 removed only by `agent-stop --prune-deps`.
 
-Nothing is installed for you: run `bun install` (or `npm install`) yourself when
+Nothing is installed for you: run `npm install` yourself when
 a repo needs dependencies. To keep a carried-over tree from going stale
 silently, every launch compares the workspace `package-lock.json` hash against a
 marker in the volume and warns (never auto-installs) when the tree is empty or
@@ -369,7 +409,7 @@ given could just `read` its `SKILL.md` (one did, via `sed -n`).
 - Baked in from `pi/extensions/` like every other extension, so an existing
   image needs `build.sh`; a host session picks it up on `/reload`.
 
-- **Remote skills** are cloned into the image at build time and baked in.
+- **Remote skills** are installed into the image at build time (the `skills` CLI fetches codeload tarballs; `glyph` is sparse-cloned and `clean-code` curl'd) and baked in.
 - **Repo skills** in `agent-skills/` are also baked in by the Dockerfile, and —
   because the image is only rebuilt on demand — `agent-spawn` / `agent-attach`
   re-sync `agent-skills/` into the container on **every launch**.
@@ -414,7 +454,7 @@ unnoticed again.
 | `issue-resolver-ops` | Runtime ops for the issue-resolver backend — live DB, stuck step, which prompt reached an agent |
 | `refine` | Тонкий адаптер над remote-скиллом `grilling` (метод — там) плюс план для шага `refine` в issue-resolver (на него ссылается `issue-resolver/prompts/step-refine.md`) |
 
-### Remote skills (cloned at build time)
+### Remote skills (installed at build time)
 
 | Skill | Source | Purpose |
 | ----- | ------ | ------- |
@@ -426,6 +466,7 @@ unnoticed again.
 | `domain-modeling` | mattpocock/skills | GLOSSARY.md + ADR workflow |
 | `diagnosing-bugs` | mattpocock/skills | Reproduce-first loop for hard bugs and perf regressions |
 | `verification-before-completion` | obra/superpowers | “done” means the command ran and passed |
+| `find-skills` | vercel-labs/skills | Discover/install skills via the `npx skills` CLI — interactive-only, not for issue-resolver steps |
 | `frontend-design` | anthropics/skills | Distinctive visual design for human-facing artifacts |
 | `glyph` | yonatangross/orchestkit | ASCII-art answers (verdict first, one render per answer) |
 | `grilling` | mattpocock/skills | Design-tree interview; `wayfinder` calls it, `refine` adapts it |
@@ -453,11 +494,11 @@ build bakes (the names come from the same block the build loop reads, and the
 mapping matches it: a `.` subpath means the repository's own basename):
 
 ```sh
-sed -n '/skills-clone/,/&& repos=/p' dotfiles-agent/Dockerfile \
+sed -n '/&& set --/,/&& repos=/p' dotfiles-agent/Dockerfile \
   | grep -oE '"[^"]+:[^"]+"' | tr -d '"' \
   | awk -F: '{n = ($2 == "." ? $1 : $2); sub(".*/", "", n); print n}' \
   | sort -u
-echo clean-code            # curl'd raw, not cloned, so it is not in the list
+echo clean-code glyph      # fetched outside the CLI list (raw curl / sparse clone)
 ls ../agent-skills         # repo skills, overlaid on every launch
 docker exec <container> ls /home/agent/.agents/skills   # what actually exists
 ```
@@ -502,14 +543,11 @@ prunes them in the build layer. To reclaim space in a running container:
 
 ```bash
 npm cache clean --force
-rm -rf ~/.cache/yarn/v6 ~/.cache/go-build/* ~/.cache/qmd/models/*
+rm -rf ~/.cache/yarn/v6 ~/.cache/go-build/*
 ```
 
 Notes:
 
-- Deleting the qmd GGUF models only affects **semantic/deep** memory search;
-  keyword (BM25) search keeps working because the image sets
-  `PI_MEMORY_QMD_UPDATE=off`. The model is re-downloaded on demand.
 - `~/.npm/_npx` is a separate npx execution cache (not touched by
   `npm cache clean`). Leave it while `chrome-devtools-mcp` servers are
   running; they resolve modules from it lazily.
@@ -544,13 +582,13 @@ Caveats:
 - `pi-memory` has **no per-project scoping** — everything it learns is
   global, so "use pnpm in this repo" is visible from every other repo.
   Per-repo facts belong in that repo's `AGENTS.md`.
-- `memory_search` uses [qmd](https://github.com/tobi/qmd), installed in
-  the image via `npm`. BM25 keyword search is fast (~30ms) and works
-  offline without any models. The image sets `PI_MEMORY_QMD_UPDATE=off`
-  to disable background embedding — GGUF models peak host CPU with no
-  GPU passthrough from Docker Desktop on macOS. The agent defaults to
-  keyword search; semantic/deep requires `qmd embed` manually and
-  re-enabling with `PI_MEMORY_QMD_UPDATE=background`.
+- `memory_search` is **unavailable in the image**: qmd is deliberately not
+  installed. Its GGUF embeddings peaked host CPU (no GPU passthrough from
+  Docker Desktop on macOS), and with background indexing disabled even BM25
+  keyword search returned nothing. pi-memory's durable store, session-start
+  context injection and scratchpad all work without qmd; for keyword
+  retrieval across memory files, grep `~/.pi/agent/memory` (e.g. `rg`)
+  instead of `memory_search`.
 - the host keeps its own store at `~/.config/pi/memory` (`PI_MEMORY_DIR`
   in `~/.zshrc`) — the volume is container-only. For one brain across
   host *and* containers, swap the volume mount for a bind of that dir:

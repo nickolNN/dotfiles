@@ -36,6 +36,20 @@ describe('sessionArgs — ресурсы шага решаются команд�
     expect(sessionArgs({ readOnly: true })).toContain('--no-approve');
     expect(sessionArgs({ round: true })).toContain('--no-approve');
   });
+
+  it('шаг не гасит built-in extensions: в них живут codemode и skill', () => {
+    const policies = [
+      {},
+      { tools: ['read', 'bash'] },
+      { excludeTools: ['room_*'] },
+      { readOnly: true },
+      { round: true },
+    ];
+
+    for (const policy of policies) {
+      expect(sessionArgs(policy)).not.toContain('--no-extensions');
+    }
+  });
 });
 
 describe('PROBE_ARGS — пробник моделей отказывается от ресурсов репозитория', () => {

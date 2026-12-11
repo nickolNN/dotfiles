@@ -1,4 +1,5 @@
 import type { SessionInfo, SessionQueue } from './types';
+import AnsiText from './AnsiText';
 
 type QueueItemKind = 'steer' | 'follow-up';
 
@@ -92,7 +93,7 @@ export default function SessionInfoBar({
           data-testid={`session-status-${status.key}`}
           className="border border-[#008F11] px-1"
         >
-          {status.key}: {status.text}
+          {status.key}: <AnsiText text={status.text} />
         </span>
       ))}
     </div>

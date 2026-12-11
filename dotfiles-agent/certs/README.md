@@ -31,7 +31,8 @@ it; everything inside is gitignored, so certificates never end up in history.
 ## Certificates only — no private keys
 
 A file containing `-----BEGIN … PRIVATE KEY-----` is refused by `build.sh`
-before the build starts. Keys do not belong in a build context.
+before the build starts (and again by the Dockerfile loop). Keys do not belong
+in a build context.
 
 Also refused: files with no `-----BEGIN CERTIFICATE-----` in them — a CSR
 (`CERTIFICATE REQUEST`), text, or an empty file. `update-ca-certificates` does

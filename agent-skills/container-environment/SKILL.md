@@ -31,7 +31,7 @@ survive has to live in the workspace or the sessions/skills volumes.
 
 ## Toolchain (preinstalled)
 
-- node 24, Go, bun, python3, build-essential
+- node 24 (npm), Go, python3, build-essential
 - neovim, lua-language-server, lazygit
 - LSPs / formatters / linters: `eslint_d`, `stylelint`,
   `typescript-language-server`, `bash-language-server`, `gopls`,
@@ -61,8 +61,8 @@ survive has to live in the workspace or the sessions/skills volumes.
 - the pi coding agent itself + `pi-lens`, `pi-goal`,
   `pi-agents-talk-to-each-other`, `web-search-mcp`
 - baked remote skills: agent-browser, caveman, clean-code, code-review,
-  codebase-design, diagnosing-bugs, domain-modeling, frontend-design, glyph,
-  grilling, megacave, ponytail, pr, retro, tdd, teach,
+  codebase-design, diagnosing-bugs, domain-modeling, find-skills,
+  frontend-design, glyph, grilling, megacave, ponytail, pr, retro, tdd, teach,
   theme-factory, to-questionnaire, ultracave, verification-before-completion,
   wayfinder, web-design-guidelines, writing-for-agents
 - repo skills (re-synced every launch): artifact-style, container-environment,

@@ -50,11 +50,32 @@ if [ "$ca_count" -eq 0 ]; then
   printf 'CA: none in dotfiles-agent/certs/ — using the standard Debian store.\n'
 fi
 
+# ── Optional corporate npm registry (from host ~/.npmrc) ─────────
+# The Dockerfile mounts this as a BuildKit secret (.npmrc) during npm
+# installs; it is never baked into a layer. If the host npmrc points at a
+# registry that is unreachable right now (e.g. Artifactory with VPN off),
+# fall back to public npmjs by mounting an empty npmrc (/dev/null).
+# AGENT_PUBLIC_REGISTRY=1 forces the public registry regardless.
+NPMRC_SRC=/dev/null
+if [[ "${AGENT_PUBLIC_REGISTRY:-0}" != "1" && -f "$HOME/.npmrc" ]]; then
+  registry=$(sed -nE 's#^registry=(https?://[^/]+).*#\1#p' "$HOME/.npmrc" | head -1)
+  if [[ -z "$registry" ]]; then
+    NPMRC_SRC="$HOME/.npmrc"   # no custom registry line: auth-only, harmless
+  elif curl -sk -m 6 -o /dev/null "$registry"; then
+    NPMRC_SRC="$HOME/.npmrc"
+    printf 'npm: using host registry %s\n' "$registry"
+  else
+    printf 'npm: host registry %s unreachable — falling back to npmjs\n' "$registry"
+  fi
+fi
+
 docker build \
   ${NO_CACHE} \
   --platform "linux/${ARCH}" \
   --build-arg "AGENT_UID=$(id -u)" \
   --build-arg "AGENT_GID=$(id -g)" \
+  --build-arg "GOPROXY=${GOPROXY:-https://proxy.golang.org,direct}" \
+  --secret "id=npmrc,src=${NPMRC_SRC}" \
   -t dotfiles-agent \
   -f dotfiles-agent/Dockerfile \
   .

@@ -549,6 +549,10 @@ URL afterwards.
   as a permanent block above the frame.
 - Live step status from SSE wins over the `stepRuns` snapshot, which is not
   updated while a step runs.
+- Extension `status` text carries ANSI SGR (pi-token-speed colors its TPS).
+  `session-view/AnsiText.tsx` parses truecolor/256/dim into styled spans; raw
+  rendering shows escape codes, stripping loses the colors. Widgets are not
+  converted yet — no producer emits ANSI there.
 - A question is eligible for active statuses **and** `needs_input`; a question of
   a finished run must not open the modal even unanswered.
 - The `/result` HEAD probe distinguishes HTML from markdown and root from
@@ -937,6 +941,18 @@ URL afterwards.
   `scratchpad`, and `pi_lens_activate_tools` (it can activate `ast_grep_replace`).
 - `tools: +grep,+find,+ls` is additive on purpose: plain names replace the whole
   selection and would drop pi-lens.
+- **`--no-extensions` takes `codemode` and `skill` with it.** It disables pi's
+  built-in extensions, `builtin:codemode` among them, and
+  `defaultTools: ["+codemode"]` does not bring them back. Measured on pi 1.9.0
+  from `sections.tools` with the `ir-recon` flags: discovery on declares 13
+  tools, `--no-extensions` leaves 4 (`read, grep, find, ls`), and
+  `--no-extensions -e builtin:codemode` restores `codemode` at 5 while pi-lens,
+  memory and room stay out. Neither the step spawn (`sessionArgs`) nor the
+  subagent extension passes the flag; the only live use is `models-probe.ts`,
+  which asks for `get_available_models` and needs no tools. A spawn that ever
+  wants discovery off must pass `-e builtin:codemode` alongside, or its agent
+  is told to prefer a tool it does not have. `pi-spawn-isolation.test.ts` pins
+  the step half.
 - **A stale file can no longer widen a step.** The allow-list is the gate, so the
   old disk check (`prepareChildAgents`, fatal on a surviving foreign child) is
   gone: a step calls only the names it was given, whatever lies on disk.
@@ -1137,7 +1153,6 @@ launch-time code. Shrinking a prompt file in place therefore hands every live
 step the truncated text: a split must land in new file names, and the old file
 stays whole until the process that reads it is restarted. The split is now the
 single home; the pre-split whole file is deleted.
-
 `CODEMODE_DIRECTIVE` now also requires shaping the script's output (filter,
 count, list paths) instead of returning a dump: a result over the cap is
 truncated with its full log in a temp file, and the truncation was being read as

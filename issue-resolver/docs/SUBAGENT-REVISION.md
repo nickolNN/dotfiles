@@ -11,6 +11,13 @@ tracked-source audit gate (`DESIGN-NOTES.md` §12) and the PATH kill guards
 
 Measured or read from source, not assumed.
 
+> **Superseded on pi 1.9.0.** The subagent extension no longer passes
+> `--no-extensions --no-skills`, so a child inherits discovery: with the current
+> flags `ir-recon` declares 13 tools and `ir-worker` 14, both including
+> `codemode` (read from `sections.tools`). The two rows below describe the old
+> fork. Live truth: `DESIGN-NOTES.md` §11, which also records what
+> `--no-extensions` would cost.
+
 | Fact | Evidence |
 | --- | --- |
 | A child's entire toolset is `read, bash, edit, write` | live `worker` child asked to list its own tools |
@@ -214,7 +221,9 @@ to do what it is forbidden to do.
 ## 5. Verified child toolsets
 
 Read from `sections.tools` of the system message — the declared toolset, not a
-model's account of it.
+model's account of it. The counts below are historical: on pi 1.9.0 the same
+flags declare 13 tools for read-only and 14 for worker, because pi-lens starts
+its situational tools inactive and deferred MCP tools are never declared.
 
 | Child | Flags | Actual tools |
 | --- | --- | --- |

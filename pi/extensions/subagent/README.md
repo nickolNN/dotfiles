@@ -61,7 +61,10 @@ Prefer the read-only classes for delegation. A writing child is the expensive cl
 a repository with another writer. Measured cost: a child with extensions, skills and MCP peaks at
 524 MB across 5 processes and starts in 4.4 s, close to a full engine step agent; a child stripped with
 `--no-extensions --no-skills` peaks at 131 MB in 3.0 s. A read-only child carrying pi-lens costs the
-full amount, because pi-lens starts a language server.
+full amount, because pi-lens starts a language server. That stripped variant is a measurement, not
+what this extension spawns: no child gets `--no-extensions` today, and adding it would also disable
+pi's built-in extensions — `codemode` and the `skill` tool with them. Stripping discovery and keeping
+`codemode` takes `-e builtin:codemode` next to the flag.
 
 ## Features
 
