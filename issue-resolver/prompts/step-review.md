@@ -44,10 +44,12 @@ something — package managers (`npm`, `pnpm`, `yarn`, `npx`), runtimes (`node`,
 rejected before they start. So are the ways around that: running a file
 (`./scripts/check.sh`) and writing through a redirect (`>`, `>>`) are blocked,
 because the working copy must come out of this step exactly as it went in.
-Command substitution is allowed when the inner command only inspects:
+Command substitution is allowed in argument or assignment position when the
+inner command only inspects:
 `FILES=$(git diff --name-only HEAD | grep -E '\.(ts|tsx)$') && npx eslint $FILES`
 is one call, not two. Execution inside a substitution (`$(npm test)`,
-`$(bash -c …)`) stays blocked. A blocked call costs a turn and proves
+`$(bash -c …)`), a substitution that becomes the command itself, and process
+substitution (`<(…)`) stay blocked. A blocked call costs a turn and proves
 nothing: do not retry it, do not route around it through `codemode`, plan the
 review around reading.
 

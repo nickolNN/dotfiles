@@ -84,11 +84,12 @@ blocked call comes back to the agent with the reason, so a round cannot
 to `test`. The ways around the first-word check are closed too: running a file
 (`./scripts/check.sh`), redirecting
 into anything but `/dev/null` or `/tmp`, and git config injection (`git -c`,
-`!` alias). Command substitution is judged by its inner command, not banned
-outright: `FILES=$(git diff --name-only HEAD | grep -E '\.(ts|tsx)$') && npx eslint $FILES`
-is inspection and passes, while `$(npm test)` or a nested substitution is
-execution and stays blocked — the blanket ban made a legal file list cost two
-turns. Segments are split on `;`/`|`/`&&` outside quotes only, so a grep
+`!` alias). Command substitution is judged by its inner command and its position, not
+banned outright: `FILES=$(git diff --name-only HEAD | grep -E '\.(ts|tsx)$') && npx eslint $FILES`
+is inspection in assignment position and passes, while `$(npm test)`, a nested
+substitution, process substitution (`<(…)`) and a substitution in command-head
+position stay blocked — head position would reopen the first-word bypass
+(`$(echo npm) test`). The blanket ban made a legal file list cost two turns. Segments are split on `;`/`|`/`&&` outside quotes only, so a grep
 alternation such as `grep -E "a|utils/words"` is read as one command instead of
 a script to run — quoting, not cosmetics: five of six blocks in the first two
 live reviews were that false positive.

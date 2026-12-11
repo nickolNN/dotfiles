@@ -1271,7 +1271,10 @@ decisions, with the measurements that drove them:
 - **Review's substitution ban was wider than its purpose.** The guard blocked
   every `$(…)`, so collecting a file list for a linter cost two turns. The inner
   command is now classified by the same rules as a top-level command: inspection
-  passes, execution stays blocked, nested substitution stays blocked. The
+  in argument or assignment position passes; execution inside, nesting, process
+  substitution (`<(…)`) and a substitution in command-head position stay blocked
+  — head position would reopen the first-word bypass (`$(echo npm) test`, or a
+  legal scratch write plus `$(cat /tmp/x)`). The
   prompt's inspector list is synced with the code (`rev-parse`, `basename`,
   `stat`, `jq`, …); `xxd` is allowed by the code but not named in the prompt —
   it is not installed in this container.
