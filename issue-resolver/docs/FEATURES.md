@@ -82,9 +82,13 @@ report — the verdict file itself is written by `step_result`; inspection comma
 blocked call comes back to the agent with the reason, so a round cannot
 "verify by running" a suite or a build: anything only running can show belongs
 to `test`. The ways around the first-word check are closed too: running a file
-(`./scripts/check.sh`), command substitution (`$(…)`, backticks), redirecting
+(`./scripts/check.sh`), redirecting
 into anything but `/dev/null` or `/tmp`, and git config injection (`git -c`,
-`!` alias). Segments are split on `;`/`|`/`&&` outside quotes only, so a grep
+`!` alias). Command substitution is judged by its inner command, not banned
+outright: `FILES=$(git diff --name-only HEAD | grep -E '\.(ts|tsx)$') && npx eslint $FILES`
+is inspection and passes, while `$(npm test)` or a nested substitution is
+execution and stays blocked — the blanket ban made a legal file list cost two
+turns. Segments are split on `;`/`|`/`&&` outside quotes only, so a grep
 alternation such as `grep -E "a|utils/words"` is read as one command instead of
 a script to run — quoting, not cosmetics: five of six blocks in the first two
 live reviews were that false positive.
@@ -138,7 +142,12 @@ allowlist (`STEP_SKILLS`): refine gets `refine`, `grilling`, `codebase-design`,
 verbatim. Refine, resolve, review and test also get the two `pi-lens-*` skills,
 but the habit comes from the injected `prompts/lens.md`, not from them: the tools
 were always present and went unused in every one of 263 pipeline sessions while
-`bash` ran 12,148 times. Anything else a step does not see, and `pr` shows what
+`bash` ran 12,148 times. Two facts the fragment now states instead of assuming:
+a cold index answers `available: false` and starts a background build (retry
+once, do not walk away to grep), and devops warms it with one `project_report`
+before the steps that navigate. The verification ladder the lenses sit beside —
+typecheck, lint with autofix, the tests covering your files — is container-wide
+context (`CONTAINER_AGENTS.md` → `/home/agent/AGENTS.md`), not a per-step copy. Anything else a step does not see, and `pr` shows what
 that saves: the full advertised set costs ~10.5 KB of system prompt in every
 session. Resolve's TDD obligation is not left to that allowlist — it is injected
 text (`prompts/resolve-tdd.md`). Staged resolve hands the same allowlist and the
@@ -147,8 +156,11 @@ coordinators and the final lead (`staged-resolve/agents.ts`, `stage-prompt.ts`);
 before that they spawned with discovery unbounded and no triggers, and across
 75 recorded worker sessions the only skill ever called was `agent-browser`.
 Staged agents also read the same `lens.md`, `resolve-tdd.md` and
-`browser-driving.md` fragments as a single-mode resolve, and devops gets its own
-routing block in `loadDevOpsPrompt` plus the same driving fragment. The driving
+`browser-driving-brief.md` fragments as a single-mode resolve, and devops gets its
+own routing block in `loadDevOpsPrompt` plus the same brief driving fragment.
+`test` and the children whose tool selection allows a browser keep the full
+`browser-driving.md`: they drive the scenario matrices the brief only summarises.
+The driving
 rules reach a child when its own tool selection allows a browser
 (`childDrivesBrowser`), not by role name.
 

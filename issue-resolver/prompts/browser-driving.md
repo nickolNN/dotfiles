@@ -79,7 +79,8 @@ When the check needs a browser stack:
   --screenshot` is enough when nothing needs the DOM.
 - Never add a browser dependency to the repository: its manifest is part of
   the change you are verifying. Say in `summary` which Playwright you used, and
-  report a launch that fails both ways as the step's verdict describes.
+  report a launch that fails both ways as an unverified scenario with the exact
+  error.
 
 A probe you wrote gets ONE fix attempt; then fall back to the repository's own
 spec or record the scenario as unverified with the reason. A harness that is

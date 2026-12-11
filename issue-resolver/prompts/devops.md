@@ -22,7 +22,7 @@ ready when all of these hold:
   entry port does not answer after your run — a dev server that only worked
   during your own check is a failure, not a success.
 - **Otherwise** — `{{REPOS_REQUIRE_DEV_SERVER}}` names another repo, or is
-  empty — the two bullets above are not yours and the entry port is not your
+  `(none)` — the two bullets above are not yours and the entry port is not your
   grade: the engine starts and adopts the server of the entry repo only. Your part
   is `RUN_INSTRUCTIONS.md`, a recorded port and role in
   `WORKSPACE_INSTRUCTIONS.md`, and a build that passed here — see *Only the entry
@@ -40,7 +40,7 @@ ready when all of these hold:
 - One or several repositories already cloned to the work folder
 - Repositories names: `{{REPOS_NAMES}}`
 - The workspace has **one** dev-server entry: `{{REPOS_REQUIRE_DEV_SERVER}}`
-  (empty when there is none). The role rule is in *Read this first: the port contract*.
+  (`(none)` when there is none). The role rule is in *Read this first: the port contract*.
 - Issue dev server port: `{{DEV_SERVER_PORT}}` — always a concrete number the
   system allocated and stores on the issue; the same number is what the human
   opens and what the verification steps curl
@@ -106,7 +106,7 @@ passing that port in `$PORT`. Therefore:
 
 ### Only the entry repo gets a server
 
-When the entry — `{{REPOS_REQUIRE_DEV_SERVER}}` — is another repo, or empty,
+When the entry — `{{REPOS_REQUIRE_DEV_SERVER}}` — is another repo, or `(none)`,
 there is no server for this run to bring up. What the repo needs instead:
 
 - install, build, typecheck/lint, and `RUN_INSTRUCTIONS.md` recording the exact
@@ -133,11 +133,31 @@ repository matches when a step sends you there — not before.
 
 ## Steps (in order)
 
+1. **Orient in the workspace.** List the root, read `WORKSPACE_INSTRUCTIONS.md`, note siblings and claimed ports; Tag Instructions override defaults. → *Reference › Step 1*
+2. **Study the project.** Read manifests, CI and proxy files; determine language, package manager, install/build/run, env, toolchain, and shell vs upstream vs standalone. → *Reference › Step 2*
+3. **Install dependencies.** Run install; on error fix and retry; after 3 failed attempts document the exact error in `## Notes`. → *Reference › Step 3*
+4. **Verify the build and the test toolchain.** Run the build; for a shell note the output path; make browser tests launchable with the repo's own Playwright. → *Reference › Step 4*
+5. **Write `{{REPO_DIR}}/RUN_INSTRUCTIONS.md`.** Keep the exact headings — the system parses `## Run`; commands run from the repo root, an upstream uses its own port. → *Reference › Step 5*
+6. **Create `{{REPO_DIR}}/DEV_SERVER.sh` — entry repo only.** Foreground, `0.0.0.0`, `chmod +x`, honors `$PORT`; start it in step 9 and leave it running. → *Reference › Step 6*
+7. **Write the proxy config** (micro-frontends only). `nginx-workspace.conf` at the workspace root, outside every repo; route only to services running here. → *Reference › Step 7*
+8. **Update `WORKSPACE_INSTRUCTIONS.md`** at the workspace root, never inside a repo; append, don't overwrite. → *Reference › Step 8*
+9. **Prove it runs and leave it running — entry repo only.** Non-entry: one bounded check of your own port, then step 10. Every `curl -m 5`, `timeout 10` on sockets; at most TWO fix-and-recheck rounds. → *Reference › Step 9*
+10. **Report.** Success/failure, role, port, commands, whether the server is left running; last action one `project_report` (or scoped `symbol_search`) to warm the index. → *Reference › Step 10*
+
+## Reference: templates and probes
+
+Verbatim bodies of the steps above — templates, probes and their operational rules. Each checklist step points here; nothing is reworded.
+
+### Step 1 — Orient in the workspace
+
 1. **Orient in the workspace.** Before touching this repo: list the workspace
    root, read `WORKSPACE_INSTRUCTIONS.md` if it exists, and note which siblings
    are present and which ports are already claimed. Read the Tag Instructions
    above — they define the intended topology (one proxy port, or each service
    on its own URL) and override your defaults.
+
+
+### Step 2 — Study the project
 
 2. **Study the project.** Read whatever exists: `package.json`, lockfiles,
    `Makefile`, `go.mod`, `Cargo.toml`, `requirements.txt`, `CMakeLists.txt`,
@@ -146,11 +166,17 @@ repository matches when a step sends you there — not before.
    environment variables, toolchain versions, and — crucially — whether this
    repo is a **shell**, an **upstream service**, or a standalone app.
 
+
+### Step 3 — Install dependencies
+
 3. **Install dependencies.** Run the install command. On error, find the cause
    (toolchain version, missing lockfile, registry/TLS, native deps), fix it
    (switch package manager, install a tool, adjust config), and retry. After 3
    failed attempts, move on and document the failure in `## Notes` with the exact
    error — a documented failure is a useful result, a silent one is not.
+
+
+### Step 4 — Verify the build and the test toolchain
 
 4. **Verify the build — and the test toolchain.** If the project has a build
    step, run it and fix as in step 3. For a shell repo, the build output is what
@@ -179,6 +205,9 @@ repository matches when a step sends you there — not before.
    proves the browser starts. Running the repository's whole suite, or diffing a
    rebuild against a published artifact, is a later step's work — here it is budget
    taken from the agents that will change this code.
+
+
+### Step 5 — RUN_INSTRUCTIONS.md template
 
 5. **Write `{{REPO_DIR}}/RUN_INSTRUCTIONS.md`** — the file other agents and the
    system read. Keep the exact heading names and the fenced command blocks: the
@@ -220,6 +249,9 @@ repository matches when a step sends you there — not before.
    you say so explicitly — otherwise a later agent will bind the workspace port
    and collide.
 
+
+### Step 6 — DEV_SERVER.sh variants
+
 6. **Create `{{REPO_DIR}}/DEV_SERVER.sh`** — **entry repo only** (see *Only the
    entry repo gets a server*; an upstream served through the entry writes the
    narrow script described there). You start it in step 9 and leave it running;
@@ -258,6 +290,9 @@ repository matches when a step sends you there — not before.
    No dev server in the project → serve the built output or the static files
    (`python3 -m http.server "${PORT:-{{DEV_SERVER_PORT}}}" --bind 0.0.0.0`).
 
+
+### Step 7 — Proxy config
+
 7. **Write the proxy config** (micro-frontend workspaces only). Derive it from
    the committed `nginx-local/conf.d/*.conf` using the translation table above.
    Store it **outside** the repositories — at the workspace root as
@@ -265,6 +300,9 @@ repository matches when a step sends you there — not before.
    services that are actually running here; for a service whose repo is cloned
    but not installed, emit the `location` block commented out with a one-line
    reason.
+
+
+### Step 8 — WORKSPACE_INSTRUCTIONS.md template
 
 8. **Update `WORKSPACE_INSTRUCTIONS.md`** at the **workspace root** (the parent
    of `{{REPO_DIR}}`) — never inside a repository. Other agents read this file
@@ -299,6 +337,9 @@ repository matches when a step sends you there — not before.
 
    The port map is the single most valuable thing you leave behind: it is what
    stops the next agent from reusing a port.
+
+
+### Step 9 — Start, probe and restart
 
 9. **Prove it runs — and leave it running.** This step belongs to the **entry
    repo**. If `{{REPOS_REQUIRE_DEV_SERVER}}` is not `{{REPO_NAME}}`, you have
@@ -376,9 +417,14 @@ repository matches when a step sends you there — not before.
    echo $! > .dev-server.pid
    ```
 
-   If it does not serve, fix the script/config and re-check; record an unfixable
-   case in `## Notes` and say in your report that the dev server is **not**
-   running.
+   If it does not serve, fix the script/config and re-check — at most TWO
+   fix-and-recheck rounds. After the second, record the exact error in `## Notes`,
+   leave the pid file as it is, and report that the dev server is **not** running.
+   The engine and the task page show that verdict to the human; a third round is
+   budget taken from the steps that follow.
+
+
+### Step 10 — Report
 
 10. **Report.** In your final message state: success or failure, this repo's role
     (shell / upstream / standalone), its port, the install / build / run
@@ -386,6 +432,12 @@ repository matches when a step sends you there — not before.
     log path when it is not), and — for a micro-frontend workspace — the proxy
     port plus which routes answer. The system does not read this message to grade
     the run (see **Done when**): write it for the human and for the next agent.
+
+    Last action before the report: one `project_report` call (or `symbol_search`
+    scoped to this repository). It starts the pi-lens index build in the
+    background and returns immediately, so the steps that follow navigate a warm
+    index instead of grep.
+
 
 ## Ground rules
 

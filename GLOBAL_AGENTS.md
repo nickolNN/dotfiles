@@ -20,6 +20,11 @@
 
 ## Tools & execution
 
+- Use the tool built for the job before its shell equivalent: a dedicated tool
+  (navigation lens, CLI, MCP, `read`/`edit`) returns shaped, bounded output;
+  bash returns raw text you then pay to filter. Bash is the fallback when no
+  tool exists for the job, not the default. Before a shell command, name the
+  tool that owns this job — the map is the bullets below.
 - `bash` (rg/grep/find) plus `read` directly when the target is
   known — you can name the file, symbol, or pattern. pi-lens:
   `symbol_search` for identifier-ish queries, `project_report` /

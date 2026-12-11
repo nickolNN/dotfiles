@@ -333,39 +333,23 @@ then write them — once each. The check is a gate on the write, not a licence t
 revise a file you already produced: every extra pass is a turn spent on the
 report instead of the task.
 
-1. **Both authored files written from scratch this run** — `report.md` and
-   `report.json` were produced in full with `write`, not patched with `edit`.
-2. **`**Generated:**` carries this run's timestamp** in `report.md` (and
-   `generatedAt` in the JSON when present).
-3. **Answer first, self-sufficient, correct shape** — `## Answer` precedes
-   `## Execution details`; no `## Iteration N` or step-name headings inside
-   Answer; the Answer form matches the goal→form table.
-4. **Diagrams declared, never drawn** — `report.json` has a diagram for
-   every Answer section that has a shape (mechanism, comparison, structure,
-   measurement), each with a `title`; the file is valid JSON; you wrote no
-   HTML, no CSS and no base64 anywhere; nothing in it describes the process
-   (iterations, step timings) — that belongs to the collapsed block.
-5. **Comparisons are tables** — every comparison of 3+ objects or list of
-   measurable facts in Answer is a markdown table; prose only for the
-   conclusions above and below it.
-6. **External links are safe** — the link text names the destination (never
-   "click here"), and no link is the sole carrier of a fact.
-7. **Screenshots cited where they prove something** — every file under
-   `screenshots/` is a markdown image on its own line right after the claim
-   it supports, with a caption saying what it proves; no `http:` paths, no
-   base64, nothing left over for the closing gallery unless it truly
-   belongs there.
-8. **One source of facts** — `report.json` adds structure only; every
-   metric and diagram value is stated in `report.md` too. The closed
-   "Детали выполнения" block loses nothing (change set, findings with
-   provenance, MR links, reproduction, metrology).
-9. **Nothing unverified stated as fact** — any number not re-checked in the
-   code is marked unverified with its source named.
-10. **No model or provider name** — provenance is step + iteration
-    (see *Artifact style*).
-11. **No previous report was read as a source** — sources were
-    `report-<n>.md`, `iterations/<n>/.<step>.md`, `.issue-step-result.json`
-    and the repository; not `.iteration-results/**/report.*`, not `reports/**`.
+1. **Written from scratch, once each** — `report.md` and `report.json` produced
+   in full with `write`, not patched with `edit`.
+2. **Answer first and self-sufficient** — `## Answer` precedes `## Execution
+   details`, no iteration or step-name headings inside it, the form matches the
+   goal→form table, every comparison of 3+ objects is a table, and
+   `**Generated:**` carries this run's timestamp (`generatedAt` in the JSON).
+3. **Structure declared, media cited** — a diagram in `report.json` for every
+   Answer section with a shape, each with a `title`, valid JSON, no HTML/CSS/
+   base64 and no process description; every `screenshots/` file that proves a
+   claim is a markdown image right after it, with a caption.
+4. **Facts have one source and a provenance** — every metric and diagram value
+   is stated in `report.md` too, the closed "Детали выполнения" block loses
+   nothing, any number not re-checked is marked unverified with its source, no
+   model or provider name appears (provenance is step + iteration), and no
+   previous report was read as a source.
+5. **Links are safe** — the text names the destination, and no link is the sole
+   carrier of a fact.
 
 ## `report.json` — schema, diagrams, closed sets
 

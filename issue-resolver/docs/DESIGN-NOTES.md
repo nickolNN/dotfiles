@@ -1217,5 +1217,99 @@ The tester's body keeps the inventory, the mock/credentials rule and the stoppin
 conditions and points at the fragment for the driving itself. Measured on the
 assembled prompts: the fragment is 4 821 chars — test 25 623 → 26 090 (its inline
 copy removed), resolve 16 465 → 21 302, `ir-worker` 1 942 → 6 763. Resolve and
-devops pay for rules they use less often than the tester does; a shorter variant
-for them is a separate decision, not part of this change.
+devops paid for rules they use less often than the tester does; §16 records the
+shorter variant that decision produced.
+
+## 16. Tool ladder, verification scope, return shape (grilling, 2026-12-11)
+
+Five rounds of grilling settled where each rule lives and what it says. The
+decisions, with the measurements that drove them:
+
+- **The principle is global, the ladder is container-wide.** `GLOBAL_AGENTS.md`
+  → *Tools & execution* carries the abstract rule: the tool that owns the job
+  before its shell equivalent, because a dedicated tool returns shaped, bounded
+  output while bash returns raw text you then pay to filter. The concrete ladder
+  — typecheck, then lint with autofix on the files you touched, then the tests
+  covering those files — lives in `CONTAINER_AGENTS.md`, which the image copies
+  to `/home/agent/AGENTS.md`. pi loads context files from the working directory
+  and every parent (`docs/configuration.md`), and no spawn passes
+  `--no-context-files`, so every agent in the container receives it: steps,
+  their children, and the human's own session — but never the host. Durability
+  is the same chain the global file uses: git-tracked source, `COPY` in the
+  Dockerfile, and a `docker cp` overlay in both `spawn-pi-agent.sh` and
+  `attach.sh`, so an edit reaches a reused container without a rebuild. The full
+  toolchain snapshot stays in the `container-environment` skill; the Dockerfile
+  is authoritative. Honest toolchain fact the ladder states: `eslint_d`,
+  `stylelint` and `golangci-lint` are global; `tsc`, `eslint`, `prettier`,
+  `stylua`, `golines`, `ruff`, `biome`, `oxlint` are not — they come from the
+  repository through `npx`, and `tsc --noEmit` is project-wide, so it runs once
+  at the end rather than per file.
+- **Verification is scoped; the full suite belongs to `test`.** The old line
+  "Verify your own change: build/tests/typecheck" named neither scope nor order.
+  Across all recorded DS+KOS resolve sessions, 274 of 552 suite runs were
+  whole-suite (211 globs, 60 `npm test`/coverage, 3 bare) against 278 scoped,
+  and N workers running one suite at once is N× the wait on a shared machine.
+  Every resolve role — single, stage worker, solo, lead, final — now names the
+  ladder, the scoped selection (named files or the runner's related-test mode),
+  and whose the full suite is. The single-mode body also carries a completion
+  criterion tied to the brief and the TDD rule.
+- **A child's return is an index, not a second copy.** Measured returns:
+  review's children averaged 22 953 chars (max 140 509) against an 8 000 rule
+  they already had; resolve's averaged 8 469. The 140 509 return was four child
+  reports plus a 368-char provider error — not an error dump, as first thought,
+  so there was nothing to clip. The fix is structural: one line per item
+  (`file:line` — verdict — a quote ≤200 chars), no prose sections, and a 6 000
+  ceiling for `ir-worker`. A compression cap that pushes detail into a file the
+  parent must open was rejected: it costs twice and invites contradiction
+  between the summary and the file.
+- **The lenses are a trigger, and the cold cache is stated.** Zero navigation
+  lens calls in all recorded sessions; the only two lens calls ever were
+  `lens_diagnostics`, both `unavailable`. A cold index answers
+  `available: false` and starts a background build, so `lens.md` now says to
+  retry once instead of walking away to grep, and devops warms the index with
+  one `project_report` as its last action before the report.
+- **Review's substitution ban was wider than its purpose.** The guard blocked
+  every `$(…)`, so collecting a file list for a linter cost two turns. The inner
+  command is now classified by the same rules as a top-level command: inspection
+  passes, execution stays blocked, nested substitution stays blocked. The
+  prompt's inspector list is synced with the code (`rev-parse`, `basename`,
+  `stat`, `jq`, …); `xxd` is allowed by the code but not named in the prompt —
+  it is not installed in this container.
+- **DevOps failures are bounded and visible.** Two fix-and-recheck rounds, then
+  the exact error in `## Notes` and an explicit "not running" report; the task
+  page shows that state where the port would be, instead of silence. Empty
+  `{{REPOS_NAMES}}` / `{{REPOS_REQUIRE_DEV_SERVER}}` render as `(none)`, not
+  empty backticks.
+- **Driving rules are sized to the role.** `browser-driving-brief.md` goes to
+  resolve, its staged roles and devops; the full fragment stays with `test` and
+  the children whose tool selection allows a browser. The dead-end wording
+  "as the step's verdict describes" (devops has no verdict contract) became
+  "an unverified scenario with the exact error" in both variants.
+- **`bash` has no default timeout** (pi's tool schema) and its output streams
+  into the stall watchdog, so a long suite runs in the foreground with a
+  progress reporter. `capabilities.md` states it; background plus `sleep N;
+  tail` is for a process that must outlive the call. Measured before: 1 037 s of
+  sleep across 37 calls, 24 `sleep N; peek` cycles.
+- **The output contract comes last.** `buildStepPrompt` appended the contract
+  before the step fragments, so review's method (`review-standards.md`) landed
+  after the JSON schema it must satisfy. Body → fragments → contract now.
+
+Withdrawn after measurement, recorded so they do not return as "unfinished":
+
+- *pr inline → skill call*: the user reversed it — the step needs that context
+  anyway and reads the skill regardless. `PR_SKILL_PATHS` stays.
+- *refine's "124-line brief template"*: there is no template. Those lines are
+  §3 sizing and §4 brief rules — the step's decision contract — and the `refine`
+  skill already points at them instead of copying them.
+- *severity-routing dup in `output-findings.md`*: `severity.md` is a fragment of
+  review and test only; resolve gets `output-findings.md` without it, so that
+  sentence is resolve's only source for the blocking levels.
+- *children's extension economy* (~15k tokens of baseline context, 524 MB per
+  spawn): deferred until the delegation change is measured. `--no-extensions`
+  removes built-in tools, so it needs a design, not a flag.
+
+Measured on the assembled prompts, before → after: resolve 22 035 → 20 343,
+devops 34 651 → 32 544, report 32 583 → 31 898, the five staged roles
+−2 023…−2 218 each; review 25 664 → 26 668 (inspector list + substitution rule),
+and the shared fragments add 320–612 to every other step. Corpus total
+285 557 → 274 150 chars (−11 407, −4.0 %).

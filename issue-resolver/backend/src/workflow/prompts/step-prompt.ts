@@ -173,7 +173,7 @@ function refineAutonomousBlock(): string {
 /** Fragments a step reads on top of its body: the severity ladder is not resolve's job. */
 const STEP_FRAGMENTS: Partial<Record<PipelineStep, string[]>> = {
   [PipelineStep.refine]: ['lens.md'],
-  [PipelineStep.resolve]: ['lens.md', 'resolve-tdd.md', 'browser-driving.md'],
+  [PipelineStep.resolve]: ['lens.md', 'resolve-tdd.md', 'browser-driving-brief.md'],
   [PipelineStep.review]: ['lens.md', 'severity.md', 'review-standards.md'],
   [PipelineStep.test]: ['lens.md', 'severity.md', 'browser-driving.md'],
 };
@@ -265,10 +265,10 @@ export function buildStepPrompt(input: StepPromptInput): string {
   const previousOutcome = previousOutcomeBlock(input.previousOutcome);
   if (previousOutcome) lines.push('', previousOutcome);
 
-  lines.push('', outputContract(input.step, input.workingDir));
-  return withSharedFragments(
+  const withFragments = withSharedFragments(
     lines.join('\n'),
     input.step,
     STEP_FRAGMENTS[input.step] ?? [],
   );
+  return [withFragments, outputContract(input.step, input.workingDir)].join('\n\n');
 }

@@ -49,7 +49,7 @@ export interface WorkerSummary {
 /** Only the agents that write a stage outcome file read it. */
 const STAGE_FRAGMENTS = ['stage-outcome.md'];
 
-const RESOLVE_FRAGMENTS = ['lens.md', 'resolve-tdd.md', 'browser-driving.md'];
+const RESOLVE_FRAGMENTS = ['lens.md', 'resolve-tdd.md', 'browser-driving-brief.md'];
 
 function stageValues(
   input: StagePromptInput,

@@ -31,7 +31,8 @@ Stage {{STAGE_INDEX}} task: {{STAGE_TASK}}
 1. Integrate the workers' changes for YOUR stage and resolve the conflicts
    between them (two workers in one file, mismatched interfaces).
 2. Close the gaps of your stage: whatever no worker owned is yours.
-3. Verify the integrated stage result: build/tests/typecheck over the whole
-   stage change.
+3. Verify the integrated stage result in the order the tools fail: typecheck, lint
+   with autofix, then the tests covering the whole stage change (the ladder is in
+   the container toolchain rules). The full suite is the `test` step's.
 
 Leave `.issue-step-result.json` to the final lead.

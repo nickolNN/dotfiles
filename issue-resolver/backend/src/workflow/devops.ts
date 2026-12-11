@@ -91,8 +91,8 @@ export function renderDevOpsPrompt(
     TAG_INSTRUCTIONS: tagInstructions?.trim()
       ? `\n## Tag Instructions (workspace-level)\n\n${tagInstructions.trim()}\n`
       : '',
-    REPOS_NAMES: reposNames ?? '',
-    REPOS_REQUIRE_DEV_SERVER: reposRequireDevServer ?? '',
+    REPOS_NAMES: reposNames?.trim() || '(none)',
+    REPOS_REQUIRE_DEV_SERVER: reposRequireDevServer?.trim() || '(none)',
     REPOS_INSTRUCTIONS: buildReposInstructions(reposInstructions),
     CACHED_INSTRUCTIONS: cachedInstructions?.trim()
       ? cachedInstructions.trim()
@@ -136,7 +136,7 @@ export function loadDevOpsPrompt(
   return withSharedFragments(
     routing ? `${body}\n\n${routing}` : body,
     PipelineStep.devops,
-    ['browser-driving.md'],
+    ['browser-driving-brief.md'],
   );
 }
 

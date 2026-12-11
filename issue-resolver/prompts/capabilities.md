@@ -31,6 +31,11 @@ that can sit on an open socket, a log follow or a browser goes behind `timeout 1
 A call that never returns does not fail — it freezes the run, and a frozen run
 delivers nothing.
 
+**A long run is not a background job.** The `bash` tool has no default timeout and
+streams output while it runs, so a suite or a build goes in the foreground with a
+progress reporter. Background plus `sleep N; tail` is for a process that must
+outlive the call — a dev server — not for a command you are waiting on.
+
 **Web search** — the `web-search` MCP server is available in this session. Use it
 before guessing: library docs, API signatures, an error message you have not
 seen, the convention a framework actually documents. Searching is cheap; a

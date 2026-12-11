@@ -492,6 +492,10 @@ COPY --chown=agent:agent pi/ /tmp/pi-config/
 # symlink and `COPY pi/` restores it over any file we put there. Stage it
 # separately and overwrite the symlink in the finalize step below.
 COPY --chown=agent:agent GLOBAL_AGENTS.md /tmp/GLOBAL_AGENTS.md
+# Container-wide rules: pi loads context files from the working directory and
+# every parent, so /home/agent/AGENTS.md reaches every agent in this container
+# (pipeline steps and their children included) and never the host.
+COPY --chown=agent:agent CONTAINER_AGENTS.md /home/agent/AGENTS.md
 COPY --chown=agent:agent nvim/ /home/agent/.config/nvim/
 COPY --chown=agent:agent agent-skills/ /home/agent/.agents/skills/
 

@@ -351,6 +351,13 @@ if [ -d "${SKILLS_DIR}" ]; then
   docker cp "${SKILLS_DIR}/." "${CONTAINER}:/home/agent/.agents/skills/"
 fi
 
+# Same reason for the container-wide rules file: baked at build time, but an
+# edit in the repo must reach a reused container without a rebuild.
+CONTAINER_AGENTS="${SCRIPT_DIR}/../CONTAINER_AGENTS.md"
+if [ -f "${CONTAINER_AGENTS}" ]; then
+  docker cp "${CONTAINER_AGENTS}" "${CONTAINER}:/home/agent/AGENTS.md"
+fi
+
 # The image snapshots pi/extensions/subagent as COPIES, so a repo edit to the
 # extension stays invisible until a rebuild: the step agent runs stale code
 # while the prompts already name children only the new code knows. Link the

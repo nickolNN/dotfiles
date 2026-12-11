@@ -1,5 +1,10 @@
 ## Read code with the lenses, not with grep
 
+Before you grep code, name the lens that owns the question — each bullet below is
+a trigger. A cold index answers `available: false` and starts a background build:
+retry the same call once after doing other work, then decide. One cold answer is
+not a verdict on the tool.
+
 - **A name you know** — `symbol_search` (ranked; `file:`/`ext:`/`-file:` filters),
   then `read_symbol` for that one body.
 - **No name yet** — `project_report` ranks the hubs and names the entry points;

@@ -28,6 +28,8 @@ Stage {{STAGE_INDEX}} task: {{STAGE_TASK}}
 ## Your job
 
 1. Do the stage task above — the whole stage is yours.
-2. Verify your stage result: build/tests/typecheck over the stage change.
+2. Verify your stage result in the order the tools fail: typecheck, lint with
+   autofix on the files you touched, then the tests covering the stage change
+   (the ladder is in the container toolchain rules). The full suite is the `test` step's.
 
 Leave `.issue-step-result.json` to the final lead.

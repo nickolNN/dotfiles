@@ -31,8 +31,9 @@ the files are the truth.
    (interfaces that drifted, duplicated work, a stage that assumed another's
    result).
 2. Close the gaps: whatever no stage owned is yours.
-3. Verify the integrated result end to end: build/tests/typecheck over the WHOLE
-   change.
+3. Verify the integrated result end to end in the order the tools fail: typecheck,
+   lint with autofix, then the tests covering the WHOLE change (the ladder is in
+   the container toolchain rules). The full suite is the `test` step's.
 4. Produce the deliverable described above (when the task asks for one).
 5. Decide the FINAL verdict and submit it as the output contract describes:
    `pass` only when the integrated change meets the task; `fail` with

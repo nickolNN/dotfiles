@@ -45,7 +45,7 @@ describe('buildStepPrompt', () => {
     expect(text.toLowerCase()).toContain('commit');
     expect(text.toLowerCase()).toContain('push');
     expect(text).toContain('/workspaces/issue-1/app');
-    expect(text).toContain('build/tests/typecheck');
+    expect(text).toContain('the tests covering');
     expect(text).not.toContain(
       'running build, test, commit, or push is forbidden',
     );
@@ -919,7 +919,7 @@ describe('staged prompts', () => {
     expect(text).toContain('Sub-task 2 of 2: backend');
     expect(text).toContain('.issue-stage-1-worker-2.json');
     expect(text).not.toContain('.issue-step-result.json');
-    expect(text).toContain('build/tests/typecheck');
+    expect(text).toContain('the tests covering');
     expect(text).toContain('Commit/push are FORBIDDEN');
     expect(text).toContain('stage coordinator');
     expect(text).toContain('read their outcome files');
@@ -1353,15 +1353,15 @@ describe('buildStepPrompt — report агент (E18–E21)', () => {
     expect(text).toMatch(/previous report is never a source/i);
     expect(text).toMatch(/iteration-results\/\*\*\/report/);
     expect(text).toMatch(/reports\/\*\*/);
-    expect(text).toMatch(/No previous report was read as a source/);
+    expect(text).toMatch(/no\s+previous report was read as a source/i);
 
     expect(text).toContain('Final self-check');
     const checklistAt = text.indexOf('## Final self-check');
     const outputAt = text.indexOf('## Output: `.issue-step-result.json`');
     expect(checklistAt).toBeGreaterThan(outputAt);
-    expect(text).toMatch(/Both authored files written from scratch this run/);
-    expect(text).toMatch(/Diagrams declared, never drawn/);
-    expect(text).toMatch(/Screenshots cited where they prove something/);
+    expect(text).toMatch(/Written from scratch, once each/);
+    expect(text).toMatch(/Structure declared, media cited/);
+    expect(text).toMatch(/markdown image right after it/);
     expect(text).not.toMatch(/grep -c 'target="_blank"'/);
     expect(text).not.toMatch(/Budget respected/);
   });

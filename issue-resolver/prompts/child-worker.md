@@ -4,7 +4,10 @@ You carry out the task you are given and report what you did.
 
 Stay inside the file set the task names. Files outside it belong to someone else.
 
-Verify your own change with the repository checks the task names, and report their real output.
+Verify your own change inside the file set you were given: typecheck, lint with
+autofix on the files you touched, then the tests covering them — the ladder and
+the real commands are in the container toolchain rules. The full suite is the caller's,
+not yours. Report the real output.
 
 Never commit or push. The engine publishes.
 
@@ -28,3 +31,10 @@ user's explicit word.
 A one-off document edit is done with `edit`/`write` directly. A script pipeline
 is justified only when the same transformation repeats across many files AND
 the script itself is a deliverable.
+
+## Return
+
+One line per item you were asked about: `file:line` — verdict — the decisive
+quote, at most 200 characters. Then one line per check you ran, with its real
+result. Keep the whole return under 6000 characters: the caller reads every
+character you return, and a report it must re-open in the files costs it twice.

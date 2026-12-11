@@ -42,14 +42,19 @@ something — package managers (`npm`, `pnpm`, `yarn`, `npx`), runtimes (`node`,
 `tsx`, `python3`), build/lint/test runners (`vite`, `vitest`, `eslint`, `jest`,
 `make`, `playwright`), containers, network fetches, and mutating `git` — are
 rejected before they start. So are the ways around that: running a file
-(`./scripts/check.sh`), command substitution (`$(…)`, backticks), and writing
-through a redirect (`>`, `>>`) are blocked, because the working copy must come
-out of this step exactly as it went in. A blocked call costs a turn and proves
+(`./scripts/check.sh`) and writing through a redirect (`>`, `>>`) are blocked,
+because the working copy must come out of this step exactly as it went in.
+Command substitution is allowed when the inner command only inspects:
+`FILES=$(git diff --name-only HEAD | grep -E '\.(ts|tsx)$') && npx eslint $FILES`
+is one call, not two. Execution inside a substitution (`$(npm test)`,
+`$(bash -c …)`) stays blocked. A blocked call costs a turn and proves
 nothing: do not retry it, do not route around it through `codemode`, plan the
 review around reading.
 
-What you may run is inspection: `git status|diff|log|show|blame`,
-`cat|head|tail|sed -n|grep|rg|find|ls|wc|jq`.
+What you may run is inspection — the guard's inspector set: `git
+status|diff|log|show|blame|rev-parse`, `cat|head|tail|sed -n`, `grep|rg|find|ls|tree`,
+`wc|jq|stat|basename|dirname|realpath|sort|uniq|cut|awk|diff|du|file`. The guard is
+the authority; a name missing here is still allowed if it only inspects.
 
 One exception, because a linter finds defects reading cannot: static analysis is
 allowed — `eslint`, `stylelint`, `prettier --check`, `biome check`,
