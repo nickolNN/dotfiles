@@ -760,9 +760,13 @@ URL afterwards.
 - `write`/`edit` stay open — the report and narrative are the deliverable.
   Inspection stays open (`git status|diff|log|show|blame`,
   `cat|grep|sed -n|find|ls|wc|jq`) because the reviewer reads whole files.
-- The ways around a first-word check are closed: running a file by path, command
-  substitution (`$(…)`, backticks, `<(`), redirection into anything but `/dev/null`
+- The ways around a first-word check are closed: running a file by path,
+  redirection into anything but `/dev/null`
   or `/tmp`, and git config injection (`-c`, `--config-env`, `--exec-path`, `!`).
+  Command substitution is judged by its inner command **and position** (§16):
+  inspection in argument or assignment position passes, command-head position
+  stays blocked (it would reopen the first-word bypass), as do nesting and
+  process substitution (`<(`, `>(`).
   Single-quoted text is stripped before the substitution test and both quote kinds
   before the redirect test. Segments split on `;` `|` `&&` `||` only **outside**
   quotes — splitting inside quotes turned `grep -E "a|b"` into a script named `b`.
@@ -1274,7 +1278,11 @@ decisions, with the measurements that drove them:
   in argument or assignment position passes; execution inside, nesting, process
   substitution (`<(…)`) and a substitution in command-head position stay blocked
   — head position would reopen the first-word bypass (`$(echo npm) test`, or a
-  legal scratch write plus `$(cat /tmp/x)`). The
+  legal scratch write plus `$(cat /tmp/x)`). Escaped `\$(…)` is a literal, per
+  bash semantics, and an unclosed delimiter fails closed. The scanner's
+  cyclomatic complexity (23) is a recorded advisory, not a defect: a quote-state
+  scanner branches per delimiter, the same shape as the existing `segments()`;
+  splitting it would hide the state machine rather than simplify it. The
   prompt's inspector list is synced with the code (`rev-parse`, `basename`,
   `stat`, `jq`, …); `xxd` is allowed by the code but not named in the prompt —
   it is not installed in this container.
