@@ -73,10 +73,13 @@ When the check needs a browser stack:
   running `node:test` has none, and that is not a defect — use the Playwright
   the image already ships instead of adding a dependency to the repo:
   `playwright screenshot --full-page <url> <file>` from `PATH` for a picture,
-  or `NODE_PATH=/opt/bun/install/global/node_modules node -e '…'` when you need
-  the module itself for DOM assertions. Browsers are in `/opt/ms-playwright`
+  or `NODE_PATH=$(npm root -g) node -e '…'` when you need the module itself
+  for DOM assertions. Browsers are in `/opt/ms-playwright`
   (`PLAYWRIGHT_BROWSERS_PATH` is already set), and `chromium --headless
-  --screenshot` is enough when nothing needs the DOM.
+  --screenshot` is enough when nothing needs the DOM. The image also ships
+  `puppeteer` on the system Chromium (`PUPPETEER_EXECUTABLE_PATH` is set);
+  its default launch dies with `No usable sandbox!` — launch with
+  `args: ['--no-sandbox']`.
 - Never add a browser dependency to the repository: its manifest is part of
   the change you are verifying. Say in `summary` which Playwright you used, and
   report a launch that fails both ways as an unverified scenario with the exact

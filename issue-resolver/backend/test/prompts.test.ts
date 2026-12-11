@@ -1213,7 +1213,8 @@ describe('prompt hygiene — роль видит всё, что нужно им�
     const text = prompt('test');
 
     expect(text).toContain('playwright screenshot --full-page');
-    expect(text).toContain('NODE_PATH=/opt/bun/install/global/node_modules');
+    expect(text).toContain('NODE_PATH=$(npm root -g)');
+    expect(text).toContain("args: ['--no-sandbox']");
     expect(text).toContain('/opt/ms-playwright');
     expect(text).toContain('pw-browsers.sh');
     expect(text).not.toContain("Never borrow Playwright");

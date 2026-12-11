@@ -47,8 +47,10 @@ survive has to live in the workspace or the sessions/skills volumes.
 - browser automation: MCP web tools first (websearch/webfetch), then
   `agent-browser` (system Chromium) as the fallback; playwright
   (chromium/firefox/webkit), puppeteer (shares the system Chromium via
-  `PUPPETEER_EXECUTABLE_PATH`). Browsers exist only for the Playwright
-  version baked into the image (`PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright`,
+  `PUPPETEER_EXECUTABLE_PATH`). Puppeteer's default launch dies with
+  `No usable sandbox!` in the container — pass `args: ['--no-sandbox']`;
+  playwright and agent-browser launch as-is. Browsers exist only for the
+  Playwright version baked into the image (`PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright`,
   plus build-time aliases), so a repo pinning another version fails on
   `browserType.launch: Executable doesn't exist at /opt/ms-playwright/<…>`.
   In an issue-resolver workspace, run
