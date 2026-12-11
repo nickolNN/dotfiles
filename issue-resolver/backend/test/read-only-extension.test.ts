@@ -148,6 +148,7 @@ describe('read-only guard: шаблон поиска не превращаетс
     'npx tsc --noEmit > /tmp/tsc.out 2>&1; echo done',
     'echo hi > /tmp/scratch',
     'npx tsc --noEmit 2>&1 | tee /tmp/tsc.out',
+    'echo $(date) > /tmp/x',
   ])('/tmp — не мутация рабочей копии: %s', (command) => {
     expect(readOnlyViolation(command)).toBeNull();
   });
@@ -164,7 +165,7 @@ describe('read-only guard: шаблон поиска не превращаетс
   it.each([
     ["rg -n 'a|b' . | npm test", 'npm test'],
     ["rg -n 'x' .; npx vitest run", 'npx vitest run'],
-    ['echo $(date) > /tmp/x', 'command substitution'],
+    ['echo $(npm test) > /tmp/x', 'npm test'],
     ['npx tsc --noEmit > src/out.txt', 'write to src/out.txt'],
     ["sed -i 's/a/b/' src/app.ts", 'sed -i'],
   ])('кавычки не открывают обход: %s', (command, expected) => {
@@ -177,6 +178,65 @@ describe('read-only guard: шаблон поиска не превращаетс
       expect(readOnlyViolation(command)).not.toBeNull();
     },
   );
+});
+
+describe('read-only guard: подстановка с чтением внутри', () => {
+  it.each([
+    "FILES=$(git diff --name-only HEAD | grep -E '\\.(ts|json|md)$') && npx eslint $FILES",
+    'echo $(wc -c < $f)',
+    'echo $(basename $f)',
+    'echo $(git -C $r rev-parse --short HEAD)',
+    'echo `basename $f`',
+    'echo `git -C $r rev-parse --short HEAD`',
+    'cat $(find src -name "*.ts")',
+    'echo "x$(wc -l < src/app.ts)"',
+    "echo '$(npm test)'",
+  ])('пропускает чтение внутри подстановки: %s', (command) => {
+    expect(readOnlyViolation(command)).toBeNull();
+  });
+
+  it.each([
+    'echo $(npm test)',
+    'echo $(bash -c "npm test")',
+    'echo $(sh -c "x")',
+    'echo $(node -e "1")',
+    'echo $(curl http://localhost:5100/)',
+    'echo `npm test`',
+    'echo $(echo $(date))',
+    'echo $(echo `date`)',
+    'echo $(git checkout x)',
+    'echo $(git commit -m x)',
+    'echo $(git -c alias.x=!npm status)',
+    'echo $(sed -i s/a/b/ f)',
+    'echo $(find . -delete)',
+    'echo $(cat f > src/out.txt)',
+    'diff <(git show HEAD:src/app.ts) src/app.ts',
+    'echo $(unclosed',
+  ])('блокирует исполнение внутри подстановки: %s', (command) => {
+    expect(readOnlyViolation(command)).not.toBeNull();
+  });
+
+  it.each([
+    ['echo $(git checkout x)', 'git checkout'],
+    ['echo $(git commit -m x)', 'git commit'],
+    ['echo $(git -c alias.x=!npm status)', 'git config injection'],
+    ['echo $(sed -i s/a/b/ f)', 'sed -i'],
+    ['echo $(cat f > src/out.txt)', 'write to src/out.txt'],
+    ['echo $(echo $(date))', 'command substitution'],
+  ])('причина блокировки — как у обычной команды: %s', (command, expected) => {
+    expect(readOnlyViolation(command)).toBe(expected);
+  });
+
+  it.each([
+    '$(basename $f)',
+    '$(echo npm) test',
+    'echo ok && $(git rev-parse HEAD)',
+    'sudo $(basename f)',
+    "echo 'npm test' > /tmp/x && $(cat /tmp/x)",
+    '$(echo np)m test',
+  ])('подстановка на месте команды остаётся блокировкой: %s', (command) => {
+    expect(readOnlyViolation(command)).toBe('command substitution');
+  });
 });
 
 describe('read-only guard: запись результата остаётся', () => {

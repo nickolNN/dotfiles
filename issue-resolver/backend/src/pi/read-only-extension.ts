@@ -227,6 +227,8 @@ const MUTATING_LINT_ARG = /^--(fix|write|apply|update)(=|$)|^-w$|^--fmt$|^fmt$/;
 
 const SUBSTITUTION = /\$\(|<\(|>\(|`/;
 
+const SUBSTITUTION_PLACEHOLDER = '\u0000';
+
 const REDIRECTION = /(>>?)\s*([^\s;&|]+)/g;
 
 const HARMLESS_TARGET = /^\/dev\/(null|stdout|stderr|fd\/\d+)$/;
@@ -398,9 +400,93 @@ function isHarmlessTarget(target: string): boolean {
 }
 
 
+function closingParen(command: string, start: number): number {
+  let depth = 1;
+  let quote: string | null = null;
+  for (let index = start; index < command.length; index += 1) {
+    const char = command[index] ?? '';
+    if (quote !== null) {
+      if (char === '\\' && quote === '"') index += 1;
+      else if (char === quote) quote = null;
+      continue;
+    }
+    if (char === "'" || char === '"') {
+      quote = char;
+      continue;
+    }
+    if (char === '(') depth += 1;
+    if (char === ')') {
+      depth -= 1;
+      if (depth === 0) return index;
+    }
+  }
+  return -1;
+}
+
+function substitutionInnerViolation(inner: string): string | null {
+  const withoutSingleQuotes = inner.replace(/'[^']*'/g, "''");
+  if (SUBSTITUTION.test(withoutSingleQuotes)) return 'command substitution';
+  return readOnlyViolation(inner);
+}
+
+function resolveSubstitutions(command: string): {
+  text: string;
+  violation: string | null;
+} {
+  let text = '';
+  let index = 0;
+  let quote: string | null = null;
+  while (index < command.length) {
+    const char = command[index] ?? '';
+    if (quote !== null && char === quote) {
+      quote = null;
+      text += char;
+      index += 1;
+      continue;
+    }
+    if (char === '\\' && quote !== "'" && index + 1 < command.length) {
+      text += char + (command[index + 1] ?? '');
+      index += 2;
+      continue;
+    }
+    if (quote === null && (char === "'" || char === '"')) {
+      quote = char;
+      text += char;
+      index += 1;
+      continue;
+    }
+    if (quote === "'") {
+      text += char;
+      index += 1;
+      continue;
+    }
+    const backtick = char === '`';
+    const dollarParen = char === '$' && command[index + 1] === '(';
+    if (backtick || dollarParen) {
+      const innerStart = index + (backtick ? 1 : 2);
+      const end = backtick
+        ? command.indexOf('`', innerStart)
+        : closingParen(command, innerStart);
+      if (end === -1) return { text, violation: 'command substitution' };
+      const violation = substitutionInnerViolation(
+        command.slice(innerStart, end),
+      );
+      if (violation !== null) return { text, violation };
+      text += SUBSTITUTION_PLACEHOLDER;
+      index = end + 1;
+      continue;
+    }
+    if ((char === '<' || char === '>') && command[index + 1] === '(') {
+      return { text, violation: 'command substitution' };
+    }
+    text += char;
+    index += 1;
+  }
+  return { text, violation: null };
+}
+
 function redirectViolation(segment: string): string | null {
   const withoutSingleQuotes = segment.replace(/'[^']*'/g, "''");
-  if (SUBSTITUTION.test(withoutSingleQuotes)) return 'command substitution';
   const withoutQuotes = withoutSingleQuotes.replace(/"[^"]*"/g, '""');
   for (const match of withoutQuotes.matchAll(REDIRECTION)) {
     const target = match[2] ?? '';
@@ -414,6 +500,9 @@ function segmentViolation(segment: string): string | null {
   if (redirect !== null) return redirect;
   const command = commandOf(segment);
   if (command === null) return null;
+  if (command.name.includes(SUBSTITUTION_PLACEHOLDER)) {
+    return 'command substitution';
+  }
   for (const rule of BASH_RULES) {
     const verdict = rule(command);
     if (verdict !== undefined) return verdict;
@@ -461,7 +550,9 @@ function segments(command: string): string[] {
 }
 
 export function readOnlyViolation(command: string): string | null {
-  for (const segment of segments(command)) {
+  const resolved = resolveSubstitutions(command);
+  if (resolved.violation !== null) return resolved.violation;
+  for (const segment of segments(resolved.text)) {
     const violation = segmentViolation(segment);
     if (violation !== null) return violation;
   }
