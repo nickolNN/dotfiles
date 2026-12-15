@@ -4,12 +4,11 @@ set -euo pipefail
 # ── Usage ────────────────────────────────────────────────────────
 usage() {
   cat <<EOF
-Usage: spawn-pi-agent.sh [-p HOST:GUEST]... [--network-host] [--room NAME] [--recreate] [FOLDER]
+Usage: spawn-pi-agent.sh [-p HOST:GUEST]... [--network-host] [--recreate] [FOLDER]
 
-  FOLDER       Path to derive room name from (default: \$PWD)
+  FOLDER       Path whose basename becomes the notification label (default: \$PWD)
   -p HOST:GUEST  Publish host:container port (bare PORT ≡ PORT:PORT). Repeatable.
   --network-host  Use host network (all container ports exposed, no -p needed).
-  --room NAME  Override room name (default: folder basename).
   --recreate  Destroy and recreate the container now, even without a detected
               change. The only way a launch kills agents running inside.
 
@@ -21,8 +20,7 @@ EOF
   exit 1
 }
 
-# Launch pi agent in the dotfiles-agent container, connected to a
-# default room named after the given folder.
+# Launch pi agent in the dotfiles-agent container for the given folder.
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 IMAGE="dotfiles-agent"
@@ -31,7 +29,6 @@ IMAGE="dotfiles-agent"
 USER_PORTS=()
 NETWORK_HOST=false
 RECREATE=false
-ROOM_OVERRIDE=""
 FOLDER=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -46,10 +43,6 @@ while [ $# -gt 0 ]; do
   --recreate)
     RECREATE=true
     shift
-    ;;
-  -r | --room)
-    ROOM_OVERRIDE="$2"
-    shift 2
     ;;
   -*)
     usage
@@ -69,7 +62,7 @@ if [ "${NETWORK_HOST}" = true ] && [ ${#USER_PORTS[@]} -gt 0 ]; then
 fi
 
 FOLDER="$(realpath "${FOLDER:-$PWD}")"
-ROOM="${ROOM_OVERRIDE:-$(basename "$FOLDER")}"
+LABEL="$(basename "$FOLDER")"
 # Per-directory container name — never steals/kills another folder's container.
 CONTAINER="$(bash "${SCRIPT_DIR}/container-name.sh" "${FOLDER}")"
 
@@ -247,12 +240,11 @@ create_container() {
   # `git config --global protocol.version 2`) -> OCI "not a directory".
   [ -f "${HOME}/.gitconfig" ] && MOUNTS+=(-v "${HOME}/.gitconfig:/home/agent/.gitconfig:ro")
   [ -d "${HOME}/.ssh" ] && MOUNTS+=(-v "${HOME}/.ssh:/home/agent/.ssh:ro")
-  # Sessions and long-term memory are both one shared volume per name, so
-  # every room's agent sees the same history and the same brain. The image
-  # pre-creates both dirs so a fresh volume is seeded agent-owned.
+  # Sessions and long-term memory are one shared volume each: every container
+  # shares the sessions/memory volumes. The image pre-creates both dirs so a
+  # fresh volume is seeded agent-owned.
   MOUNTS+=(-v "agent-sessions:/home/agent/.pi/agent/sessions")
   MOUNTS+=(-v "agent-memory:/home/agent/.pi/agent/memory")
-  MOUNTS+=(-v "agent-rooms:/home/agent/.pi/agent/rooms")
 
   local NET_ARGS=()
   if [ "${NETWORK_HOST}" = true ]; then
@@ -380,36 +372,23 @@ docker exec "${CONTAINER}" bash -c '
 # ── Record tmux session for desktop-notification "Attach" ────────
 # Hop-back target for the persistent "Pi needs you" alert. Runs only
 # inside tmux; silently a no-op otherwise (no tmux, or launched from a
-# bare shell). The host bridge reads ~/.pi-notify/<room>.attach.
+# bare shell). The host bridge reads ~/.pi-notify/<label>.attach.
 record_tmux_session() {
   if [ -n "${TMUX:-}" ] && command -v tmux >/dev/null 2>&1; then
     local session
     session="$(tmux display-message -p '#{session_name}' 2>/dev/null || true)"
     if [ -n "$session" ]; then
       mkdir -p "$HOME/.pi-notify"
-      printf '%s\n' "$session" >"$HOME/.pi-notify/${ROOM}.attach"
+      printf '%s\n' "$session" >"$HOME/.pi-notify/${LABEL}.attach"
     fi
   fi
 }
 record_tmux_session
 
-# ── Ensure rooms volume is writable (uid may drift across image rebuilds) ──
-docker run --rm -u root -v agent-rooms:/dest "${IMAGE}" \
-  chown -R agent:dialout /dest/ 2>/dev/null || true
-
-# ── Set default room + launch pi ─────────────────────────────────
+# ── Launch pi ────────────────────────────────────────────────────
 # Extensions are installed/updated at build time (Dockerfile). Don't re-run
 # `pi update --extensions` here: it was a full network npm install on every
 # launch. Skip the startup pi.dev version check too.
-echo "→ Launching pi agent in room «${ROOM}»..."
-exec docker exec -it -w /home/agent/workspace -e "PI_AGENT_ROOM=${ROOM}" "${CONTAINER}" \
-  bash -c "
-    mkdir -p ~/.pi/agent/rooms/${ROOM} && \
-    if [ -f ~/.pi/agent/rooms/config.json ]; then \
-      jq --arg room \"${ROOM}\" '.defaultRoom = \$room' \
-        ~/.pi/agent/rooms/config.json > /tmp/rc.json && \
-      mv /tmp/rc.json ~/.pi/agent/rooms/config.json; \
-    else \
-      echo '{\"defaultRoom\":\"${ROOM}\"}' > ~/.pi/agent/rooms/config.json; \
-    fi && \
-    export PI_SKIP_VERSION_CHECK=1; exec pi"
+echo "→ Launching pi agent (label «${LABEL}»)..."
+exec docker exec -it -w /home/agent/workspace "${CONTAINER}" \
+  bash -c 'export PI_SKIP_VERSION_CHECK=1; exec pi'

@@ -4,7 +4,6 @@ import type { FastifyInstance } from 'fastify';
 import { eq, sql, type InferSelectModel } from 'drizzle-orm';
 import type { Db } from '../db/client';
 import { issues } from '../db/schema';
-import { cleanupAbandonedIssueRooms, roomsRootFromEnv } from '../pi/rooms';
 import { removeWorkspaceDir } from '../processes/workspace-processes';
 import { DEFAULT_WORKSPACE_ROOT } from '../workspace/paths';
 import { messageOf } from '../util/errors';
@@ -15,7 +14,6 @@ interface CleanupResult {
   orphaned_workspaces: number;
   killed_processes: number;
   deleted_dirs: number;
-  deleted_rooms: number;
   errors: string[];
 }
 
@@ -23,14 +21,12 @@ export async function adminRoutes(
   app: FastifyInstance,
   db: Db,
   workspaceRoot: string = DEFAULT_WORKSPACE_ROOT,
-  roomsRoot: string = roomsRootFromEnv(),
 ): Promise<void> {
   app.post(`${API_PATH}/admin/cleanup-orphans`, async (_request, reply) => {
     const result: CleanupResult = {
       orphaned_workspaces: 0,
       killed_processes: 0,
       deleted_dirs: 0,
-      deleted_rooms: 0,
       errors: [],
     };
 
@@ -70,10 +66,6 @@ export async function adminRoutes(
         );
       }
     }
-
-    const rooms = cleanupAbandonedIssueRooms(roomsRoot);
-    result.deleted_rooms = rooms.deleted_rooms;
-    result.errors.push(...rooms.errors.map((e) => `rooms/${e}`));
 
     return result;
   });

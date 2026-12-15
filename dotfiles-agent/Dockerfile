@@ -353,7 +353,10 @@ ENV PATH="/home/agent/go/bin:${PATH}"
 # invalidate the heavy installs). Seed a minimal config now; the finalize
 # step below merges the installed `packages` back in. No `npmCommand` is
 # set, so pi falls back to its default `npm` backend.
-RUN BASE_PKGS='{"packages":["npm:pi-lens","npm:@narumitw/pi-goal","npm:pi-agents-talk-to-each-other","npm:pi-memory"]}' \
+# This seed list is AUTHORITATIVE: finalize overwrites the host's `packages`
+# with what was installed here, so a package listed only in host
+# pi/settings.json (e.g. pi-token-speed) silently never lands in the image.
+RUN BASE_PKGS='{"packages":["npm:pi-lens","npm:@narumitw/pi-goal","npm:pi-memory","npm:pi-token-speed"]}' \
   && mkdir -p /home/agent/.pi/agent/npm /home/agent/.pi/agent/sessions \
                /home/agent/.pi/agent/memory \
   && printf '%s\n' "$BASE_PKGS" > /home/agent/.pi/agent/settings.json \
@@ -376,16 +379,6 @@ RUN --mount=type=secret,id=npmrc,target=/home/agent/.npmrc,mode=0444 \
   # populates them they must not be baked into the image.
   && rm -rf /home/agent/.npm /home/agent/.cache/yarn \
             /home/agent/.cache/go-build
-
-# ── Per-process room override (PI_AGENT_ROOM) ────────────────────
-# Honor PI_AGENT_ROOM so each task forces its own room (issue-resolver
-# sets issue-<id>) above the global defaultRoom. Fail loudly if upstream
-# reshapes the line this patch anchors to.
-RUN ROOM_EXT=/home/agent/.pi/agent/npm/node_modules/pi-agents-talk-to-each-other/extensions/agent-room/index.ts \
-  && grep -q 'const defaultRoom = readConfig().defaultRoom;' "$ROOM_EXT" \
-  && sed -i 's/const defaultRoom = readConfig().defaultRoom;/const defaultRoom = process.env.PI_AGENT_ROOM || readConfig().defaultRoom;/' "$ROOM_EXT" \
-  && grep -q "process.env.PI_AGENT_ROOM" "$ROOM_EXT" \
-  || { echo "ERROR: room extension anchor not found — PI_AGENT_ROOM patch failed"; exit 1; }
 
 # ── Remote skills: skills CLI (codeload tarballs) ─────────────────
 # Format: repo:subpath; skill name = basename(subpath). check-remote-skills.sh
@@ -555,15 +548,40 @@ RUN jq '.mcpServers["web-search"] = {"command": "node", "args": ["/opt/web-searc
   && mv /tmp/pi-settings.merged /home/agent/.pi/agent/settings.json \
   && rm -rf /tmp/pi-config /tmp/pi-pkg-meta.json
 
-# ── pi-lens default posture ──────────────────────────────────────
-# Auto-format OFF by default in the container. pi-lens's formatter
-# auto-detect would otherwise reformat files with its own Biome/Prettier
-# fallback even when the project only declares eslint_d, so formatting is
-# left to the project's own tooling. A repo can opt back in with
-# `{"format": {"enabled": true}}` in its own `.pi-lens.json`.
-RUN mkdir -p /home/agent/.pi-lens \
-  && printf '%s\n' '{"format":{"enabled":false}}' \
-       > /home/agent/.pi-lens/config.json
+# ── pi-lens posture + durable LSP toolchain ──────────────────────
+# The config carries lsp.serverOverrides so every LSP spawns under
+# --no-approve (untrusted) in workers. Auto-format stays OFF by default:
+# pi-lens's formatter auto-detect would otherwise reformat files with its
+# own Biome/Prettier fallback even when the project only declares eslint_d,
+# so formatting is left to the project's own tooling. A repo can opt back
+# in with `{"format": {"enabled": true}}` in its own `.pi-lens.json`.
+# The typescript store and the aux binaries are preinstalled into the image
+# so they survive a container rebuild without a first-use network fetch.
+COPY --chown=agent:agent dotfiles-agent/pi-lens.config.json /home/agent/.pi-lens/config.json
+RUN mkdir -p /home/agent/.pi-lens/tools \
+  && printf '%s\n' '{"name":"pi-lens-tools","version":"1.0.0","dependencies":{"typescript":"5.9.3"}}' \
+       > /home/agent/.pi-lens/tools/package.json \
+  && npm install --prefix /home/agent/.pi-lens/tools
+RUN set -eu; \
+    arch="$(uname -m)"; \
+    case "$arch" in \
+      aarch64) OG=opengrep_linux_aarch64; MM=marksman-linux-arm64; TY=aarch64-unknown-linux-gnu ;; \
+      x86_64)  OG=opengrep_linux_x86;    MM=marksman-linux-x64;    TY=x86_64-unknown-linux-gnu ;; \
+      *) echo "ERROR: unsupported arch for pi-lens aux binaries: $arch" >&2; exit 1 ;; \
+    esac; \
+    mkdir -p /home/agent/.pi-lens/bin; \
+    curl -fL "https://github.com/opengrep/opengrep/releases/latest/download/${OG}" \
+      -o /home/agent/.pi-lens/bin/opengrep; \
+    curl -fL "https://github.com/artempyanykh/marksman/releases/latest/download/${MM}" \
+      -o /home/agent/.pi-lens/bin/marksman; \
+    curl -fL "https://github.com/tekumara/typos-lsp/releases/latest/download/${TY}.tar.gz" \
+      -o /tmp/typos-lsp.tar.gz; \
+    tar -xzf /tmp/typos-lsp.tar.gz -C /home/agent/.pi-lens/bin typos-lsp; \
+    rm -f /tmp/typos-lsp.tar.gz; \
+    chmod +x /home/agent/.pi-lens/bin/opengrep \
+             /home/agent/.pi-lens/bin/marksman \
+             /home/agent/.pi-lens/bin/typos-lsp; \
+    chown -R agent:agent /home/agent/.pi-lens
 
 # ── Pre-trust workspace + sessions/memory volumes ─────────────
 # Mount sessions at runtime: -v agent-sessions:/home/agent/.pi/agent/sessions
@@ -578,7 +596,6 @@ RUN mkdir -p /home/agent/.pi-lens \
 # would shadow the baked settings.json/models.json/mcp.json/npm
 # and break the package setup installed above.
 RUN mkdir -p /home/agent/.pi/agent/sessions /home/agent/.pi/agent/memory \
-      /home/agent/.pi/agent/rooms \
   && echo '{"/home/agent/workspace":true}' > /home/agent/.pi/agent/trust.json
 # pi-memory stores MEMORY.md + daily logs here (env var, not config file).
 ENV PI_MEMORY_DIR=/home/agent/.pi/agent/memory
@@ -589,7 +606,6 @@ ENV PI_MEMORY_DIR=/home/agent/.pi/agent/memory
 # memory_search is unavailable — grep ~/.pi/agent/memory for keyword retrieval.
 VOLUME /home/agent/.pi/agent/sessions
 VOLUME /home/agent/.pi/agent/memory
-VOLUME /home/agent/.pi/agent/rooms
 
 # ── PID 1 init ───────────────────────────────────────────────────
 # tini as PID 1 reaps zombie children (chrome-devtools-mcp, browser helpers)

@@ -79,7 +79,6 @@ FOLDER="$(realpath "${FOLDER:-$PWD}")"
 CMD=("${@:-bash}")
 # Per-directory container name — never steals/kills another folder's container.
 CONTAINER="$(bash "${SCRIPT_DIR}/container-name.sh" "${FOLDER}")"
-ROOM="$(basename "${FOLDER}")"
 
 # ── Port reconciliation (stateless — CLI is source of truth) ─────
 # `-p HOST:GUEST` (bare PORT ≡ PORT:PORT). When `-p` is passed, the
@@ -294,12 +293,11 @@ if [ "${NEED_CREATE}" = true ]; then
   # baked-in ~/.gitconfig file -> OCI "not a directory".
   [ -f "${HOME}/.gitconfig" ] && MOUNTS+=(-v "${HOME}/.gitconfig:/home/agent/.gitconfig:ro")
   [ -d "${HOME}/.ssh" ] && MOUNTS+=(-v "${HOME}/.ssh:/home/agent/.ssh:ro")
-  # Sessions and long-term memory are both one shared volume per name, so
-  # every room's agent sees the same history and the same brain. The image
-  # pre-creates both dirs so a fresh volume is seeded agent-owned.
+  # Sessions and long-term memory are one shared volume each: every container
+  # shares the sessions/memory volumes. The image pre-creates both dirs so a
+  # fresh volume is seeded agent-owned.
   MOUNTS+=(-v "agent-sessions:/home/agent/.pi/agent/sessions")
   MOUNTS+=(-v "agent-memory:/home/agent/.pi/agent/memory")
-  MOUNTS+=(-v "agent-rooms:/home/agent/.pi/agent/rooms")
 
   NET_ARGS=()
   if [ "${NETWORK_HOST}" = true ]; then
@@ -380,4 +378,4 @@ docker exec "${CONTAINER}" bash -c '
 
 # ── Attach ───────────────────────────────────────────────────────
 echo "→ Attaching to ${CONTAINER}..."
-exec docker exec -it -w /home/agent/workspace -e "PI_AGENT_ROOM=${ROOM}" "${CONTAINER}" "${CMD[@]}"
+exec docker exec -it -w /home/agent/workspace "${CONTAINER}" "${CMD[@]}"

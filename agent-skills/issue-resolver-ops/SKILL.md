@@ -154,7 +154,7 @@ console.log(
 
 Run each suite from its own workspace — no root vitest config; frontend
 specs need `jsdom` from `frontend/vite.config.ts`; root `npx vitest run`
-fails ~60 files (`document is not defined`). One run per room.
+fails ~60 files (`document is not defined`). One run per container.
 
 An "X is absent" claim needs a self-test of that pattern on a known-present
 line: without `-E` alternation is BRE and its silence proves nothing.
@@ -179,7 +179,8 @@ html sandboxed (`allow-scripts allow-popups` → opaque origin). `app.ts`
 `onResponse` logs every mutation (no bodies/headers beyond `Origin`):
 `mutate <METHOD> <url> origin=<…|none> status=<code> at=<ISO>`.
 
-## Room conventions
+## Inter-agent coordination
 
-`PI_AGENT_ROOM` = basename of the launched folder, overriding the global
-`defaultRoom`; state/handoff: `~/.pi/agent/rooms/<room>/_shared/` (no secrets).
+The rooms package (`pi-agents-talk-to-each-other`) was removed from the image;
+`PI_AGENT_ROOM` and `~/.pi/agent/rooms` no longer exist. Coordination is via
+subagents and the issue-resolver UI.

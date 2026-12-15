@@ -17,7 +17,12 @@ disposable and safe to recreate on the fly.
   micro-frontend repos ship `nginx-local/conf.d/*.conf` + `docker-compose.yaml`
   written for a laptop, and docker-in-docker is not available here, so the agent
   translates the compose volumes/hosts and serves them with `nginx -c`
-- the `pi` coding agent + its packages + skills (remote + repo `agent-skills/`)
+- the `pi` coding agent + its packages (`pi-lens`, `pi-goal`,
+  `pi-memory`, `pi-token-speed` — the
+  tokens/sec status-bar meter) + skills (remote + repo `agent-skills/`).
+  The packages come from the `BASE_PKGS` seed in the `Dockerfile`, which
+  overrides the host's `pi/settings.json` list at finalize: a package added
+  only on the host is missing here until the seed lists it too
 - `tini` as PID 1 (`ENTRYPOINT ["/usr/bin/tini", "--"]`) so orphaned
   MCP / chrome / esbuild children are reaped instead of accumulating as
   zombie processes
@@ -31,7 +36,7 @@ See the `Dockerfile` for the full list and the reasoning behind each layer.
 | ------ | ------- |
 | `build.sh` | build the image for the host arch (`--no-cache` supported) |
 | `attach.sh` | interactive shell — or any command — in the folder's container |
-| `spawn-pi-agent.sh` | `pi` in folder's room; `--room`/`PI_AGENT_ROOM` |
+| `spawn-pi-agent.sh` | `pi` in the folder's container |
 | `check-remote-skills.sh` | warn when the image lacks remote skills the Dockerfile declares (run by spawn/attach; never fails) |
 | `container-name.sh` | per-directory container naming (per-folder isolation) |
 | `port-forward.sh` | ad-hoc host→container port forwarding (no restart) |
@@ -96,7 +101,7 @@ Go ≥ 1.27, so the toolchain is 1.27.x.
 
 ```bash
 ./install-aliases.sh   # once: adds agent-spawn/attach/fwd/stop to ~/.zshrc
-agent-spawn            # pi agent in a room named after $PWD
+agent-spawn            # pi agent in the folder's container
 agent-attach           # bash shell in the same container
 agent-stop             # teardown every dotfiles-agent container
 agent-stop --prune-deps # …and throw away the installed node_modules trees
@@ -105,10 +110,6 @@ agent-stop --prune-deps # …and throw away the installed node_modules trees
 Each script derives the container name from the folder path, so the same folder
 always maps to the same container, and different folders never share (or kill)
 one another's containers.
-
-`agent-spawn` names the agent's room after the folder too (basename of `$PWD`)
-— override with `--room NAME`. Rooms are selected through the `PI_AGENT_ROOM`
-env var; see [Agent rooms](#agent-rooms-per-task).
 
 `attach.sh` extras: `--build` (force rebuild) and `-- CMD` to run a specific
 command (`attach.sh -- pi` is equivalent to `spawn-pi-agent.sh`).
@@ -125,26 +126,10 @@ launch. `--recreate` on its own is the deliberate "give me a fresh container"
 escape hatch (after an image rebuild, or to migrate a container created with the
 tmpfs `node_modules` mount).
 
-## Agent rooms (per-task)
+## Inter-agent coordination
 
-Pi agents talk to each other through rooms kept in the shared `agent-rooms`
-Docker volume (`~/.pi/agent/rooms`), so every container sees the same rooms
-and history.
-
-- **`PI_AGENT_ROOM` override.** When set, the
-  `pi-agents-talk-to-each-other` extension auto-joins the agent to that room
-  and ignores the global `defaultRoom` in `~/.pi/agent/rooms/config.json`.
-  Unset/empty keeps the old behaviour (join the global `defaultRoom`).
-- **Launch scripts.** `spawn-pi-agent.sh` (`--room NAME`) and
-  `attach.sh -- pi` set `PI_AGENT_ROOM` to the folder basename, so an
-  interactive agent sits in a room named after the project.
-- **issue-resolver.** The backend starts each step's agents with
-  `PI_AGENT_ROOM=issue-<issue_id>`, giving every issue its own room of
-  worker agents.
-- **Rebuild required.** The override is a patch to the extension's
-  `index.ts` baked into the image by the `Dockerfile`; after changing that
-  patch, rebuild (`build.sh` / `agent-attach --build`) — a container
-  restart is not enough.
+Inter-agent coordination is via subagents and the issue-resolver UI; the
+rooms package (`pi-agents-talk-to-each-other`) was removed.
 
 ## Port forwarding
 
@@ -357,12 +342,13 @@ Notes:
 
 - "Pi needs you" is a **persistent alert** (stays until you click OK);
   "Pi finished" is a banner that auto-dismisses.
-- Each notification is labelled with its source: the room name (folder
-  basename) for containers, `host` for a host session; override with
+- Each notification is labelled with its source: the notification label
+  (folder basename) for containers, `host` for a host session; override with
   `PI_NOTIFY_LABEL`.
 - The alert is **focus-aware**: the bridge shows it immediately only when the
-  room is *not* on screen (Alacritty not frontmost, or the room's tmux session
-  has no attached client). If you're looking right at the room, it waits a
+  source session is *not* on screen (Alacritty not frontmost, or the labelled
+  tmux session has no attached client). If you're looking right at that
+  session, it waits a
   grace period (`PI_NOTIFY_ALERT_DELAY_MS`, default `120000`) and alerts only
   if you still haven't answered — replying cancels the pending alert. The
   reply body is `deferred`/`shown`, which is how the extension knows whether
@@ -450,7 +436,6 @@ unnoticed again.
 | ----- | ------- |
 | `artifact-style` | How to shape a deliverable for a human — glyph, self-contained, no model names; overrides design skills |
 | `container-environment` | What this container is; what to suggest about the runtime |
-| `coordinator` | Coordinator role in a hand-assembled room — dispatch, verify, integrate (не для шагов issue-resolver: там роль выдаёт движок) |
 | `issue-resolver-ops` | Runtime ops for the issue-resolver backend — live DB, stuck step, which prompt reached an agent |
 | `refine` | Тонкий адаптер над remote-скиллом `grilling` (метод — там) плюс план для шага `refine` в issue-resolver (на него ссылается `issue-resolver/prompts/step-refine.md`) |
 
@@ -552,7 +537,7 @@ Notes:
   `npm cache clean`). Leave it while `chrome-devtools-mcp` servers are
   running; they resolve modules from it lazily.
 - `~/.pi/agent/sessions` is a **shared** volume (`agent-sessions`), so pruning
-  old sessions deletes history for every room/container using the volume.
+  old sessions deletes history for every container using the volume.
 
 ## Long-term memory
 
@@ -563,8 +548,8 @@ Pi remembers across sessions with
 `docker exec` shells and the agent agree on it.
 
 Durable storage follows the sessions pattern: **one shared Docker volume**
-(`agent-memory`) mounted at that path in every container, so all rooms
-share a single brain — the same way every room shares `agent-sessions`.
+(`agent-memory`) mounted at that path in every container, so all containers
+share a single brain — the same way every container shares `agent-sessions`.
 
 Implementation notes:
 
@@ -595,7 +580,7 @@ Caveats:
   `-v "$HOME/.config/pi/memory:/home/agent/.pi/agent/memory"`.
 - markdown memory is bind-safe; SQLite-backed extensions (e.g.
   `pi-hermes-memory`) are not — keep those on a named volume.
-- concurrent rooms write the same files and the extension takes no lock.
+- concurrent containers write the same files and the extension takes no lock.
   Writes are small appends, so at worst an update is lost, never
   corrupted.
 

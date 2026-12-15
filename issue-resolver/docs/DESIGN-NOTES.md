@@ -152,8 +152,9 @@ commit messages (`git log -S'<symbol>'`).
   (`pi/session-paths.ts`). Every step passes `--session-dir`, so the root only
   decides where the archive looks. Pi also reads `PI_CODING_AGENT_SESSION_DIR`,
   which nothing here sets — if it enters the image, this function must follow.
-- Room is per task (`issue-<issueId>`); without an explicit room an agent must not
-  join the caller's room.
+- Rooms are removed entirely: the `pi-agents-talk-to-each-other` package is gone
+  from the image and no spawn sets `PI_AGENT_ROOM`. `stepAgentEnv` still strips an
+  inherited one, so a reinstalled package cannot auto-join a worker.
 - Tool policy is deny-by-default (`pi/tool-policy.ts`): an allowlist replaces the
   whole selection, so a forgotten entry is a lost capability. **An allowlist does
   not remove MCP tools** — `--tools` keeps every MCP tool unless an entry starts
@@ -164,10 +165,19 @@ commit messages (`git log -S'<symbol>'`).
 - `room_*` is never offered to a step agent, in **every** topology.
   `stepExcludeTools()` is the one policy and every engine spawn passes it as
   `excludeTools` — single steps, staged workers/coordinators/final lead, devops,
-  report, retro. A spawn that builds its own options object must carry it.
+  report, retro. A spawn that builds its own options object must carry it. The
+  exclusion is defense-in-depth now that the package itself is gone.
 - `sessionArgs` passes `--no-approve`. RPC has no trust prompt, so without it an
   unattended step follows the saved trust decision and loads *that repository's*
   `.pi/extensions`, `.pi/settings.json` and `.pi/mcp.json` ahead of our guard.
+- `--no-approve` makes pi-lens see the project as untrusted, which refuses every
+  catalog LSP spawn — the old permanent "LSP Inactive". The image's global
+  `~/.pi-lens/config.json` carries `lsp.serverOverrides` pointing at image-owned
+  binaries (typescript-language-server + a store-pinned tsserver, gopls,
+  bash/json/html/css, opengrep/typos/marksman). A user-tier override sets
+  `trustAllowed`, so LSP spawns under `--no-approve` while repo-tier pi-lens config
+  stays refused. ast-grep needs no override: its in-process napi runner works
+  untrusted and keeps the project-aware baseline rules an LSP override would drop.
 - The model probe is the one spawn that turns MCP off (`PROBE_ARGS`,
   `pi/models-probe.ts`), with `--no-approve` and `--no-extensions`.
 - `extension_error` carries `extensionPath` and the hook name

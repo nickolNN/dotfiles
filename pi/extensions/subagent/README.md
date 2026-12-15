@@ -15,13 +15,15 @@ rules agreed for this container. Upstream behaviour is described below; these po
   saturates. Outside the engine the variable is unset: an interactive session has no declared budget
   and a human waiting on wall-clock.
 - **Depth is one, by exclusion rather than by starvation.** Every child is spawned with
-  `--exclude-tools subagent,room_*,question,round,goal_*`, so it cannot delegate further, cannot join a
-  room, cannot block on an interactive question, and cannot complete the caller's goal. Children load
+  `--exclude-tools subagent,room_*,question,round,goal_*`, so it cannot delegate further, cannot block
+  on an interactive question, and cannot complete the caller's goal. The `room_*` entry stays as
+  defense-in-depth (see the next point). Children load
   extensions, skills and MCP like any other session: a child gets the tools its work needs, including
   pi-lens and codemode. `--exclude-tools` is applied after every other selection option, MCP included.
-- **A child never inherits the caller's room.** `PI_AGENT_ROOM` is deleted from the child environment.
-  The room extension takes its default room from that variable, so excluding `room_*` tools alone would
-  still let a child join the caller's room and receive messages.
+- **Rooms are gone; the room guards stay as defense-in-depth.** The rooms package
+  (`pi-agents-talk-to-each-other`) was removed from the image. The `room_*` tool exclusion and the
+  `PI_AGENT_ROOM` deletion from the child environment remain, so a child could not join a room even
+  if the package were ever reinstalled.
 - **Tool policy is per child, via `excludeTools` frontmatter.** `tools:` is an allowlist and plain names
   replace the whole selection, which would drop pi-lens; `excludeTools:` subtracts from the full set
   instead. A read-only child uses `tools: +grep,+find,+ls` (additive, because grep/find/ls are not in the

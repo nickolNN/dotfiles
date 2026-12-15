@@ -20,12 +20,9 @@ services:
       # `docker exec ... git config` instead.
       - "${HOME}/.ssh:/home/agent/.ssh:ro"
       - agent-sessions:/home/agent/.pi/agent/sessions
-      # Long-term memory: ONE volume shared by every room, so all agents
+      # Long-term memory: ONE volume shared by every container, so all agents
       # (and all repos) share a single brain — see README "Long-term memory".
       - agent-memory:/home/agent/.pi/agent/memory
-      # Agent rooms: shared volume so agents in different containers can
-      # communicate via pi-agents-talk-to-each-other.
-      - agent-rooms:/home/agent/.pi/agent/rooms
       # Shadow the host's node_modules with a private named volume: the host
       # tree may hold macOS-built native modules and virtiofs IO is slow for
       # small files. nocopy is essential — without it Docker seeds the volume
@@ -46,7 +43,6 @@ services:
 volumes:
   agent-sessions:
   agent-memory:
-  agent-rooms:
   agent-node-modules-dotfiles-agent:
 
 # npm registry secret for the build (mounted as .npmrc, never baked in).

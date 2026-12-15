@@ -77,7 +77,6 @@ export interface AppDeps extends Partial<IterationRunDeps> {
   jira?: JiraClient;
   repos?: ReposValidator;
   repoResolverFactory?: RepoResolverFactory;
-  roomsRoot?: string;
   retroPi?: PiRunner;
 }
 
@@ -89,7 +88,6 @@ export function buildApp(
     jira = new FakeJiraClient(),
     repos,
     repoResolverFactory,
-    roomsRoot,
     retroPi,
     ...runOverrides
   } = deps;
@@ -157,7 +155,7 @@ export function buildApp(
       sse: runDeps.sse,
       registry: runDeps.control,
     });
-    await adminRoutes(instance, db, runDeps.workspaceRoot, roomsRoot);
+    await adminRoutes(instance, db, runDeps.workspaceRoot);
     await iterationsRoutes(instance, db, runDeps);
     await controlRoutes(instance, runDeps.control);
     await streamRoutes(instance, db, runDeps.sse, runDeps.control, runDeps.container);

@@ -38,10 +38,10 @@
   anything that goes over the network (see "Internet & browser
   tools"). Harnesses without it: batch with whatever single call
   they offer.
-- Parallel work = room agents: `room_list_agents` to find an idle
-  peer, `room_send_message` to dispatch. One writer per file;
-  disjoint file sets per task. Sequential only when one depends
-  on another's output.
+- Parallel work = subagents: the `subagent` tool dispatches isolated
+  children (a parallel tasks array). One writer per file; disjoint
+  file sets per task. Sequential only when one depends on another's
+  output.
 - Local calls: batch freely (group related lookups into one call
   when supported; parallel tool calls in one message for a few);
   internet calls strictly sequential (below).

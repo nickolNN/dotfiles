@@ -126,7 +126,6 @@ const LAUNCHER_ENV_KEYS = [
 
 export function stepAgentEnv(
   base: NodeJS.ProcessEnv,
-  room?: string,
   skillAllow?: string,
   autonomous?: boolean,
   childConcurrency?: number,
@@ -135,7 +134,6 @@ export function stepAgentEnv(
 ): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...base };
   for (const key of LAUNCHER_ENV_KEYS) delete env[key];
-  if (room) env.PI_AGENT_ROOM = room;
   if (skillAllow !== undefined) env.PI_SKILL_ALLOW = skillAllow;
   if (autonomous) env.PI_REFINE_AUTONOMOUS = '1';
   env.PI_SUBAGENT_SCOPE = 'user';
@@ -216,7 +214,6 @@ export function spawnRpcSession(launch: RpcLaunchOptions): ChildProcess {
     ? ['--thinking', options.thinkingLevel]
     : [];
   const sessionFlags = sessionArgs(options);
-  const room = options.issueId ? `issue-${options.issueId}` : undefined;
   const skillAllow = skillAllowList(options.skills);
 
   if (launch.transport === 'local') {
@@ -236,7 +233,6 @@ export function spawnRpcSession(launch: RpcLaunchOptions): ChildProcess {
         detached: true,
         env: stepAgentEnv(
           process.env,
-          room,
           skillAllow,
           options.autonomous,
           options.childConcurrency,
@@ -253,7 +249,6 @@ export function spawnRpcSession(launch: RpcLaunchOptions): ChildProcess {
       'exec',
       '-i',
       ...(options.cwd ? ['-w', options.cwd] : []),
-      ...(room ? ['-e', `PI_AGENT_ROOM=${room}`] : []),
       '-e',
       'PI_SUBAGENT_SCOPE=user',
       '-e',

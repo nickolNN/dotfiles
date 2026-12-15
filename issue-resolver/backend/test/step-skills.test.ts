@@ -120,10 +120,10 @@ describe('stepSkills', () => {
   });
 
   it('PI_SKILL_ALLOW уходит в окружение шага, а без набора его нет', () => {
-    expect(stepAgentEnv({}, undefined, 'clean-code')).toMatchObject({
+    expect(stepAgentEnv({}, 'clean-code')).toMatchObject({
       PI_SKILL_ALLOW: 'clean-code',
     });
-    expect(stepAgentEnv({}, undefined, '')).toMatchObject({ PI_SKILL_ALLOW: '', });
+    expect(stepAgentEnv({}, '')).toMatchObject({ PI_SKILL_ALLOW: '', });
     expect(stepAgentEnv({}, undefined, undefined)).not.toHaveProperty(
       'PI_SKILL_ALLOW',
     );
