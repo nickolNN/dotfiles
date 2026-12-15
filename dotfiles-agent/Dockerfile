@@ -562,25 +562,28 @@ RUN mkdir -p /home/agent/.pi-lens/tools \
   && printf '%s\n' '{"name":"pi-lens-tools","version":"1.0.0","dependencies":{"typescript":"5.9.3"}}' \
        > /home/agent/.pi-lens/tools/package.json \
   && npm install --prefix /home/agent/.pi-lens/tools
-RUN set -eu; \
-    arch="$(uname -m)"; \
+# Aux binaries are best-effort: a flaky/blocked GitHub must NOT fail the build.
+# typescript (the primary LSP) comes from the npm store above + the image's
+# typescript-language-server, so LSP is Active even if every aux fetch fails;
+# pi-lens then installs the missing aux at first use in a trusted session.
+RUN arch="$(uname -m)"; \
     case "$arch" in \
       aarch64) OG=opengrep_linux_aarch64; MM=marksman-linux-arm64; TY=aarch64-unknown-linux-gnu ;; \
       x86_64)  OG=opengrep_linux_x86;    MM=marksman-linux-x64;    TY=x86_64-unknown-linux-gnu ;; \
-      *) echo "ERROR: unsupported arch for pi-lens aux binaries: $arch" >&2; exit 1 ;; \
+      *) OG=""; MM=""; TY=""; echo "WARN: unsupported arch $arch — skipping pi-lens aux" ;; \
     esac; \
     mkdir -p /home/agent/.pi-lens/bin; \
-    curl -fL "https://github.com/opengrep/opengrep/releases/latest/download/${OG}" \
-      -o /home/agent/.pi-lens/bin/opengrep; \
-    curl -fL "https://github.com/artempyanykh/marksman/releases/latest/download/${MM}" \
-      -o /home/agent/.pi-lens/bin/marksman; \
-    curl -fL "https://github.com/tekumara/typos-lsp/releases/latest/download/${TY}.tar.gz" \
-      -o /tmp/typos-lsp.tar.gz; \
-    tar -xzf /tmp/typos-lsp.tar.gz -C /home/agent/.pi-lens/bin typos-lsp; \
-    rm -f /tmp/typos-lsp.tar.gz; \
-    chmod +x /home/agent/.pi-lens/bin/opengrep \
-             /home/agent/.pi-lens/bin/marksman \
-             /home/agent/.pi-lens/bin/typos-lsp; \
+    fetch() { curl -fL --connect-timeout 15 --max-time 600 "$1" -o "$2" \
+      || { echo "WARN: pi-lens aux fetch failed: $1"; rm -f "$2"; }; }; \
+    [ -n "$OG" ] && fetch "https://github.com/opengrep/opengrep/releases/latest/download/${OG}" /home/agent/.pi-lens/bin/opengrep; \
+    [ -n "$MM" ] && fetch "https://github.com/artempyanykh/marksman/releases/latest/download/${MM}" /home/agent/.pi-lens/bin/marksman; \
+    if [ -n "$TY" ]; then \
+      fetch "https://github.com/tekumara/typos-lsp/releases/latest/download/${TY}.tar.gz" /tmp/typos-lsp.tar.gz; \
+      tar -xzf /tmp/typos-lsp.tar.gz -C /home/agent/.pi-lens/bin typos-lsp 2>/dev/null \
+        || echo "WARN: typos-lsp extract skipped"; \
+      rm -f /tmp/typos-lsp.tar.gz; \
+    fi; \
+    chmod +x /home/agent/.pi-lens/bin/* 2>/dev/null || true; \
     chown -R agent:agent /home/agent/.pi-lens
 
 # ── Pre-trust workspace + sessions/memory volumes ─────────────
