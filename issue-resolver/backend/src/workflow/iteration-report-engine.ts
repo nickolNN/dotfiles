@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   PipelineStep,
@@ -24,7 +24,6 @@ import { rebuildReportPage } from './report-page';
 import {
   REPORT_JSON_FILE,
   REPORT_MD_FILE,
-  listScreenshots,
 } from './report-render';
 import { recordReportOutcome } from './report-run/tracking';
 import { refreshLatestResultSnapshot } from './result-snapshot';
@@ -90,7 +89,15 @@ function verdictOf(status: string): EngineReportDoc['verdict'] {
 function briefSummary(text: string): string {
   const trimmed = text.trim();
   if (trimmed === '') return '';
-  return trimmed.split(/(?<=[.!?])\s+/).slice(0, 2).join(' ').trim();
+  const sentences = trimmed
+    .split(/(?<=[.!?])\s+/)
+    .slice(0, 2)
+    .join(' ')
+    .trim();
+  if (sentences.length <= 300) return sentences;
+  const cut = sentences.slice(0, 300);
+  const lastSpace = cut.lastIndexOf(' ');
+  return `${cut.slice(0, lastSpace > 200 ? lastSpace : 300).trimEnd()}…`;
 }
 
 function findingText(finding: StepReportFinding): string {
@@ -212,6 +219,23 @@ function readMergeRequests(hostDir: string): EngineMrLink[] {
   return links;
 }
 
+function referencedScreenshots(
+  runs: StepRunWithLog[],
+  hostDir: string,
+): string[] {
+  const dir = join(hostDir, 'screenshots');
+  const found = new Set<string>();
+  for (const run of runs) {
+    if (!run.report) continue;
+    const refs = run.report.match(/[A-Za-z0-9_][A-Za-z0-9_./-]*\.png/g) ?? [];
+    for (const ref of refs) {
+      const rel = ref.replace(/^screenshots\//, '');
+      if (existsSync(join(dir, rel))) found.add(rel);
+    }
+  }
+  return [...found];
+}
+
 export async function emitIterationReport(
   db: Db,
   deps: IterationRunDeps,
@@ -229,7 +253,7 @@ export async function emitIterationReport(
       status: outcome.iterationStatus,
       runs,
       mergeRequests: readMergeRequests(hostDir),
-      screenshots: listScreenshots(hostDir),
+      screenshots: referencedScreenshots(runs, hostDir),
       generatedAt: nowIso(),
     });
 

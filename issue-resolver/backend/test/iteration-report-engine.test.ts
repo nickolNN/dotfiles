@@ -256,10 +256,20 @@ describe('терминальный хук Q9 — engine по умолчанию,
     const shotsDir = join(root, issueId, 'screenshots');
     mkdirSync(shotsDir, { recursive: true });
     writeFileSync(join(shotsDir, '01-board.png'), 'png');
+    writeFileSync(join(shotsDir, '99-unreferenced.png'), 'png');
     const pi = new FakePiRunner();
     const deps = makeDeps(pi);
     deps.workspaceRoot = root;
-    pi.enqueue(pass('resolve'));
+    pi.enqueue({
+      step: 'resolve',
+      exitCode: 0,
+      report: {
+        status: StepReportStatus.pass,
+        summary: 'Борд готов. Доказательство: screenshots/01-board.png',
+      },
+      stdout: '',
+      stderr: '',
+    });
 
     await runOnce(db, deps, issueId, iteration);
 
@@ -277,6 +287,8 @@ describe('терминальный хук Q9 — engine по умолчанию,
     const doc = JSON.parse(readFileSync(join(wsDir, 'report.json'), 'utf8'));
     expect(doc.verdict).toBe('pass');
     expect(doc.screenshots).toEqual(['01-board.png']);
+    expect(doc.screenshots).not.toContain('99-unreferenced.png');
+    expect(md).not.toContain('99-unreferenced.png');
     expect(Array.isArray(doc.steps)).toBe(true);
 
     const reportRun = db
