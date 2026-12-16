@@ -25,7 +25,7 @@ interface BuildIssuePayloadInput {
 
 const STEP_VALUE_KEYS: readonly PipelineStep[] = [
   ...PIPELINE_ORDER,
-  PipelineStep.report,
+  PipelineStep.manager,
 ];
 
 function activeStepValues<T>(
@@ -34,7 +34,7 @@ function activeStepValues<T>(
 ): Partial<Record<PipelineStep, T>> {
   const active: Partial<Record<PipelineStep, T>> = {};
   for (const step of STEP_VALUE_KEYS) {
-    if (step !== PipelineStep.report && !chosenSteps.has(step)) continue;
+    if (step !== PipelineStep.manager && !chosenSteps.has(step)) continue;
     const value = values[step];
     if (value !== undefined) active[step] = value;
   }

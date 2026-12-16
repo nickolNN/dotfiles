@@ -164,7 +164,7 @@ class ProbeRunner implements PiRunner {
       stdout: '',
       stderr: '',
     };
-    if (options?.stepRunId?.endsWith('.report')) {
+    if (options?.stepRunId?.endsWith('.manager')) {
       return Promise.resolve(result);
     }
 

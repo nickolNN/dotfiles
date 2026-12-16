@@ -10,19 +10,17 @@ import { RESTART_INTERRUPTED_FEEDBACK } from '../db/reconcile';
 import { issues, iterations, stepRuns } from '../db/schema';
 import { nowIso } from '../db/rows';
 import { listIssueRepositories } from '../repositories/issue-repositories.repo';
-import { buildStepPrompt } from './prompts';
-import { isReportRunActive, runReportAgent } from './report-run';
-import { reportModelFor } from './report-settings';
+import { isManagerRunActive, runManagerAgent } from './manager-run';
+import { managerModelFor } from './manager-settings';
 import { refreshLatestResultSnapshot } from './result-snapshot';
 import type { IterationRunDeps } from './service-contracts';
 import {
   containerNameFor,
   DEFAULT_WORKSPACE_ROOT,
-  workspaceContainerDirFor,
   workspaceHostDirFor,
 } from '../workspace/paths';
 
-const ORPHANED_REPORT_STATUSES: StepRunStatus[] = [
+const ORPHANED_MANAGER_STATUSES: StepRunStatus[] = [
   StepRunStatus.running,
   StepRunStatus.pending,
 ];
@@ -33,7 +31,7 @@ const TERMINAL_ITERATION_STATUSES: TaskStatus[] = [
   TaskStatus.cancelled,
 ];
 
-export async function resumeOrphanedReportRuns(
+export async function resumeOrphanedManagerRuns(
   db: Db,
   deps: IterationRunDeps,
 ): Promise<void> {
@@ -42,9 +40,9 @@ export async function resumeOrphanedReportRuns(
     .from(stepRuns)
     .where(
       and(
-        eq(stepRuns.step, PipelineStep.report),
+        eq(stepRuns.step, PipelineStep.manager),
         or(
-          inArray(stepRuns.status, ORPHANED_REPORT_STATUSES),
+          inArray(stepRuns.status, ORPHANED_MANAGER_STATUSES),
           and(
             eq(stepRuns.status, StepRunStatus.failed),
             eq(stepRuns.feedback, RESTART_INTERRUPTED_FEEDBACK),
@@ -79,49 +77,38 @@ export async function resumeOrphanedReportRuns(
       })
       .where(inArray(stepRuns.id, runIds))
       .run();
-    if (isReportRunActive(issueId)) continue;
+    if (isManagerRunActive(issueId)) continue;
     const issue = db.select().from(issues).where(eq(issues.id, issueId)).get();
     if (!issue) continue;
     try {
-      relaunchReportRun(db, deps, issue, iterationRows);
+      relaunchManagerRun(db, deps, issue);
     } catch (error) {
       console.error(
-        `[queue] report relaunch failed for issue ${issueId}`,
+        `[queue] manager relaunch failed for issue ${issueId}`,
         error,
       );
     }
   }
 }
 
-function relaunchReportRun(
+function relaunchManagerRun(
   db: Db,
   deps: IterationRunDeps,
   issue: typeof issues.$inferSelect,
-  iterationRows: Array<typeof iterations.$inferSelect>,
 ): void {
   const wsRoot = deps.workspaceRoot ?? DEFAULT_WORKSPACE_ROOT;
   const hostDir = workspaceHostDirFor(wsRoot, issue.id);
   const repoWorkspaces = listIssueRepositories(db, issue.id).map(
     (repo) => `/${extractRepoNameFromUrl(repo.repository_url)}`,
   );
-  const iterationCount = Math.max(...iterationRows.map((row) => row.number));
-  const prompt = buildStepPrompt({
-    step: PipelineStep.report,
-    issueTitle: issue.title,
-    description: issue.description ?? '',
-    jiraText: null,
-    context: `Task completed. Iterations: ${iterationCount}.`,
-    feedback: null,
-    repoPaths: repoWorkspaces,
-    iterationCount,
-    workingDir: deps.local ? hostDir : workspaceContainerDirFor(issue.id),
-  });
-  void runReportAgent({ ...deps, db }, {
+  void runManagerAgent({ ...deps, db }, {
     issueId: issue.id,
     containerName: containerNameFor(issue.id),
     hostDir,
-    prompt,
-    model: reportModelFor(db, issue.id),
+    issueTitle: issue.title,
+    description: issue.description ?? '',
+    repoPaths: repoWorkspaces,
+    model: managerModelFor(db, issue.id),
     trigger: 'manual',
     origin: null,
   })
@@ -132,7 +119,7 @@ function relaunchReportRun(
     )
     .catch((error) =>
       console.error(
-        `[queue] report relaunch failed for issue ${issue.id}`,
+        `[queue] manager relaunch failed for issue ${issue.id}`,
         error,
       ),
     );

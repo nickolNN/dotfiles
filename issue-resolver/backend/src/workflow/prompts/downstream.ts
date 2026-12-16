@@ -6,7 +6,7 @@ const PIPELINE_ORDER: readonly PipelineStep[] = [
   PipelineStep.review,
   PipelineStep.test,
   PipelineStep.pr,
-  PipelineStep.report,
+  PipelineStep.manager,
 ];
 
 export interface VerificationGate {

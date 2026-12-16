@@ -31,27 +31,27 @@ export {
   type EngineReportInput,
   type EngineReportStep,
 } from './iteration-report-engine';
-export { spawnReportAgent } from './report-spawn';
+export { spawnManagerAgent } from './manager-spawn';
 export {
   archiveReportArtifacts,
   archiveReportSession,
   type ReportArchiveResult,
 } from './report-archive';
 export {
-  REPORT_RUN_HEARTBEAT_MS,
-  isReportRunActive,
-  lastReportFailed,
-  runReportAgent,
-  type ReportRunDeps,
-  type RunReportAgentInput,
-} from './report-run';
+  MANAGER_RUN_HEARTBEAT_MS,
+  isManagerRunActive,
+  lastManagerFailed,
+  runManagerAgent,
+  type ManagerRunDeps,
+  type RunManagerAgentInput,
+} from './manager-run';
 export {
   observedModelFor,
   reportWarningsFor,
 } from './report-warnings';
 export { rebuildReportPage } from './report-page';
 export {
-  reportModelFor,
-  reportThinkingLevelFor,
-} from './report-settings';
+  managerModelFor,
+  managerThinkingLevelFor,
+} from './manager-settings';
 export type { IterationRunDeps, RunIssueIterationInput } from './service-contracts';

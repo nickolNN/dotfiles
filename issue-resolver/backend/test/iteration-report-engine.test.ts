@@ -16,15 +16,15 @@ import type {
   StepExecutionResult,
   StepRunWithLog,
 } from '@issue-resolver/shared';
-import { StepReportStatus, StepRunStatus, TaskStatus } from '@issue-resolver/shared';
+import { StepReportStatus, StepRunStatus, TaskStatus, parseStepReport } from '@issue-resolver/shared';
 import { afterEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import type { Db } from '../src/db/client';
 import { createDb } from '../src/db/client';
-import { issues, iterations, stepRuns } from '../src/db/schema';
+import { issues, iterations, stepRuns, stepOutputs } from '../src/db/schema';
 import { FakeContainerController } from '../src/docker/controller';
 import { FakeGitService } from '../src/git/service';
-import { FakePiRunner } from '../src/pi/runner';
+import { FakePiRunner, type PiRunOptions } from '../src/pi/runner';
 import { InMemoryStepSessionRegistry } from '../src/pi/session-registry';
 import { FakeMrClient } from '../src/pr/mr';
 import { InMemorySseHub } from '../src/sse/hub';
@@ -228,7 +228,32 @@ describe('buildEngineReport — краткий RU-отчёт из step_outputs',
   });
 });
 
-describe('терминальный хук Q9 — engine по умолчанию, без агента', () => {
+describe('терминальный хук Q9 — engine собирает json, менеджер пишет md', () => {
+  class ManagerStubPi extends FakePiRunner {
+    constructor(
+      private readonly root: string,
+      private readonly files: Record<string, string>,
+    ) {
+      super();
+    }
+
+    override run(
+      containerName: string,
+      prompt: string,
+      options?: PiRunOptions,
+    ): Promise<StepExecutionResult> {
+      const result = super.run(containerName, prompt, options);
+      if (options?.stepRunId?.endsWith('.manager') && options.issueId) {
+        const dir = join(this.root, options.issueId);
+        mkdirSync(dir, { recursive: true });
+        for (const [name, content] of Object.entries(this.files)) {
+          writeFileSync(join(dir, name), content, 'utf8');
+        }
+      }
+      return result;
+    }
+  }
+
   async function runOnce(
     db: Db,
     deps: IterationRunDeps,
@@ -249,7 +274,7 @@ describe('терминальный хук Q9 — engine по умолчанию,
     });
   }
 
-  it('completed: engine пишет md/json/html + success-строку report, агент не спавнится', async () => {
+  it('completed: engine пишет json/html, менеджер — md, success-строка manager c proper StepReport', async () => {
     const root = tempRoot();
     const db = createDb(':memory:');
     const { issueId, iteration } = seedIteration(db, ['resolve']);
@@ -257,7 +282,9 @@ describe('терминальный хук Q9 — engine по умолчанию,
     mkdirSync(shotsDir, { recursive: true });
     writeFileSync(join(shotsDir, '01-board.png'), 'png');
     writeFileSync(join(shotsDir, '99-unreferenced.png'), 'png');
-    const pi = new FakePiRunner();
+    const pi = new ManagerStubPi(root, {
+      'report.md': '# Отчёт\n\n## Итог\nБорд готов.\n',
+    });
     const deps = makeDeps(pi);
     deps.workspaceRoot = root;
     pi.enqueue({
@@ -273,35 +300,45 @@ describe('терминальный хук Q9 — engine по умолчанию,
 
     await runOnce(db, deps, issueId, iteration);
 
-    expect(
-      pi.calls.some((call) => call.options?.stepRunId?.endsWith('.report')),
-    ).toBe(false);
+    const managerCall = pi.calls.find((call) =>
+      call.options?.stepRunId?.endsWith('.manager'),
+    );
+    expect(managerCall).toBeDefined();
+    expect(managerCall!.options?.tools).toEqual(['write']);
+    expect(managerCall!.prompt).toContain('Борд готов.');
 
     const wsDir = join(root, issueId);
     const md = readFileSync(join(wsDir, 'report.md'), 'utf8');
-    expect(md).toContain('✅ Выполнено');
     expect(md).toContain('## Итог');
-    expect(md).toContain('![01-board.png](screenshots/01-board.png)');
+    expect(md).not.toContain('99-unreferenced.png');
     expect(existsSync(join(wsDir, 'report.html'))).toBe(true);
 
     const doc = JSON.parse(readFileSync(join(wsDir, 'report.json'), 'utf8'));
     expect(doc.verdict).toBe('pass');
     expect(doc.screenshots).toEqual(['01-board.png']);
     expect(doc.screenshots).not.toContain('99-unreferenced.png');
-    expect(md).not.toContain('99-unreferenced.png');
     expect(Array.isArray(doc.steps)).toBe(true);
 
-    const reportRun = db
+    const managerRun = db
       .select()
       .from(stepRuns)
       .where(eq(stepRuns.issue_id, issueId))
       .all()
-      .find((row) => row.step === 'report');
-    expect(reportRun).toMatchObject({
+      .find((row) => row.step === 'manager');
+    expect(managerRun).toMatchObject({
       status: StepRunStatus.success,
       context: 'post-iteration',
       iteration_id: null,
     });
+    const output = db
+      .select()
+      .from(stepOutputs)
+      .all()
+      .find((row) => row.step_run_id === managerRun?.id);
+    const report = parseStepReport(output?.report ?? '');
+    expect(report).not.toBeNull();
+    expect(report!.status).toBe('pass');
+    expect(report!.summary).toContain('Борд готов.');
 
     expect(
       existsSync(
@@ -320,7 +357,7 @@ describe('терминальный хук Q9 — engine по умолчанию,
     writeFileSync(join(shotsDir, '02-flow.webp'), 'webp');
     writeFileSync(join(shotsDir, '03-after.jpg'), 'jpg');
     writeFileSync(join(shotsDir, '99-unreferenced.png'), 'png');
-    const pi = new FakePiRunner();
+    const pi = new ManagerStubPi(root, { 'report.md': '# Отчёт\n' });
     const deps = makeDeps(pi);
     deps.workspaceRoot = root;
     pi.enqueue({
@@ -344,13 +381,11 @@ describe('терминальный хук Q9 — engine по умолчанию,
       '02-flow.webp',
       '03-after.jpg',
     ]);
-    const md = readFileSync(join(wsDir, 'report.md'), 'utf8');
-    expect(md).toContain('![02-flow.webp](screenshots/02-flow.webp)');
-    expect(md).toContain('![03-after.jpg](screenshots/03-after.jpg)');
-    expect(md).not.toContain('99-unreferenced.png');
+    const html = readFileSync(join(wsDir, 'report.html'), 'utf8');
+    expect(html).toContain('data:image');
   });
 
-  it('прошлый report.md/html архивируется перед engine-записью', async () => {
+  it('прошлый report.md/html архивируется перед новым прогоном', async () => {
     const root = tempRoot();
     const db = createDb(':memory:');
     const { issueId, iteration } = seedIteration(db, ['resolve']);
@@ -358,7 +393,9 @@ describe('терминальный хук Q9 — engine по умолчанию,
     mkdirSync(wsDir, { recursive: true });
     writeFileSync(join(wsDir, 'report.md'), '# СТАРЫЙ\n');
     writeFileSync(join(wsDir, 'report.html'), '<html>старый</html>');
-    const pi = new FakePiRunner();
+    const pi = new ManagerStubPi(root, {
+      'report.md': '# Новый\n\n## Итог\nГотово.\n',
+    });
     const deps = makeDeps(pi);
     deps.workspaceRoot = root;
     pi.enqueue(pass('resolve'));

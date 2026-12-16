@@ -33,7 +33,7 @@ function reportUrl(issueId: string): string {
   return `${API_BASE}/issues/${encodeURIComponent(issueId)}/report`;
 }
 
-export function runReportAgent(
+export function runManagerAgent(
   issueId: string,
   model?: string,
   thinkingLevel?: string,
@@ -87,5 +87,5 @@ export async function reembedReport(issueId: string): Promise<{
 }
 
 export function getReportRun(issueId: string): Promise<StepRunWithLog> {
-  return readStepRun(`${reportUrl(issueId)}/run`, IssueRunKind.report, 'отчёта');
+  return readStepRun(`${reportUrl(issueId)}/run`, IssueRunKind.manager, 'отчёта');
 }

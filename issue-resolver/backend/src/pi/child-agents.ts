@@ -62,7 +62,7 @@ const STEP_CHILDREN: Record<PipelineStep, readonly ChildAgent[]> = {
   [PipelineStep.review]: [VIEWER, STANDARDS, SPEC],
   [PipelineStep.test]: [VIEWER, WORKER],
   [PipelineStep.pr]: [VIEWER, RECON],
-  [PipelineStep.report]: [VIEWER, RECON],
+  [PipelineStep.manager]: [VIEWER, RECON],
   [PipelineStep.devops]: [VIEWER, WORKER],
 };
 

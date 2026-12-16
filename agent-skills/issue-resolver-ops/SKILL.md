@@ -88,19 +88,26 @@ exists in `shared` `PipelineStep` only so the run has a step label.
 
 ## Report artifacts
 
-After every terminal iteration the **engine** emits the report synchronously
-(`emitIterationReport`, `workflow/iteration-report-engine.ts`, hooked in
-`workflow/run-issue-iteration.ts`): it builds `report.md` + `report.json` from
-the persisted step outputs, writes them at `<task>/`, records a success
-`report` step run (`context='post-iteration'`, no iteration), renders
-`report.html` and refreshes the result snapshot. No agent runs. The report
-**agent** is opt-in: `POST …/issues/:id/report` → `202 {ok, reportRunId}`
-(`spawnReportAgent`); it authors the same pair, and the engine renders the html
-after it exits. Agent composition rules live in `prompts/step-report.md` — this
-file only needs the operational facts:
+After every terminal iteration the **engine** mechanically collects the
+structured report (`emitIterationReport` → `buildEngineReport`,
+`workflow/iteration-report-engine.ts`, hooked in
+`workflow/run-issue-iteration.ts`): it writes `report.json` from the persisted
+step outputs at `<task>/`, then spawns the **task manager** («менеджер задачи»)
+to compose `report.md`, renders `report.html` from the pair and refreshes the
+result snapshot. The manager is a task-attached agent outside the pipeline (like
+devops, `IssueRunKind.manager`), an advisor/delegator that never edits code. It
+is FAST and write-only: all step texts (step JSON summaries/findings/decisions,
+`.<step>.md` narratives, `TASK-NOTES.md`) are inlined into its prompt; no bash,
+no git, no file exploration, no re-verification — one composition pass writes
+`report.md`. The old slow report agent (read files, loop tools) is gone. The
+same manager runs on demand: `POST …/issues/:id/report` → `202 {ok, reportRunId}`
+(`spawnManagerAgent` → `runManagerAgent`). The step label is
+`PipelineStep.manager`; the artifact names (`report.md/json/html`) are unchanged.
+Composition rules live in `prompts/manager.md` — this file only needs the
+operational facts:
 
-- Before each emit or agent run `archiveReportArtifacts` moves the previous
-  pair into `<task>/reports/<stamp>/`; a failed archive aborts the agent run
+- Before each emit or manager run `archiveReportArtifacts` moves the previous
+  pair into `<task>/reports/<stamp>/`; a failed archive aborts the manager run
   and skips the engine emit (logged, not thrown).
 - `/result` serves the snapshot while the root is empty, flagged via
   `x-artifact-source`/`x-artifact-mtime` (mtime is ISO-Z without milliseconds);
@@ -112,12 +119,15 @@ file only needs the operational facts:
   header). Two detectors feed them: a model id in the authored files, and
   reading a previous `reports/**`/`.iteration-results/**` copy
   (`anchored on previous report: <path>`).
-- On restart `resumeOrphanedReportRuns` (`workflow/report-recovery.ts`)
-  resumes orphaned report runs: rows still running/pending (or failed with the
+- On restart `resumeOrphanedManagerRuns` (`workflow/manager-recovery.ts`)
+  resumes orphaned manager runs: rows still running/pending (or failed with the
   restart-interrupted feedback) are closed as `failed` 'process restarted' and
-  the report agent is relaunched once every iteration is terminal. The
-  engine's success rows never match.
+  the manager is relaunched once every iteration is terminal.
   `POST …/report/reembed` rebuilds the page from the existing markdown.
+
+Planned follow-up (not yet implemented): a chat modal to ask the manager
+questions, a propose-iteration tool, `TASK-NOTES.md` memory and a task-manager
+skill.
 
 ## Did the prompt edit reach the agent?
 

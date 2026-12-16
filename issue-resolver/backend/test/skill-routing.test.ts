@@ -31,7 +31,7 @@ const STEPS_WITH_SKILLS = [
   PipelineStep.resolve,
   PipelineStep.review,
   PipelineStep.test,
-  PipelineStep.report,
+  PipelineStep.manager,
   PipelineStep.devops,
 ];
 
@@ -84,9 +84,9 @@ describe('расписание скиллов: попадает в промпт 
     expect(text).not.toContain('- `skill("container-environment")` — ');
   });
 
-  it('report не рекламирует инженерные скиллы', () => {
-    const text = prompt(PipelineStep.report);
-    expect(text).toContain('- `skill("glyph")` — ');
+  it('manager не рекламирует инженерные скиллы', () => {
+    const text = prompt(PipelineStep.manager);
+    expect(text).toContain('- `skill("artifact-style")` — ');
     expect(text).not.toContain('- `skill("tdd")` — ');
     expect(text).not.toContain('- `skill("clean-code")` — ');
   });

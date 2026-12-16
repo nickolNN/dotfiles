@@ -1,23 +1,36 @@
-import { StepRunStatus } from '@issue-resolver/shared';
-import type { SessionEvent } from '@issue-resolver/shared';
+import { join } from 'node:path';
+import {
+  FindingSeverity,
+  StepReportStatus,
+  StepRunStatus,
+} from '@issue-resolver/shared';
+import type {
+  ChangeClass,
+  SessionEvent,
+  StepReport,
+} from '@issue-resolver/shared';
 import { capSessionEvents } from '../../pi/session-events-cap';
 import { reportArtifactsPresent } from '../report-archive';
 import { rebuildReportPage } from '../report-page';
+import { REPORT_MD_FILE } from '../report-render';
+import { readTextFileOrNull } from '../../util/files';
+import { briefSummary } from '../iteration-report-engine';
 import {
   detectModelLeak,
   recordObservedModel,
   recordReportWarnings,
 } from '../report-warnings';
 import { persistStepRunResult } from '../step-run-persist';
-import { recordReportOutcome, unmarkReportRunActive } from './tracking';
+import { recordManagerOutcome, unmarkManagerRunActive } from './tracking';
 import type {
-  ReportRunContext,
-  ReportRunDeps,
-  RunReportAgentInput,
+  ManagerRunContext,
+  ManagerRunDeps,
+  ManagerRunState,
+  RunManagerAgentInput,
 } from './types';
 import { messageOf } from '../../util/errors';
 
-export interface SettledReportRun {
+export interface SettledManagerRun {
   status: StepRunStatus;
   failure: unknown;
 }
@@ -31,7 +44,7 @@ function feedbackFor(
 ): string | null {
   if (status === StepRunStatus.failed) {
     const reason = messageOf(failure);
-    return `report failed: ${reason}`;
+    return `manager failed: ${reason}`;
   }
   if (hasHtml) return null;
   if (truncated) {
@@ -40,13 +53,44 @@ function feedbackFor(
   return `страница не собрана: ${rendered.warnings.join('; ') || 'report.md пуст'}`;
 }
 
-export async function settleReportRun(
-  deps: ReportRunDeps,
-  input: RunReportAgentInput,
-  ctx: ReportRunContext,
-): Promise<SettledReportRun> {
+function managerSummary(hostDir: string, fallback: string): string {
+  const md = readTextFileOrNull(join(hostDir, REPORT_MD_FILE));
+  const section = md?.match(/##\s*Итог[^\n]*\n+([\s\S]*?)(?:\n##\s|$)/i);
+  return briefSummary(section?.[1]?.trim() || fallback);
+}
+
+function stepReportFor(state: ManagerRunState, hostDir: string): StepReport {
+  const doc = state.doc;
+  const summary =
+    managerSummary(hostDir, doc?.summary ?? '') ||
+    (state.status === StepRunStatus.success
+      ? 'Краткий итог — в report.md.'
+      : messageOf(state.failure));
+  return {
+    status:
+      doc?.verdict ??
+      (state.status === StepRunStatus.success
+        ? StepReportStatus.pass
+        : StepReportStatus.fail),
+    summary,
+    ...(doc?.changeClass
+      ? { changeClass: doc.changeClass as ChangeClass }
+      : {}),
+    findings: (doc?.findings ?? []).filter(
+      (finding) =>
+        finding.severity === FindingSeverity.critical ||
+        finding.severity === FindingSeverity.major,
+    ),
+  };
+}
+
+export async function settleManagerRun(
+  deps: ManagerRunDeps,
+  input: RunManagerAgentInput,
+  ctx: ManagerRunContext,
+): Promise<SettledManagerRun> {
   const { session, stepRunId, state } = ctx;
-  unmarkReportRunActive(input.issueId);
+  unmarkManagerRunActive(input.issueId);
   session.stop();
   recordObservedModel(input.issueId, state.observedModel);
 
@@ -82,9 +126,9 @@ export async function settleReportRun(
     } else {
       recordReportWarnings(input.issueId, null);
     }
-    recordReportOutcome(input.issueId, false);
+    recordManagerOutcome(input.issueId, false);
   } else {
-    recordReportOutcome(input.issueId, true);
+    recordManagerOutcome(input.issueId, true);
   }
 
   const snapshot = session.snapshot();
@@ -93,7 +137,7 @@ export async function settleReportRun(
       event.type === 'notice' && event.message.includes('лимитом вывода'),
   );
   await persistStepRunResult(deps.db, stepRunId, {
-    label: 'report',
+    label: 'manager',
     status: state.status,
     feedback: feedbackFor(
       state.status,
@@ -106,7 +150,7 @@ export async function settleReportRun(
     stderr: snapshot.stderr,
     events: capSessionEvents(snapshot.events),
     stats: snapshot.stats,
-    report: { artifacts },
+    report: stepReportFor(state, input.hostDir),
   });
 
   return { status: state.status, failure: state.failure };

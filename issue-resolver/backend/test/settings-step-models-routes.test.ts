@@ -25,7 +25,8 @@ const STEP_MODELS = {
   review: 'provider1/qwen4-max',
   test: 'provider1/qwen3.8-flash',
   pr: 'provider1/qwen3.8-flash',
-  report: 'provider1/qwen3.8-flash',
+  manager: 'provider1/qwen3.8-flash',
+  devops: 'provider1/qwen3.8-flash',
 };
 
 const STEP_THINKING = {
@@ -34,7 +35,8 @@ const STEP_THINKING = {
   review: 'high',
   test: 'low',
   pr: 'low',
-  report: 'low',
+  manager: 'low',
+  devops: 'low',
 };
 
 describe('GET/PUT /settings/step-models', () => {

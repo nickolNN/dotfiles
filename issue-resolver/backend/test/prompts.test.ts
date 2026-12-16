@@ -24,7 +24,6 @@ const base = {
   credentials: null as string | null | undefined,
   prTargets: undefined as PrTarget[] | undefined,
   workerCount: undefined as number | undefined,
-  iterationCount: undefined as number | undefined,
   attempt: undefined as number | undefined,
   resolveScenarios: undefined as StepReportScenario[] | undefined,
 };
@@ -294,7 +293,7 @@ describe('buildStepPrompt', () => {
     for (const step of ['test', 'resolve'] as PipelineStep[]) {
       expect(prompt(step)).toContain('Driving a page');
     }
-    for (const step of ['refine', 'review', 'pr', 'report'] as PipelineStep[]) {
+    for (const step of ['refine', 'review', 'pr', 'manager'] as PipelineStep[]) {
       expect(prompt(step)).not.toContain('Driving a page');
     }
   });
@@ -354,11 +353,11 @@ describe('buildStepPrompt', () => {
     expect(text).toContain('.issue-step-result.json');
   });
 
-  it('resolve: НЕ говорит генерировать report.md/report.html — это удел report-шага', () => {
+  it('resolve: НЕ говорит генерировать report.md/report.html — это удел менеджера', () => {
     for (const desiredResult of ['md', undefined] as const) {
       const text = prompt('resolve', { desiredResult });
 
-      expect(text).not.toContain('report.md');
+      expect(text).not.toContain('Write \`report.md\`');
       expect(text).not.toContain('report.html');
       expect(text).not.toContain('self-contained');
       expect(text).not.toContain('data URIs');
@@ -602,24 +601,8 @@ describe('buildStepPrompt', () => {
     expect(flat(prompt('test'))).not.toContain('Tests are the specification');
   });
 
-  it('report: read-only — ничего не запускает, вердикты проверки берёт из JSON и narrative', () => {
-    const text = flat(prompt('report'));
-
-    expect(text).toContain('**Do not execute anything**');
-    expect(text).toContain('this step is read-only');
-    expect(text).toContain(
-      'verification results come from the step JSON and the narratives',
-    );
-    expect(text).toContain(
-      'either re-check it by reading the code or name the source and the gap',
-    );
-    expect(text).not.toContain('re-measure');
-    expect(text).not.toContain('Do not run heavy builds');
-    expect(text).not.toContain('compact the shared memory');
-  });
-
   it('уборка памяти не назначена ни одному шагу', () => {
-    for (const step of ['report', 'resolve', 'review', 'test', 'pr'] as const) {
+    for (const step of ['manager', 'resolve', 'review', 'test', 'pr'] as const) {
       expect(flat(prompt(step)), step).not.toContain('compact the shared memory');
       expect(flat(prompt(step)), step).not.toContain('memory_forget');
     }
@@ -632,7 +615,7 @@ describe('buildStepPrompt', () => {
       expect(text, step).toContain('Read code with the lenses, not with grep');
       expect(text, step).toContain('lens_diagnostics');
     }
-    expect(flat(prompt('report'))).not.toContain('Read code with the lenses');
+    expect(flat(prompt('manager'))).not.toContain('Read code with the lenses');
     expect(flat(prompt('pr'))).not.toContain('Read code with the lenses');
   });
 
@@ -1010,7 +993,7 @@ describe('staged prompts', () => {
     expect(text).toContain('FINAL');
     expect(text).toContain('stage 1 done');
     expect(text).toContain('stage 2 done');
-    expect(text).not.toContain('report.md');
+    expect(text).not.toContain('Write \`report.md\`');
     expect(text).not.toContain('report.html');
     expect(text).toContain('.issue-step-result.json');
     expect(text).toContain('Start from the summaries above');
@@ -1365,169 +1348,42 @@ describe('prompt hygiene — роль видит всё, что нужно им�
   });
 });
 
-describe('buildStepPrompt — report агент (E18–E21)', () => {
-  it('report: 0 итераций → пометка «нет narratives» + фолбек на engine summaries', () => {
-    const text = prompt('report', { iterationCount: 0 });
+describe('manager step — fast composition, not the old report compiler', () => {
+  const managerPrompt = readFileSync(
+    join(__dirname, '..', '..', 'prompts', 'manager.md'),
+    'utf-8',
+  );
 
-    expect(text.toLowerCase()).toContain('no iteration');
-    expect(text).not.toContain('iterations/1/');
-    expect(text).toContain('report-');
-    expect(text).toContain('Engine summaries');
-  });
-
-  it('report: 2 итерации → обе папки narratives перечислены', () => {
-    const text = prompt('report', { iterationCount: 2 });
-
-    expect(text).toContain('iterations/1/');
-    expect(text).toContain('iterations/2/');
-    expect(text).not.toContain('iterations/3/');
-  });
-
-  it('report: плейсхолдер ITERATION_NARRATIVES отрендерен, а не оставлен как {{...}}', () => {
-    const text = prompt('report', { iterationCount: 1 });
-
+  it('the placeholder points at buildManagerPrompt; no old compiler body', () => {
+    const text = prompt('manager');
+    expect(text).toContain('buildManagerPrompt');
+    expect(text).not.toContain('Engine summaries — PRIMARY');
     expect(text).not.toContain('{{ITERATION_NARRATIVES}}');
-    expect(text).toContain('narratives');
-    expect(text).toContain('iterations/1/');
   });
 
-  it('report: агент читает шаговые narrative-файлы .<step>.md', () => {
-    const text = prompt('report', { iterationCount: 1 });
-
-    for (const name of ['.refine.md', '.resolve.md', '.review.md', '.test.md', '.pr.md']) {
-      expect(text).toContain(name);
-    }
-  });
-
-  it('report: страницу собирает движок, агент пишет md + json', () => {
-    const text = prompt('report', { iterationCount: 1 });
-
-    const answerAt = text.indexOf('## Answer');
-    const executionAt = text.indexOf('## Execution details');
-    expect(answerAt).toBeGreaterThan(-1);
-    expect(executionAt).toBeGreaterThan(answerAt);
-
-    expect(text).toMatch(/never authored/i);
-    expect(text).not.toContain('### Iteration timeline');
-    expect(text).not.toContain('### Steps and outcomes');
-    expect(text).toMatch(/No retelling of the run/);
-    expect(text).toContain('Do not write HTML, CSS or base64');
-    expect(text).toContain('`report.json`');
-    expect(text).not.toContain('data-slot');
-    expect(text).not.toContain('base64 <img>');
-    expect(text).not.toContain('partial/<');
-    expect(text).not.toMatch(/## Iteration \d+/);
-    expect(text).not.toContain('### Plan (refine)');
-    expect(text).toContain('Evidence placement');
-    expect(text).toContain('A documented measurement is verified');
-    expect(text).toContain('Structured facts come from the step JSON');
-    for (const kind of ['flow', 'bars', 'matrix', 'svg']) {
-      expect(text).toContain(`\`${kind}\``);
-    }
-    expect(text).toMatch(/Never draw the process/);
-    expect(text).not.toMatch(/`timeline` \|/);
-    expect(text).toContain('Collapsing loses nothing');
-  });
-
-  it('report: артефакты пересобираются с нуля, чек-лист не требует ручного html', () => {
-    const text = prompt('report', { iterationCount: 1 });
-
-    expect(text).toContain('Rebuild, never patch');
-    expect(text).toMatch(/previous run's draft/);
-    expect(text).toMatch(/again, in full, with `write`/);
-    expect(text).toMatch(/stale timestamp is a bug/);
-
-    expect(text).toMatch(/previous report is never a source/i);
-    expect(text).toMatch(/iteration-results\/\*\*\/report/);
-    expect(text).toMatch(/reports\/\*\*/);
-    expect(text).toMatch(/no\s+previous report was read as a source/i);
-
-    expect(text).toContain('Final self-check');
-    const checklistAt = text.indexOf('## Final self-check');
-    const outputAt = text.indexOf('## Output: `.issue-step-result.json`');
-    expect(checklistAt).toBeGreaterThan(outputAt);
-    expect(text).toMatch(/Written from scratch, once each/);
-    expect(text).toMatch(/Structure declared, media cited/);
-    expect(text).toMatch(/markdown image right after it/);
-    expect(text).not.toMatch(/grep -c 'target="_blank"'/);
-    expect(text).not.toMatch(/Budget respected/);
-  });
-
-  it('report: краткий русский вердикт-first, JSON — primary, без git-переоткрытия', () => {
-    const text = prompt('report', { iterationCount: 1 });
-    const f = flat(text);
-
-    expect(text).toContain('Write `report.md` in Russian, brief, no mixed English jargon');
-    expect(text).toContain('Engine summaries — PRIMARY');
-    expect(f).toContain('The change set comes from the step JSON and the working-state digest');
-    expect(f).toContain('Iteration narratives — only for what the JSON lacks');
-    expect(text).toContain('`diagrams` are OPTIONAL');
-    expect(f).toContain('collect the existing proof shots from test/resolve');
-    expect(text).not.toContain('Read every file');
-    expect(text).not.toContain('Surface every one of them');
-    expect(text).not.toContain('Cite every file in `screenshots/`');
-    expect(text).not.toContain('### Reproduction');
-    expect(text).not.toContain('reproduction recipe');
-  });
-
-  it('report: одна диаграмма в двух формах — ASCII md / SVG html, glyph-структура', () => {
-    const text = prompt('report', { iterationCount: 1 });
-
-    expect(text).toContain('`glyph`');
-    expect(text).toContain('verdict first');
-    expect(text).toMatch(/monospace ASCII or\s+a Markdown table/);
-    expect(text).toContain('the engine draws as inline `<svg>`');
-    expect(text).toContain('one carrier per shape');
-    expect(text).toContain('`frontend-design`');
-    expect(text).toContain('`theme-factory`');
-    expect(text).toContain('`artifact-style`');
-    expect(text).toContain('The `artifact-style` skill owns the artifact contract');
-    expect(text).toContain('machine-readable Markdown or');
-    expect(text).toContain('`diagrams` are OPTIONAL');
-
-    const skill = readFileSync(
-      join(homedir(), '.agents', 'skills', 'artifact-style', 'SKILL.md'),
-      'utf-8',
-    );
-    expect(skill).toMatch(/caveman/);
-    expect(skill).toMatch(/ultracave/);
-    expect(skill).toMatch(/megacave/);
-    expect(skill).toMatch(/ponytail/);
-    expect(skill).toMatch(/monospace ASCII art or a Markdown table/);
+  it('write-only composition: no exploration, no re-verification, no git', () => {
+    expect(managerPrompt).toContain('do NOT explore files');
+    expect(managerPrompt).toContain('do NOT re-verify');
+    expect(managerPrompt).toContain('do NOT run commands');
+    expect(managerPrompt).toContain('do NOT use git');
+    expect(managerPrompt).toContain('WRITE it to \`report.md\`');
+    expect(managerPrompt).toContain('brief Russian verdict-first');
   });
 
   it('модель/провайдер не называются ни в одном артефакте', () => {
-    const text = prompt('report', { iterationCount: 1 });
-
-    expect(text).not.toMatch(/model used/i);
-    expect(text).toContain('No model or provider name');
-    expect(text).not.toContain('**Model:**');
-    expect(text).toMatch(/step \+ iteration/);
-    expect(text).toContain('No model or provider name in an artifact');
-    expect(text).toContain('provider/model-id');
+    expect(managerPrompt).toContain('No model or provider names');
     const resolveText = prompt('resolve');
     expect(resolveText).toContain('No model or provider name in an artifact');
     expect(resolveText).not.toMatch(/model used/i);
     expect(resolveText).not.toContain('**Model:**');
   });
 
-  it('report: контракт артефакта живёт в скилле artifact-style, промпт ссылается на него', () => {
-    const text = prompt('report');
-
-    expect(text).toContain('`artifact-style`');
-    expect(text).toContain('the artifact contract outranks them and any example file a skill links to');
-    expect(text).toMatch(/never authored/i);
-    expect(text).toMatch(/self-contained/);
-    expect(text).not.toMatch(/highlight\.js|chart\.js/);
-
+  it('контракт артефакта живёт в скилле artifact-style', () => {
+    expect(managerPrompt).toContain('\`artifact-style\`');
     const skill = readFileSync(
       join(homedir(), '.agents', 'skills', 'artifact-style', 'SKILL.md'),
       'utf-8',
     );
-    expect(skill).toMatch(/any installed skill/i);
-    expect(skill).toMatch(/tailwind|jsdelivr|mermaid/i);
-    expect(skill).toMatch(/CDN|diagram librar/i);
-    expect(skill).toMatch(/no external fonts/);
     expect(skill).toMatch(/brevity/i);
     expect(skill).toMatch(/in Russian/);
   });
@@ -1549,7 +1405,6 @@ describe('память исключена из промптов шагов', () 
       context: '',
       feedback: null,
       repoPaths: [],
-      iterationCount: 1,
     });
 
     expect(prompt).not.toContain('## Memory');
@@ -1622,7 +1477,7 @@ describe('output contract per role', () => {
   const style = '**No model or provider name in an artifact.**';
 
   it('every JSON role gets the core and the artifact style', () => {
-    for (const step of ['refine', 'resolve', 'review', 'test', 'pr', 'report'] as const) {
+    for (const step of ['refine', 'resolve', 'review', 'test', 'pr', 'manager'] as const) {
       const text = prompt(step);
       expect(text).toContain(core);
       expect(text).toContain(style);
@@ -1665,8 +1520,8 @@ describe('output contract per role', () => {
     expect(text).not.toContain(findings);
   });
 
-  it('report: core and style only — it writes no step narrative and owns its reuse policy', () => {
-    const text = prompt('report');
+  it('manager: core and style only — it writes no step narrative and owns its reuse policy', () => {
+    const text = prompt('manager');
     expect(text).not.toContain(narrative);
     expect(text).not.toContain(findings);
     expect(text).not.toContain(decisions);

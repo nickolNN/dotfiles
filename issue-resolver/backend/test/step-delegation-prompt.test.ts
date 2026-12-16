@@ -63,7 +63,7 @@ const STEPS: PipelineStep[] = [
   'review',
   'test',
   'pr',
-  'report',
+  'manager',
   'devops',
 ];
 

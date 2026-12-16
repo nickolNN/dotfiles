@@ -10,7 +10,7 @@ export { createIssue, deleteIssue, deleteIssueFile, getIssue, getIssueFiles, get
 export { abortIteration, createIteration, getIterations, getStepRuns, queueIteration, repeatIteration, updateIteration } from './endpoints/iterations';
 export { getModels } from './endpoints/models';
 export { fetchReviewComments } from './endpoints/pr';
-export { getReportRun, getReportStatus, reembedReport, runReportAgent } from './endpoints/report';
+export { getReportRun, getReportStatus, reembedReport, runManagerAgent } from './endpoints/report';
 export type { ReportStatus } from './endpoints/report';
 export { createRepository, deleteRepository, getRepositories, getRepositoryBranches, saveRepositoryCredentials, updateRepository, validateRepos, validateRepository } from './endpoints/repos';
 export { RepositoriesEditCode } from '@issue-resolver/shared';

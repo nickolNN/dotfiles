@@ -22,7 +22,7 @@ import {
 
 const NOW = Date.parse('2026-06-01T12:00:00.000Z');
 const STALE_NOW = NOW + SESSION_STALE_MS + 5 * 60_000;
-const FEEDBACK = /^(report|devops) failed: нет активности \d+ мин — прогон прерван$/;
+const FEEDBACK = /^(manager|devops) failed: нет активности \d+ мин — прогон прерван$/;
 
 function run(over: Partial<StepRun> = {}): StepRun {
   const at = new Date(NOW).toISOString();
@@ -30,7 +30,7 @@ function run(over: Partial<StepRun> = {}): StepRun {
     id: 'run-1',
     issue_id: 'issue-1',
     iteration_id: null,
-    step: PipelineStep.report,
+    step: PipelineStep.manager,
     attempt: 1,
     status: StepRunStatus.running,
     context: '',
@@ -138,7 +138,7 @@ describe('abortStaleRun', () => {
         id,
         issue_id: seedIssueRow(db),
         iteration_id: null,
-        step: 'report',
+        step: 'manager',
         attempt: 1,
         status,
         context: '',
@@ -162,11 +162,11 @@ describe('abortStaleRun', () => {
     const id = seed(new Date(NOW).toISOString());
     const latest = run({ id });
 
-    await abortStaleRun(db, latest, { label: 'report', active: false, now: STALE_NOW });
+    await abortStaleRun(db, latest, { label: 'manager', active: false, now: STALE_NOW });
 
     expect(storedStatus(id)).toBe(StepRunStatus.failed);
     expect(storedFeedback(id)).toMatch(FEEDBACK);
-    expect(storedFeedback(id)).toContain('report failed');
+    expect(storedFeedback(id)).toContain('manager failed');
     expect(latest?.status).toBe(StepRunStatus.failed);
     expect(latest?.feedback).toBe(storedFeedback(id));
   });
@@ -183,7 +183,7 @@ describe('abortStaleRun', () => {
     const id = seed(new Date(NOW).toISOString());
 
     await abortStaleRun(db, run({ id }), {
-      label: 'report',
+      label: 'manager',
       active: false,
       now: NOW + 1_000,
     });
@@ -195,7 +195,7 @@ describe('abortStaleRun', () => {
   it('активный прогон не прерывается даже при тишине', async () => {
     const id = seed(new Date(NOW).toISOString());
 
-    await abortStaleRun(db, run({ id }), { label: 'report', active: true, now: STALE_NOW });
+    await abortStaleRun(db, run({ id }), { label: 'manager', active: true, now: STALE_NOW });
 
     expect(storedStatus(id)).toBe(StepRunStatus.running);
   });
@@ -206,7 +206,7 @@ describe('abortStaleRun', () => {
     await abortStaleRun(
       db,
       run({ id, status: StepRunStatus.success }),
-      { label: 'report', active: false, now: STALE_NOW },
+      { label: 'manager', active: false, now: STALE_NOW },
     );
 
     expect(storedStatus(id)).toBe(StepRunStatus.success);
@@ -214,10 +214,10 @@ describe('abortStaleRun', () => {
 
   it('без строки ничего не делает и не бросает', async () => {
     await expect(
-      abortStaleRun(db, null, { label: 'report', active: false, now: STALE_NOW }),
+      abortStaleRun(db, null, { label: 'manager', active: false, now: STALE_NOW }),
     ).resolves.toBeUndefined();
     await expect(
-      abortStaleRun(db, undefined, { label: 'report', active: false, now: STALE_NOW }),
+      abortStaleRun(db, undefined, { label: 'manager', active: false, now: STALE_NOW }),
     ).resolves.toBeUndefined();
   });
 });
@@ -236,7 +236,7 @@ describe('getLatestStepRunForIssue при равном created_at', () => {
         id,
         issue_id: issueId,
         iteration_id: null,
-        step: PipelineStep.report,
+        step: PipelineStep.manager,
         attempt,
         status,
         context: '',
@@ -258,7 +258,7 @@ describe('getLatestStepRunForIssue при равном created_at', () => {
     const latest = await getLatestStepRunForIssue(
       db,
       issueId,
-      PipelineStep.report,
+      PipelineStep.manager,
     );
 
     expect(latest?.id).toBe('run-later-rowid');
@@ -270,7 +270,7 @@ describe('getLatestStepRunForIssue при равном created_at', () => {
     const issueId = seedIssueRow(db);
     const same = new Date(NOW).toISOString();
 
-    seedRun(db, issueId, 'run-report', 1, StepRunStatus.success, same);
+    seedRun(db, issueId, 'run-manager', 1, StepRunStatus.success, same);
     db.insert(stepRuns)
       .values({
         id: 'run-devops',
@@ -289,9 +289,9 @@ describe('getLatestStepRunForIssue при равном created_at', () => {
     const latest = await getLatestStepRunForIssue(
       db,
       issueId,
-      PipelineStep.report,
+      PipelineStep.manager,
     );
 
-    expect(latest?.id).toBe('run-report');
+    expect(latest?.id).toBe('run-manager');
   });
 });

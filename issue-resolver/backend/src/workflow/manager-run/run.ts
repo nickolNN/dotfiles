@@ -1,4 +1,3 @@
-import { dirname } from 'node:path';
 import {
   IssueRunKind,
   PipelineStep,
@@ -10,103 +9,108 @@ import {
   issueSessionDir,
   sessionDisplayName,
 } from '../../pi/session-paths';
-import { childRosterDirFor, stepChildAllow } from '../../pi/child-agents';
 import { runTarget } from '../../pi/session-registry';
-import { stepExcludeTools } from '../../pi/tool-policy';
+import { stepExcludeTools, stepSkills } from '../../pi/tool-policy';
 import { stallRecoveries } from '../../pi/stall-recovery';
 import { describeReportArtifacts } from '../report-archive';
-import { STEP_SYSTEM_APPEND } from '../prompts';
+import { buildManagerPrompt } from '../manager-prompt';
+import { MANAGER_SYSTEM_APPEND } from '../prompts';
+import { readReportJson } from '../report-render';
 import { STEP_FAILURE_TEXT } from '../step-failure';
 import {
   resolveAgentStallTimeoutMs,
   withAgentStallGuard,
 } from '../timeout';
 import { stepStatusEvent } from '../sse-events';
-import { beginReportRun, recordReportRun } from './prepare';
-import { createReportSession } from './step-session';
-import { settleReportRun } from './settle';
-import { isReportRunActive } from './tracking';
+import { beginManagerRun, recordManagerRun } from './prepare';
+import { createManagerSession } from './step-session';
+import { settleManagerRun } from './settle';
+import { isManagerRunActive } from './tracking';
 import { skipIfActive } from '../../util/active-runs';
+import type { EngineReportDoc } from '../iteration-report-engine';
 import type {
-  ReportRunDeps,
-  ReportRunState,
-  RunReportAgentInput,
+  ManagerRunDeps,
+  ManagerRunState,
+  RunManagerAgentInput,
 } from './types';
 
-export async function runReportAgent(
-  deps: ReportRunDeps,
-  input: RunReportAgentInput,
+export async function runManagerAgent(
+  deps: ManagerRunDeps,
+  input: RunManagerAgentInput,
 ): Promise<void> {
-  const reportRunId = SessionAddress.forIssueRun(
+  const managerRunId = SessionAddress.forIssueRun(
     input.issueId,
-    IssueRunKind.report,
+    IssueRunKind.manager,
   ).toString();
 
   if (
-    skipIfActive(isReportRunActive, IssueRunKind.report, input.issueId, input.trigger)
+    skipIfActive(isManagerRunActive, IssueRunKind.manager, input.issueId, input.trigger)
   ) {
     return;
   }
 
-  const stepRunId = await recordReportRun(deps, input);
+  const stepRunId = await recordManagerRun(deps, input);
   if (stepRunId === null) return;
 
-  const begun = beginReportRun(deps, input, reportRunId, stepRunId);
+  const begun = beginManagerRun(deps, input, managerRunId, stepRunId);
   if (!begun.ok) {
     await begun.done;
     return;
   }
   const { startedAt } = begun;
 
-  const state: ReportRunState = {
+  const state: ManagerRunState = {
     status: StepRunStatus.failed,
     failure: undefined,
     anchorPath: null,
+    doc: null,
   };
-  const session = createReportSession({
+  const session = createManagerSession({
     deps,
     input,
     stepRunId,
-    reportRunId,
+    managerRunId,
     onAnchor: (path) => {
       state.anchorPath = path;
     },
   });
 
   try {
-    const reportRun = deps.pi.run(input.containerName, input.prompt, {
+    const prompt = await buildManagerPrompt(deps.db, deps, input);
+    state.doc = readReportJson(input.hostDir).raw as EngineReportDoc | null;
+    const managerRun = deps.pi.run(input.containerName, prompt, {
       cwd: input.hostDir,
-      childAllow: stepChildAllow(PipelineStep.report),
-      childRosterDir: childRosterDirFor(dirname(input.hostDir)),
+      tools: ['write'],
       model: input.model,
       thinkingLevel: input.thinkingLevel,
-      stepRunId: reportRunId,
+      stepRunId: managerRunId,
       issueId: input.issueId,
       registry: deps.control,
       sessionDir: issueSessionDir(input.issueId),
       excludeTools: stepExcludeTools(),
-      systemAppend: STEP_SYSTEM_APPEND,
+      skills: stepSkills(PipelineStep.manager),
+      systemAppend: MANAGER_SYSTEM_APPEND,
       sessionName: sessionDisplayName({
-        step: PipelineStep.report,
+        step: PipelineStep.manager,
         issueId: input.issueId,
       }),
       ...session.callbacks,
     });
     const stallMs = resolveAgentStallTimeoutMs();
-    const result = await withAgentStallGuard(reportRun, {
+    const result = await withAgentStallGuard(managerRun, {
       stallMs,
-      label: 'report agent',
+      label: 'manager agent',
       activity: () => session.activity(),
       recover: stallRecoveries({
         control: deps.control,
-        target: runTarget(reportRunId),
+        target: runTarget(managerRunId),
         graceMs: stallMs,
       }),
       onStall: () => {
-        void deps.control?.send(runTarget(reportRunId), {
+        void deps.control?.send(runTarget(managerRunId), {
           type: 'abort_retry',
         });
-        deps.control?.abort(reportRunId);
+        deps.control?.abort(managerRunId);
       },
     });
     state.observedModel = result.stats?.model ?? undefined;
@@ -132,7 +136,7 @@ export async function runReportAgent(
     state.failure = error;
     state.status = StepRunStatus.failed;
   } finally {
-    await settleReportRun(deps, input, {
+    await settleManagerRun(deps, input, {
       session,
       stepRunId,
       startedAt,
@@ -141,16 +145,16 @@ export async function runReportAgent(
   }
 
   deps.sse.publish(
-    stepStatusEvent(input.issueId, reportRunId, state.status),
+    stepStatusEvent(input.issueId, managerRunId, state.status),
   );
   const durationMs = Date.now() - startedAt;
   if (state.status === StepRunStatus.success) {
     console.log(
-      `report agent finished: issue=${input.issueId} trigger=${input.trigger ?? 'unknown'} durationMs=${durationMs} artifacts: ${describeReportArtifacts(input.hostDir)}`,
+      `manager agent finished: issue=${input.issueId} trigger=${input.trigger ?? 'unknown'} durationMs=${durationMs} artifacts: ${describeReportArtifacts(input.hostDir)}`,
     );
     return;
   }
-  console.error('report agent failed', {
+  console.error('manager agent failed', {
     issueId: input.issueId,
     durationMs,
     error: state.failure,

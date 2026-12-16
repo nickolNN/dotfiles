@@ -1,5 +1,5 @@
 
-const ROOT_PATTERN = /^(?:run\.[^.]*|issue\.[^.]*\.(?:report|devops))$/;
+const ROOT_PATTERN = /^(?:run\.[^.]*|issue\.[^.]*\.(?:manager|devops))$/;
 
 export const PI_SESSION_ID_PATTERN = /^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$/;
 
@@ -8,7 +8,7 @@ export function isValidPiSessionId(id: string): boolean {
 }
 
 export const IssueRunKind = Object.freeze({
-  report: 'report',
+  manager: 'manager',
   devops: 'devops',
 } as const);
 export type IssueRunKind = (typeof IssueRunKind)[keyof typeof IssueRunKind];

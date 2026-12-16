@@ -94,7 +94,7 @@ export function useStepLogModal({
     };
   } else if (report.reportExpanded) {
     modalTarget = {
-      title: STEP_LABELS.report,
+      title: STEP_LABELS.manager,
       attempt: 1,
       status: report.reportOutcomeStatus,
       active: report.reportPhase === RunState.running,

@@ -165,8 +165,8 @@ function expectStepToolsExcluded(calls: PiRunCall[]): void {
 }
 
 describe('readOnlyStep', () => {
-  it('report — read-only, resolve — исполняет', () => {
-    expect(readOnlyStep(PipelineStep.report)).toBe(true);
+  it('manager — read-only, resolve — исполняет', () => {
+    expect(readOnlyStep(PipelineStep.manager)).toBe(true);
     expect(readOnlyStep(PipelineStep.resolve)).toBe(false);
   });
 });

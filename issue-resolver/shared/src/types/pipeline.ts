@@ -6,7 +6,7 @@ export const PipelineStep = Object.freeze({
   review: 'review',
   test: 'test',
   pr: 'pr',
-  report: 'report',
+  manager: 'manager',
   devops: 'devops',
 } as const);
 export type PipelineStep =

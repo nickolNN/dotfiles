@@ -131,7 +131,7 @@ function stubFetch(options: {
       return Promise.resolve(
         options.onReportPost
           ? options.onReportPost()
-          : jsonResponse({ ok: true, reportRunId: 'issue.issue-1.report' }),
+          : jsonResponse({ ok: true, reportRunId: 'issue.issue-1.manager' }),
       );
     }
     if (url.endsWith('/control') && init?.method === 'POST') {
@@ -179,7 +179,7 @@ function emitReportLog(text: string, stream: 'stdout' | 'stderr' = 'stdout') {
     FakeEventSource.instances[0].emit({
       type: 'log',
       issueId: 'issue-1',
-      stepRunId: 'issue.issue-1.report',
+      stepRunId: 'issue.issue-1.manager',
       stream,
       data: text,
       ts: '2026-10-09T00:00:00.000Z',
@@ -217,7 +217,7 @@ describe('TaskDetail — секция «Отчёт»', () => {
     expect(screen.queryByTestId('report-ready')).toBeNull();
   });
 
-  it('клик «Полный отчёт» → POST /report + «Генерируется» с SessionView', async () => {
+  it('клик «Обновить пересказ» → POST /report + «Генерируется» с SessionView', async () => {
     const fetchMock = stubFetch({ reportStatus: runningStatus });
     render(<TaskDetail issueId="issue-1" />);
     await screen.findByText('Fix login bug');
@@ -258,7 +258,7 @@ describe('TaskDetail — секция «Отчёт»', () => {
     expect(session.closest('header')).not.toBeNull();
   });
 
-  it('идёт прогон → «Полный отчёт» доступна, а не заблокирована статусом', async () => {
+  it('идёт прогон → «Обновить пересказ» доступна, а не заблокирована статусом', async () => {
     stubFetch({ reportStatus: runningStatus });
     render(<TaskDetail issueId="issue-1" />);
     await screen.findByText('Fix login bug');
@@ -511,10 +511,10 @@ function emitReportStats() {
     FakeEventSource.instances[0].emit({
       type: 'step_event',
       issueId: 'issue-1',
-      stepRunId: 'issue.issue-1.report',
+      stepRunId: 'issue.issue-1.manager',
       stream: 'system',
       data: JSON.stringify({
-        stepRunId: 'issue.issue-1.report',
+        stepRunId: 'issue.issue-1.manager',
         event: {
           type: 'stats',
           stats: {
@@ -585,14 +585,14 @@ describe('TaskDetail — исход прогона отчёта', () => {
   const absent = { present: false, bytes: 0, mtime: null };
 
   const makeReportRun = (overrides: Record<string, unknown> = {}) => ({
-    id: 'report-run-1',
+    id: 'manager-run-1',
     issue_id: 'issue-1',
     iteration_id: null,
-    step: 'report',
+    step: 'manager',
     attempt: 1,
     status: 'failed',
     context: 'manual',
-    feedback: 'report failed: report.md отсутствует после прогона',
+    feedback: 'manager failed: report.md отсутствует после прогона',
     created_at: '2026-10-27T15:42:19.000Z',
     updated_at: '2026-10-27T16:01:09.000Z',
     stdout: '',
@@ -609,7 +609,7 @@ describe('TaskDetail — исход прогона отчёта', () => {
       reportStatus: () =>
         jsonResponse({
           status: 'failed',
-          feedback: 'report failed: report.md отсутствует после прогона',
+          feedback: 'manager failed: report.md отсутствует после прогона',
           artifacts: { md: absent, html: absent },
         }),
     });
@@ -680,6 +680,7 @@ describe('TaskDetail — исход прогона отчёта', () => {
         report: JSON.stringify({
           status: 'pass',
           summary: 'Доска и логин проверены',
+          changeClass: 'code',
         }),
         stats: {
           model: 'Claude Sonnet 4',
@@ -706,10 +707,54 @@ describe('TaskDetail — исход прогона отчёта', () => {
     const summary = await screen.findByTestId('report-summary');
     expect(summary).toHaveTextContent('PASS');
     expect(summary).toHaveTextContent('Доска и логин проверены');
+    expect(summary).not.toHaveTextContent('Готовы HTML и markdown');
     expect(screen.queryByTestId('report-session')).toBeNull();
     expect(await screen.findByTestId('report-tokens')).toHaveTextContent(
       'CTX 42%',
     );
+  });
+
+  it('успех без сохранённого StepReport → запасная сводка «Готовы HTML и markdown»', async () => {
+    stubFetch({
+      reportStatus: () =>
+        jsonResponse({
+          status: 'success',
+          artifacts: {
+            md: { present: true, bytes: 300, mtime: '2026-10-27T14:01:42Z' },
+            html: { present: true, bytes: 900, mtime: '2026-10-27T14:01:43Z' },
+          },
+        }),
+      reportRun: makeReportRun({ status: 'success', report: null }),
+    });
+    render(<TaskDetail issueId="issue-1" />);
+    await screen.findByText('Fix login bug');
+
+    const summary = await screen.findByTestId('report-summary');
+    expect(summary).toHaveTextContent('PASS');
+    expect(summary).toHaveTextContent('Готовы HTML и markdown');
+  });
+
+  it('старый payload {artifacts} без status → запасная сводка, а не мусор', async () => {
+    stubFetch({
+      reportStatus: () =>
+        jsonResponse({
+          status: 'success',
+          artifacts: {
+            md: { present: true, bytes: 300, mtime: '2026-10-27T14:01:42Z' },
+            html: { present: true, bytes: 900, mtime: '2026-10-27T14:01:43Z' },
+          },
+        }),
+      reportRun: makeReportRun({
+        status: 'success',
+        report: JSON.stringify({ artifacts: { md: {}, html: {} } }),
+      }),
+    });
+    render(<TaskDetail issueId="issue-1" />);
+    await screen.findByText('Fix login bug');
+
+    const summary = await screen.findByTestId('report-summary');
+    expect(summary).toHaveTextContent('Готовы HTML и markdown');
+    expect(summary).not.toHaveTextContent('artifacts');
   });
 
   it('сохранённый прогон поднимает сессию из БД после перезагрузки', async () => {
@@ -717,7 +762,7 @@ describe('TaskDetail — исход прогона отчёта', () => {
       reportStatus: () =>
         jsonResponse({
           status: 'failed',
-          feedback: 'report failed: report.md отсутствует после прогона',
+          feedback: 'manager failed: report.md отсутствует после прогона',
           startedAt: '2026-10-27T15:42:19.000Z',
           artifacts: { md: absent, html: absent },
         }),

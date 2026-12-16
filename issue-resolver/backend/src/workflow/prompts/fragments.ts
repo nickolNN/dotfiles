@@ -39,7 +39,7 @@ const CONTRACT_EXTRAS: Record<PipelineStep, readonly string[]> = {
     'output-reuse.md',
     'output-publishing.md',
   ],
-  report: [],
+  manager: [],
   devops: [],
 } satisfies Record<PipelineStep, readonly string[]>;
 
@@ -298,4 +298,12 @@ export const STEP_SYSTEM_APPEND = [
 export const DEVOPS_SYSTEM_APPEND = [
   'The deliverable of this run is `RUN_INSTRUCTIONS.md` in the repository working',
   'copy. A summary in chat is not a deliverable: write the file the engine reads.',
+].join(' ');
+
+export const MANAGER_SYSTEM_APPEND = [
+  'You are the task manager: an advisor and delegator attached to this task.',
+  'You gather information, answer questions and summarize; you never edit code',
+  'yourself — you delegate by proposing iterations. Your output is brief, clear,',
+  'to the point, in Russian, for a human. The deliverable of this run is',
+  '`report.md` at the working-folder root; a summary in chat is not a deliverable.',
 ].join(' ');

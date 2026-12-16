@@ -291,6 +291,21 @@ describe('IssueForm', () => {
       expect(thinking.value).toBe('medium');
       expect(screen.getByTestId('worker-count-input')).toHaveValue(3);
     });
+
+    it('редактирование не предзаполняет devops из дефолтов настроек', async () => {
+      renderForm({
+        initialData: {
+          title: 'Draft',
+          repositories: [{ repo_id: 'r1', base_branch: 'main' }],
+        },
+        defaultStepModels: { devops: 'p1/opus' },
+        defaultStepThinkingLevels: { devops: 'medium' },
+      });
+      await waitFor(() => screen.getByText('Редактирование задачи'));
+
+      expect(screen.getByTestId('devops-model-input')).toHaveValue('');
+      expect(screen.getByTestId('devops-thinking-input')).toHaveValue('');
+    });
   });
 
   describe('repo management', () => {

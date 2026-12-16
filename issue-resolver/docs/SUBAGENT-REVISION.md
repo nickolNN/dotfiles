@@ -3,9 +3,15 @@
 Status: **historical revision.** Live topology: `DESIGN-NOTES.md` §11 and
 `FEATURES.md` §Delegation. T3 instance 1 and the read-only part of instance 2
 are enforced in code (`READ_ONLY_CHILD_EXCLUDES`, read-only rosters for
-refine/report/pr). The two remaining leftovers are closed in code: the devops
+refine/pr). The two remaining leftovers are closed in code: the devops
 tracked-source audit gate (`DESIGN-NOTES.md` §12) and the PATH kill guards
 (`bin/guards/`, same section).
+
+> **Superseded: the report agent is now the task manager.** The slow opt-in
+> report agent has been replaced by the «менеджер задачи» — a fast, write-only
+> task-attached agent outside the pipeline (`IssueRunKind.manager`; live design:
+> `DESIGN-NOTES.md` §6). Every `step-report.md` citation below is evidence about
+> the OLD prompt, kept as a historical record rather than a live pointer.
 
 ## 0. Verified facts this revision stands on
 
@@ -112,7 +118,7 @@ between the executors running at once — `childConcurrencyFor(executors)` is
 
 Only a stage's workers run concurrently, and their count is known once refine has
 declared the plan (`runWorkersParallel` passes `jobs.length`). Every other spawn —
-refine, review, test, pr, report, devops, a stage coordinator, the final lead — runs
+refine, review, test, pr, manager, devops, a stage coordinator, the final lead — runs
 alone and gets the full four. Capping those bought nothing and cost wall-clock.
 
 RAM is why the cap is not simply lifted: a full child peaks at 524 MB and a step

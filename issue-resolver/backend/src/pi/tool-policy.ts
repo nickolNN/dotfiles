@@ -41,7 +41,7 @@ const STEP_SKILLS: Partial<Record<PipelineStep, readonly string[]>> = {
     'diagnosing-bugs',
     ...LENS_SKILLS,
   ],
-  [PipelineStep.report]: ['artifact-style', 'glyph'],
+  [PipelineStep.manager]: ['artifact-style'],
   [PipelineStep.devops]: ['container-environment', 'devops-recipes'],
 };
 
@@ -50,7 +50,7 @@ export function stepExcludeTools(): string[] {
 }
 
 export function readOnlyStep(step: PipelineStep): boolean {
-  return step === PipelineStep.review || step === PipelineStep.report;
+  return step === PipelineStep.review || step === PipelineStep.manager;
 }
 
 export function roundStep(step: PipelineStep): boolean {

@@ -48,15 +48,16 @@ container/global rules file is pointed at, not restated.
   `workflow/stage-run.ts` writes `.issue-stage-manifest.json` (iterationId +
   plan-shape signature) and deletes every `.issue-stage-*.json` when it disagrees.
   Resume decisions live in that module only.
-- By default the ENGINE emits the report on a terminal status — synchronously,
-  from the persisted `step_outputs`, never spawning an agent and never taking the
-  iteration down (`workflow/iteration-report-engine.ts`): it archives the previous
-  pair, writes a brief RU `report.md` + structured `report.json`, records a
-  `success` `report` step_runs row (context `post-iteration`), renders
-  `report.html` and refreshes the result snapshot. The full report AGENT is
-  opt-in only (`POST /issues/:id/report`, `workflow/report-spawn.ts` /
-  `report-run`); because the engine row is already `success`,
-  `resumeOrphanedReportRuns` never fails or relaunches it.
+- On a terminal status the ENGINE collects the structured report mechanically
+  from the persisted `step_outputs` (`buildEngineReport`,
+  `workflow/iteration-report-engine.ts`), never taking the iteration down: it
+  archives the previous pair and writes `report.json`. `emitIterationReport` then
+  spawns the **task manager** («менеджер задачи») to compose `report.md`, and the
+  engine renders `report.html` from the pair and refreshes the result snapshot.
+  The manager is a task-attached agent outside the pipeline (like devops,
+  `IssueRunKind.manager`); the step label is `PipelineStep.manager`; the artifact
+  names (`report.md/json/html`) are unchanged. The same manager runs on demand via
+  `POST /issues/:id/report` (`spawnManagerAgent`).
 - Starting an iteration has exactly one implementation:
   `workflow/start-iteration.ts`. Issue create, issue start, repeat and the queue
   all call it.
@@ -76,8 +77,19 @@ container/global rules file is pointed at, not restated.
   maps are stored on the iteration row, so repeats and resumes inherit them; a
   missing or failing catalog never throws and never blocks creation, and corrupt
   stored defaults read as empty. Running iterations and their rows are never
-  rewritten. The settings form, the new-task prefill and the thinking-level
-  picker are UI behaviour — `FEATURES.md` §Model choice.
+  rewritten. The maps cover the pipeline steps plus `manager` and `devops` —
+  both are defaultable like steps and pass the same
+  `GET/PUT /settings/step-models` validation. The devops default is consumed in
+  `iterationPrepareDeps` (`workflow/start-iteration.ts`), the single chokepoint
+  shared by iteration start and resume: an explicit devops model/thinking wins,
+  else the stored `devops` model applies, and the stored thinking only when a
+  devops model resolved. The manager run reads
+  `managerModelFor`/`managerThinkingLevelFor` (`workflow/manager-settings.ts`):
+  the issue's explicit `step_models.manager`/`step_thinking_levels.manager`,
+  then the iteration's merged maps, then (model only) `iteration.model`; the
+  iteration is the passed id or the latest completed one. The settings form,
+  the new-task prefill and the thinking-level picker are UI behaviour —
+  `FEATURES.md` §Model choice.
 - **Boot recovery owns interrupted iterations; reconcile clears only what cannot
   run.** Server boot calls `reconcileInterruptedRuns(db, { leaveOrphanedIterations: true })`,
   leaving `running`/`preparing` iterations and their `running`/`pending` step_runs
@@ -97,14 +109,14 @@ container/global rules file is pointed at, not restated.
   with `step_runs UNIQUE(iteration_id, step, attempt)`; wave resume skips
   already-passed workers. Terminal iterations are never touched, so a second boot
   with nothing orphaned does nothing.
-- Standalone issue-level report re-runs are the one thing terminal iterations
-  still owe: `resumeOrphanedReportRuns` (`workflow/report-recovery.ts`, right
-  after `resumeOrphanedIterations`) finds `report` step_runs left
+- Standalone issue-level manager re-runs are the one thing terminal iterations
+  still owe: `resumeOrphanedManagerRuns` (`workflow/manager-recovery.ts`, right
+  after `resumeOrphanedIterations`) finds `manager` step_runs left
   `running`/`pending` — or already failed with reconcile's
   `interrupted by server restart` feedback — whose issue has only terminal
   iterations, marks them failed with `process restarted` and relaunches through
-  the same `runReportAgent` entrypoint as `POST /issues/:id/report`, skipping
-  issues with an active report run. Rewriting the feedback keeps a second boot
+  the same `runManagerAgent` entrypoint as `POST /issues/:id/report`, skipping
+  issues with an active manager run. Rewriting the feedback keeps a second boot
   idempotent.
 - `POST /iterations/:id/resume` validates synchronously (400/409) then launches
   fire-and-forget — it must never await the run.
@@ -156,10 +168,10 @@ container/global rules file is pointed at, not restated.
 
 ## 3. pi processes and sessions
 
-- `--session-id` **resumes** an existing session. Every report attempt uses
+- `--session-id` **resumes** an existing session. Every manager attempt uses
   `reportPiSessionId(runId, stepRunId)` so a retry never starts from the previous
   attempt's near-full context. The control/SSE address stays
-  `SessionAddress.forIssueRun(id, 'report')` — two different ids, never conflated.
+  `SessionAddress.forIssueRun(id, 'manager')` — two different ids, never conflated.
 - Session addresses are dot-separated (`run.<stepRunId>.s2.w1`), never slashes
   (`shared/src/session-address.ts`).
 - Sessions root: `PI_SESSION_DIR` or `<PI_CODING_AGENT_DIR>/sessions`
@@ -177,10 +189,10 @@ container/global rules file is pointed at, not restated.
   sets `PI_AGENT_ROOM` — `stepAgentEnv` strips an inherited one, so a reinstalled
   rooms package cannot auto-join a worker. `stepExcludeTools()` is the one policy
   and every engine spawn passes it as `excludeTools` — single steps, staged
-  workers/coordinators/final lead, devops, report, retro. A spawn that builds its
+  workers/coordinators/final lead, devops, manager, retro. A spawn that builds its
   own options object must carry it.
 - `sessionArgs` passes `--approve`. A step's cwd is the engine-owned issue
-  workspace (`step-execution.ts` `agentWorkingDir`, devops `workspaceDir`, report
+  workspace (`step-execution.ts` `agentWorkingDir`, devops `workspaceDir`, manager
   `hostDir`), never a checkout: pi reads project resources from `cwd/.pi/*` and
   `.agents/skills` of its ancestors only, and the repositories sit *inside* cwd as
   subdirectories, so their own `.pi/extensions`, `.pi/settings.json` and
@@ -232,7 +244,7 @@ container/global rules file is pointed at, not restated.
   terminate: a crashed or hung pi must never leave a step `running` forever.
 - A step's status comes from evidence, never silence (`stepRunOutcome`). Two
   absences are failures: the model never answered, and no **fresh**
-  `.issue-step-result.json`. Only the report agent may set
+  `.issue-step-result.json`. Only the task manager may set
   `requiresStepReport: false`. `aborted` outranks every other signal.
 - `modelReplied` means "some evidence the model answered": `sawAssistantReply`
   **or** `stats.assistantMessages > 0`. `undefined` is unknown, never silence
@@ -473,18 +485,29 @@ URL afterwards.
   the agent list) to resync REST state.
 - Streams are filtered by agent/session id; a room event must not leak.
 - `stream: 'mr'` and `'stdout'|'stderr'` are separate channels. Synthetic run ids
-  are `issue.<issueId>.devops` / `.report`, not `{issueId}/devops`. The run id and
+  are `issue.<issueId>.devops` / `.manager`, not `{issueId}/devops`. The run id and
   the SSE filter key must match exactly.
 
 ## 6. Report artifacts
 
-- By default the ENGINE authors **`report.md` + `report.json`** (§2); the opt-in
-  report agent (`POST /issues/:id/report`) authors the same pair. HTML is always
-  engine-rendered (`workflow/report-render/`) — never ask the agent for HTML.
-- `report.md` is the brief human summary in Russian (verdict + итог + MR links +
-  key findings + `changeClass`); full detail stays in `report.json` and the step
-  JSON. The archived step JSON in `report-<n>.md` is the PRIMARY source;
-  narratives fill only gaps the JSON leaves, and the change set is never
+- The ENGINE mechanically collects **`report.json`** and renders **`report.html`**
+  (§2); the **task manager** («менеджер задачи») authors **`report.md`**. The
+  manager is a task-attached agent outside the pipeline (like devops,
+  `IssueRunKind.manager`), an advisor/delegator that gathers, answers and
+  summarizes — it never edits code. It runs automatically after a terminal
+  iteration (`emitIterationReport` → `spawnManagerAgent`) and on demand
+  (`POST /issues/:id/report` → `runManagerAgent`). HTML is always engine-rendered
+  (`workflow/report-render/`) — never ask the manager for HTML.
+  Planned follow-up (not yet implemented): a chat modal to ask the manager
+  questions, a propose-iteration tool, `TASK-NOTES.md` memory and a task-manager
+  skill.
+- `report.md` is the brief human summary in Russian (verdict first + итог + MR
+  links + key findings + `changeClass`); full detail stays in `report.json` and
+  the step JSON. The manager composes it in ONE fast pass from the step texts
+  inlined into its prompt — the step JSON (summaries, findings, decisions), the
+  `.<step>.md` narratives and `TASK-NOTES.md`. Its tools are write-only: no bash,
+  no git, no file exploration, no re-verification — the old report agent that read
+  files from disk and looped tools for minutes is removed. The change set is never
   re-derived with git. Brevity applies to artifacts (`artifact-style` is
   brevity-first); diagrams are optional. The engine gallery carries only the
   shots this iteration's step reports cite (`referencedScreenshots`), never the
@@ -519,23 +542,30 @@ URL afterwards.
   fonts/CDN/scripts; the negative-test scan is `backend/test/report-render.test.ts`.
 - Before each emit/run the previous pair is archived to `<task>/reports/<ISO-ts>/`,
   so the next report is always written fresh.
-- `activeReportRuns` is an issue-keyed `Set`; check and `add` are synchronous, so
-  a concurrent run is refused with `409`. A report run whose pi is gone is driven
-  to `failed` by `failOrphanReportRun`.
+- `activeManagerRuns` is an issue-keyed `Set`; check and `add` are synchronous, so
+  a concurrent run is refused with `409`. An orphaned manager run whose pi is gone
+  is resumed by `resumeOrphanedManagerRuns`.
 - Warnings reach the UI through `/report/status` and the `x-artifact-warning`
   header. Header values are ASCII, so a non-ASCII warning is percent-encoded —
   otherwise Node rejects the header and `/result` answers `500`.
-- The report run renders through the **same card as a pipeline step**
-  (`RunOutcome` / `RunStatsLine`). Its `report` field holds artifact flags, so the
-  card synthesizes the verdict from run status.
+- The manager run renders through the **same card as a pipeline step**
+  (`RunOutcome` / `RunStatsLine`). Its `report` field is a proper `StepReport`
+  (`status` + brief Russian `summary` + `changeClass` + key findings), so the card
+  shows the manager's real verdict and summary, not a synthesized fallback.
+  The `summary` is the manager's Russian `## Итог` section from `report.md`,
+  capped by `briefSummary`; without an Итог section it falls back to the
+  engine's `doc.summary`.
 - `POST /report/reembed` rebuilds the page from existing authored files; refuses
   without `report.md` (409) or while a run is active, and never touches them.
 - «идёт прогон» derives from server status, not a local flag; after three failed
   polls it says unknown. `getReportStatus` validates the payload shape — a foreign
   object is an error, not a silent `running`.
 - Model-leak detection scans the **authored** files only; the page inherits them.
-- Report model/thinking resolution has one source for both entry points:
-  `step_models.report`, else the iteration model.
+- Report model/thinking resolution has one source for both entry points
+  (`managerModelFor`/`managerThinkingLevelFor`): the issue's explicit
+  `step_models.manager`/`step_thinking_levels.manager`, then the iteration's
+  merged `step_models.manager`/`step_thinking_levels.manager`, then (model only)
+  the iteration model.
 
 ## 7. Execution topology
 
@@ -550,7 +580,7 @@ URL afterwards.
   `file.ts:335` — the planner's boundary is prose, so its violation must be
   visible mechanically.
 - Refine's three outputs have three readers and none repeats another: `plan.md`
-  (executor), `iterations/<n>/.refine.md` (report agent), long-term memory (only
+  (executor), `iterations/<n>/.refine.md` (task manager), long-term memory (only
   what a later task cannot read from code). A decision in two of them becomes two
   sources that disagree.
 - The planner decides **what** and why; the executor decides **how**. File paths
@@ -845,18 +875,19 @@ URL afterwards.
   matches `merge_requests` entries by `repository_url` (`pr-publish.ts`), so the
   prompt's "use the exact URL from the Targets block" is satisfiable only if the
   block emits one. `runner.ts` holds `workspace.repoUrl` to look the row up.
-- **Read-only steps (`review`, `report`) must not execute anything, and the rule
-  is a tool gate, not a prompt sentence** — a model trusts the tool it has over a
-  sentence in a long prompt. `readOnlyStep` marks review and report, and
-  `sessionArgs` loads `read-only-extension.ts`,
-  which blocks on `tool_call`: package managers, runtimes, build/lint/test
-  runners, containers, network fetches, mutating `git`, `sed -i`, `find -exec`,
-  `ast_grep_replace`, and every browser-driving tool.
+- **Read-only steps (`review`) must not execute anything, and the rule is a tool
+  gate, not a prompt sentence** — a model trusts the tool it has over a sentence
+  in a long prompt. `readOnlyStep` marks review, and `sessionArgs` loads
+  `read-only-extension.ts`, which blocks on `tool_call`: package managers,
+  runtimes, build/lint/test runners, containers, network fetches, mutating `git`,
+  `sed -i`, `find -exec`, `ast_grep_replace`, and every browser-driving tool. The
+  task manager is held tighter still: its spawn offers write-only tools (no bash,
+  no git, no file reads), so there is nothing to gate.
 - `codemode` is not a hole: a nested `tools.bash(...)` is a real `tool_call` with
   `parentToolCallId`, so the same handler blocks it.
-- `write`/`edit` stay open — the report and narrative are the deliverable.
-  Inspection stays open (`git status|diff|log|show|blame`,
-  `cat|grep|sed -n|find|ls|wc|jq`) because the reviewer reads whole files.
+- `write`/`edit` stay open — the narrative is the deliverable. Inspection stays
+  open (`git status|diff|log|show|blame`, `cat|grep|sed -n|find|ls|wc|jq`) because
+  the reviewer reads whole files.
 - The ways around a first-word check are closed: running a file by path,
   redirection into anything but `/dev/null` or `/tmp`, and git config injection
   (`-c`, `--config-env`, `--exec-path`, `!`). Command substitution is judged by its
@@ -982,9 +1013,9 @@ URL afterwards.
   uncommitted and never switches branches, so no extra git call is needed.
 - **A step's JSON is durable, so nothing is duplicated into the narrative.**
   `writeIterationReport` renders every step run of the iteration from the DB into
-  `report-<n>.md`; the opt-in report agent reads it and surfaces the decisions,
-  while the engine brief leaves them in the step JSON. The live
-  `.issue-step-result.json` holds only the last step's verdict. `decisions`,
+  `report-<n>.md`; the task manager surfaces the decisions in `report.md` from the
+  step texts inlined into its prompt. The live `.issue-step-result.json` holds
+  only the last step's verdict. `decisions`,
   `scenarios` and `findings` therefore live in the JSON alone, while the narrative
   carries reasoning and the provenance of measurements.
 
@@ -1158,8 +1189,8 @@ URL afterwards.
 - **A deliverable is written once, at the end.** A narrative is a hand-off, not a
   work log; compose it after the work is finished and do not return to revise it.
   The rule lives in `output-core.md`, so every step inherits one wording. The
-  report step's self-check is a gate on that write, not a second pass over a file
-  it already produced.
+  manager's single composition pass is that write — there is no second pass over
+  a file it already produced.
 - **A scratch file is written once.** Revising it pass after pass means a
   deliverable is being authored in the wrong place; no intermediate file may carry
   a deliverable's text.
@@ -1331,7 +1362,7 @@ a second copy.
 - **The lenses are a trigger, and the cold cache is stated.** A cold index answers
   `available: false` and starts a background build; `prompts/lens.md` says to retry
   once, and devops warms the index with one `project_report` as its last action
-  before the report.
+  before the steps that navigate.
 - **Review's substitution ban is classified by inner command and position** — the
   invariant lives in §9 (`read-only-extension.ts`); the prompt's inspector list is
   synced with the code.

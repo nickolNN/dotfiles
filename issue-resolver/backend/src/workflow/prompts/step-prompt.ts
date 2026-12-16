@@ -46,8 +46,6 @@ export interface StepPromptInput {
   prTargets?: PrTarget[];
   workerCount?: number;
   stateDigest?: RepoChangeDigest[];
-  iterationCount?: number;
-  iterationNarrativesDir?: string;
   workingDir?: string;
   attempt?: number;
   autonomous?: boolean;
@@ -153,28 +151,6 @@ function prTargetsBlock(targets?: PrTarget[]): string {
     .join('\n');
 }
 
-function iterationNarrativesBlock(iterationCount: number): string {
-  if (iterationCount <= 0) {
-    return '(No iteration narratives available — the pipeline produced no iterations.)';
-  }
-  const lines: string[] = [
-    'The following folders are at the working-folder root. Each contains',
-    'per-step narratives written by the pipeline steps of that iteration.',
-    'The files are `.<step>.md` (e.g. `.refine.md`, `.resolve.md`,',
-    '`.review.md`, `.test.md`, `.pr.md`). The reading order is set by the',
-    'report contract above: engine summaries first, a narrative only for a',
-    'fact the JSON lacks.',
-    '',
-  ];
-  for (let i = 1; i <= iterationCount; i++) {
-    lines.push(
-      `- \`iterations/${i}/\` — iteration ${i} narratives:`,
-      '  `.<step>.md` files for each pipeline step that ran in this iteration.',
-    );
-  }
-  return lines.join('\n');
-}
-
 type StepBodyBuilder = (input: StepPromptInput) => string;
 
 function refineAutonomousBlock(): string {
@@ -255,12 +231,8 @@ const STEP_BODIES: Record<PipelineStep, StepBodyBuilder> = {
       PR_SKILL: prSkillBlock(),
     }),
 
-  report: (input) => {
-    const iterationCount = input.iterationCount ?? 0;
-    return render(readPrompt('step-report.md'), {
-      ITERATION_NARRATIVES: iterationNarrativesBlock(iterationCount),
-    });
-  },
+  manager: () =>
+    'Task manager — prompt built by buildManagerPrompt in manager-prompt.ts',
 
   devops: () => 'DevOps step — prompt built by loadDevOpsPrompt in devops.ts',
 };

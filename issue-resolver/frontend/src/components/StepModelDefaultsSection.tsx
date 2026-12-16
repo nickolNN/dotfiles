@@ -24,7 +24,8 @@ const STEPS = [
   { value: PipelineStep.review, label: 'Код-ревью' },
   { value: PipelineStep.test, label: 'Тест' },
   { value: PipelineStep.pr, label: 'Merge Request' },
-  { value: PipelineStep.report, label: 'Отчёт' },
+  { value: PipelineStep.devops, label: 'DevOps' },
+  { value: PipelineStep.manager, label: 'Менеджер' },
 ] as const;
 
 export default function StepModelDefaultsSection() {

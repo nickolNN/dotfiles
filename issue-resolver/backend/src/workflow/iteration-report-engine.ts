@@ -1,9 +1,8 @@
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   PipelineStep,
   StepReportStatus,
-  StepRunStatus,
   TaskStatus,
   parseStepReport,
 } from '@issue-resolver/shared';
@@ -13,29 +12,11 @@ import type {
   StepRunWithLog,
 } from '@issue-resolver/shared';
 import type { Db } from '../db/client';
-import { nowIso } from '../db/rows';
-import {
-  createStepRun,
-  listStepRunsByIssue,
-  listStepRunsWithLog,
-} from '../repositories/step-runs.repo';
-import { archiveReportArtifacts } from './report-archive';
-import { rebuildReportPage } from './report-page';
-import {
-  REPORT_JSON_FILE,
-  REPORT_MD_FILE,
-  SHOT_EXTENSIONS,
-} from './report-render';
-import { recordReportOutcome } from './report-run/tracking';
-import { refreshLatestResultSnapshot } from './result-snapshot';
-import { persistStepRunResult } from './step-run-persist';
+import { SHOT_EXTENSIONS } from './report-render';
+import { spawnManagerAgent } from './manager-spawn';
 import { readTextFileOrNull } from '../util/files';
 import { JSON_PARSE_FAILED, tryParseJson } from '../util/json-file';
 import { asRecord } from '../util/records';
-import {
-  DEFAULT_WORKSPACE_ROOT,
-  workspaceHostDirFor,
-} from '../workspace/paths';
 import type { IterationTerminalOutcome } from './iteration/contracts';
 import type { IterationRunDeps } from './service-contracts';
 
@@ -76,7 +57,7 @@ export interface EngineReportInput {
   generatedAt: string;
 }
 
-const VERDICT_TEXT: Record<EngineReportDoc['verdict'], string> = {
+export const VERDICT_TEXT: Record<EngineReportDoc['verdict'], string> = {
   pass: '✅ Выполнено',
   fail: '❌ Не выполнено',
 };
@@ -87,7 +68,7 @@ function verdictOf(status: string): EngineReportDoc['verdict'] {
   return status === TaskStatus.completed ? 'pass' : 'fail';
 }
 
-function briefSummary(text: string): string {
+export function briefSummary(text: string): string {
   const trimmed = text.trim();
   if (trimmed === '') return '';
   const sentences = trimmed
@@ -200,7 +181,7 @@ export function buildEngineReport(input: EngineReportInput): {
   return { md: `${lines.join('\n')}\n`, doc };
 }
 
-function readMergeRequests(hostDir: string): EngineMrLink[] {
+export function readMergeRequests(hostDir: string): EngineMrLink[] {
   const parsed = tryParseJson(readTextFileOrNull(join(hostDir, 'result.json')));
   if (parsed === JSON_PARSE_FAILED) return [];
   const list = asRecord(parsed)?.merge_requests;
@@ -220,7 +201,7 @@ function readMergeRequests(hostDir: string): EngineMrLink[] {
   return links;
 }
 
-function referencedScreenshots(
+export function referencedScreenshots(
   runs: StepRunWithLog[],
   hostDir: string,
 ): string[] {
@@ -246,54 +227,7 @@ export async function emitIterationReport(
   outcome: IterationTerminalOutcome,
 ): Promise<void> {
   try {
-    const hostDir = workspaceHostDirFor(
-      deps.workspaceRoot ?? DEFAULT_WORKSPACE_ROOT,
-      outcome.issueId,
-    );
-    const runs = await listStepRunsWithLog(db, outcome.iterationId);
-    const { md, doc } = buildEngineReport({
-      title: outcome.issueTitle,
-      number: outcome.iterationNumber,
-      status: outcome.iterationStatus,
-      runs,
-      mergeRequests: readMergeRequests(hostDir),
-      screenshots: referencedScreenshots(runs, hostDir),
-      generatedAt: nowIso(),
-    });
-
-    archiveReportArtifacts(deps.workspaceRoot, outcome.issueId);
-    mkdirSync(hostDir, { recursive: true });
-    writeFileSync(join(hostDir, REPORT_MD_FILE), md, 'utf8');
-    writeFileSync(
-      join(hostDir, REPORT_JSON_FILE),
-      `${JSON.stringify(doc, null, 2)}\n`,
-      'utf8',
-    );
-
-    const previous = await listStepRunsByIssue(db, outcome.issueId);
-    const attempt =
-      previous.filter((run) => run.step === PipelineStep.report).length + 1;
-    const row = await createStepRun(db, {
-      issueId: outcome.issueId,
-      iterationId: null,
-      step: PipelineStep.report,
-      attempt,
-      context: 'post-iteration',
-    });
-
-    const rendered = await rebuildReportPage(outcome.issueId, hostDir);
-    await persistStepRunResult(db, row.id, {
-      label: 'report',
-      status: StepRunStatus.success,
-      feedback: null,
-      report: { artifacts: { md: true, html: rendered.ok } },
-      stdout: '',
-      stderr: '',
-      events: [],
-      stats: null,
-    });
-    recordReportOutcome(outcome.issueId, false);
-    await refreshLatestResultSnapshot(db, deps.workspaceRoot, outcome.issueId);
+    await spawnManagerAgent(db, deps, outcome);
   } catch (error) {
     console.error('engine iteration report failed', {
       issueId: outcome.issueId,

@@ -15,31 +15,31 @@ import {
 } from '../report-archive';
 import { stepStatusEvent } from '../sse-events';
 import { persistStepRunResult } from '../step-run-persist';
-import { markReportRunActive, recordReportOutcome } from './tracking';
-import type { ReportRunDeps, RunReportAgentInput } from './types';
+import { markManagerRunActive, recordManagerOutcome } from './tracking';
+import type { ManagerRunDeps, RunManagerAgentInput } from './types';
 import { messageOf } from '../../util/errors';
 
-export type BeginReportRun =
+export type BeginManagerRun =
   | { ok: true; startedAt: number }
   | { ok: false; done: Promise<void> };
 
-export async function recordReportRun(
-  deps: ReportRunDeps,
-  input: RunReportAgentInput,
+export async function recordManagerRun(
+  deps: ManagerRunDeps,
+  input: RunManagerAgentInput,
 ): Promise<string | null> {
   try {
     const previous = await listStepRunsByIssue(deps.db, input.issueId);
     const stepRun = await createStepRun(deps.db, {
       issueId: input.issueId,
       iterationId: null,
-      step: PipelineStep.report,
-      attempt: previous.filter((run) => run.step === PipelineStep.report).length + 1,
-      context: input.trigger ?? 'report',
+      step: PipelineStep.manager,
+      attempt: previous.filter((run) => run.step === PipelineStep.manager).length + 1,
+      context: input.trigger ?? 'manager',
     });
     await updateStepRun(deps.db, stepRun.id, { status: StepRunStatus.running });
     return stepRun.id;
   } catch (error) {
-    console.error('report run record failed', {
+    console.error('manager run record failed', {
       issueId: input.issueId,
       error,
     });
@@ -47,38 +47,38 @@ export async function recordReportRun(
   }
 }
 
-export function beginReportRun(
-  deps: ReportRunDeps,
-  input: RunReportAgentInput,
-  reportRunId: string,
+export function beginManagerRun(
+  deps: ManagerRunDeps,
+  input: RunManagerAgentInput,
+  managerRunId: string,
   stepRunId: string,
-): BeginReportRun {
+): BeginManagerRun {
   let archive;
   try {
     archive = archiveReportArtifacts(deps.workspaceRoot, input.issueId);
   } catch (error) {
-    return { ok: false, done: failArchived(deps, input, reportRunId, stepRunId, error) };
+    return { ok: false, done: failArchived(deps, input, managerRunId, stepRunId, error) };
   }
 
   const startedAt = Date.now();
-  const staleSessions = archiveSession(deps, input, reportRunId, startedAt);
+  const staleSessions = archiveSession(deps, input, managerRunId, startedAt);
   console.log(
-    `report agent started: issue=${input.issueId} trigger=${input.trigger ?? 'unknown'}${input.origin ? ` origin=${input.origin}` : ''} archived=${archive.dir ?? 'none'} files=[${archive.files.join(', ')}] sessionReset=[${staleSessions.join(', ')}] at=${new Date(startedAt).toISOString()}`,
+    `manager agent started: issue=${input.issueId} trigger=${input.trigger ?? 'unknown'}${input.origin ? ` origin=${input.origin}` : ''} archived=${archive.dir ?? 'none'} files=[${archive.files.join(', ')}] sessionReset=[${staleSessions.join(', ')}] at=${new Date(startedAt).toISOString()}`,
   );
   deps.sse.publish(
-    stepStatusEvent(input.issueId, reportRunId, StepRunStatus.running, {
-      step: PipelineStep.report,
+    stepStatusEvent(input.issueId, managerRunId, StepRunStatus.running, {
+      step: PipelineStep.manager,
       model: input.model ?? null,
     }),
   );
-  markReportRunActive(input.issueId);
+  markManagerRunActive(input.issueId);
   return { ok: true, startedAt };
 }
 
 async function failArchived(
-  deps: ReportRunDeps,
-  input: RunReportAgentInput,
-  reportRunId: string,
+  deps: ManagerRunDeps,
+  input: RunManagerAgentInput,
+  managerRunId: string,
   stepRunId: string,
   error: unknown,
 ): Promise<void> {
@@ -86,12 +86,12 @@ async function failArchived(
     issueId: input.issueId,
     error,
   });
-  recordReportOutcome(input.issueId, true);
+  recordManagerOutcome(input.issueId, true);
   deps.sse.publish(
-    stepStatusEvent(input.issueId, reportRunId, StepRunStatus.failed),
+    stepStatusEvent(input.issueId, managerRunId, StepRunStatus.failed),
   );
   await persistStepRunResult(deps.db, stepRunId, {
-    label: 'report',
+    label: 'manager',
     status: StepRunStatus.failed,
     feedback: `archive failed: ${messageOf(error)}`,
     report: { artifacts: { md: false, html: false } },
@@ -103,15 +103,15 @@ async function failArchived(
 }
 
 function archiveSession(
-  deps: ReportRunDeps,
-  input: RunReportAgentInput,
-  reportRunId: string,
+  deps: ManagerRunDeps,
+  input: RunManagerAgentInput,
+  managerRunId: string,
   startedAt: number,
 ): string[] {
   try {
     return archiveReportSession(
       input.issueId,
-      reportRunId,
+      managerRunId,
       join(
         workspaceHostDirFor(
           deps.workspaceRoot ?? DEFAULT_WORKSPACE_ROOT,

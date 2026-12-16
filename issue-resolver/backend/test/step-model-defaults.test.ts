@@ -55,7 +55,8 @@ const PRESET: StepModels = {
   [PipelineStep.review]: 'provider1/qwen4-max',
   [PipelineStep.test]: 'provider1/qwen3.8-flash',
   [PipelineStep.pr]: 'provider1/qwen3.8-flash',
-  [PipelineStep.report]: 'provider1/qwen3.8-flash',
+  [PipelineStep.manager]: 'provider1/qwen3.8-flash',
+  [PipelineStep.devops]: 'provider1/qwen3.8-flash',
 };
 
 const THINKING_PRESET: StepThinkingLevels = {
@@ -64,7 +65,8 @@ const THINKING_PRESET: StepThinkingLevels = {
   [PipelineStep.review]: ThinkingLevel.high,
   [PipelineStep.test]: ThinkingLevel.low,
   [PipelineStep.pr]: ThinkingLevel.low,
-  [PipelineStep.report]: ThinkingLevel.low,
+  [PipelineStep.manager]: ThinkingLevel.low,
+  [PipelineStep.devops]: ThinkingLevel.low,
 };
 
 const STORED_DEFAULTS = {
@@ -110,7 +112,7 @@ describe('resolveStepModels', () => {
       new ConfigModelSource(FULL_CATALOG),
       {
         [PipelineStep.resolve]: 'other-provider/qwen4-max',
-        [PipelineStep.report]: 'provider1/qwen9-flash',
+        [PipelineStep.manager]: 'provider1/qwen9-flash',
       },
     );
     expect(merged).toEqual({});
@@ -361,6 +363,42 @@ describe('createNextIteration — пресет моделей и thinking из �
     const row = rowOf(db, created.iteration.id);
     expect(row?.step_models).toEqual(PRESET);
     expect(row?.step_thinking_levels).toEqual(THINKING_PRESET);
+  });
+
+  it('devops-пресет доезжает до строки итерации и опускается без каталога', async () => {
+    const full = setupDb(true);
+    const created = await createNextIteration(
+      full.db,
+      full.deps,
+      inputFor(full.issueId),
+    );
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+    expect(created.iteration.step_models?.[PipelineStep.devops]).toBe(
+      'provider1/qwen3.8-flash',
+    );
+    expect(
+      created.iteration.step_thinking_levels?.[PipelineStep.devops],
+    ).toBe(ThinkingLevel.low);
+    const row = rowOf(full.db, created.iteration.id);
+    expect(row?.step_models?.[PipelineStep.devops]).toBe(
+      'provider1/qwen3.8-flash',
+    );
+
+    const partial = setupDb(true, [{ id: 'qwen4-max', provider: 'provider1' }]);
+    const dropped = await createNextIteration(
+      partial.db,
+      partial.deps,
+      inputFor(partial.issueId),
+    );
+    expect(dropped.ok).toBe(true);
+    if (!dropped.ok) return;
+    expect(
+      dropped.iteration.step_models?.[PipelineStep.devops],
+    ).toBeUndefined();
+    expect(
+      dropped.iteration.step_thinking_levels?.[PipelineStep.devops],
+    ).toBeUndefined();
   });
 
   it('без пресета и без явных значений карты остаются пустыми', async () => {

@@ -18,7 +18,7 @@ const PROMPT_FILES: Record<PipelineStep, string[]> = {
   [PipelineStep.resolve]: ['step-resolve-single.md', 'step-scope.md'],
   [PipelineStep.review]: ['step-review.md', 'review-standards.md'],
   [PipelineStep.test]: ['step-test.md'],
-  [PipelineStep.report]: ['step-report.md'],
+  [PipelineStep.manager]: ['manager.md'],
   [PipelineStep.pr]: ['step-pr.md'],
   [PipelineStep.devops]: ['devops.md'],
 };
@@ -53,7 +53,7 @@ const EXPECTED: Record<PipelineStep, string[]> = {
     'diagnosing-bugs',
     ...LENS,
   ],
-  [PipelineStep.report]: ['artifact-style', 'glyph'],
+  [PipelineStep.manager]: ['artifact-style'],
   [PipelineStep.pr]: [],
   [PipelineStep.devops]: ['container-environment', 'devops-recipes'],
 };

@@ -34,7 +34,7 @@ import { InMemorySseHub } from '../src/sse/hub';
 import {
   prepareIssueWorkspace,
   runIssueIteration,
-  spawnReportAgent,
+  spawnManagerAgent,
   type IterationRunDeps,
 } from '../src/workflow/run-iteration.service';
 import type { IterationTerminalOutcome } from '../src/workflow/iteration/contracts';
@@ -216,8 +216,15 @@ describe('runIssueIteration — прямой вызов', () => {
     expect(runs[0].status).toBe('success');
 
     const outputs = db.select().from(stepOutputs).all();
-    expect(outputs).toHaveLength(1);
+    expect(outputs).toHaveLength(2);
     expect(outputs[0].step_run_id).toBe(runs[0].id);
+    const managerRun = db
+      .select()
+      .from(stepRuns)
+      .all()
+      .find((row) => row.step === 'manager');
+    expect(managerRun).toBeDefined();
+    expect(outputs[1].step_run_id).toBe(managerRun!.id);
 
     const stepStatuses = events
       .filter((event) => event.type === 'step_status')
@@ -732,7 +739,7 @@ describe('runIssueIteration — снапшот результата итерац
         'report.md',
       );
       expect(existsSync(snapshot)).toBe(true);
-      expect(readFileSync(snapshot, 'utf8')).toContain('## Итог');
+      expect(readFileSync(snapshot, 'utf8')).toContain('# Итог');
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -959,7 +966,7 @@ describe('runIssueIteration — снапшот результата итерац
     }
   });
 
-  it('completed: engine создаёт report.md и снапшот без исходного файла', async () => {
+  it('completed: менеджер создаёт report.md и снапшот без исходного файла', async () => {
     const db = createDb(':memory:');
     const { issueId, iteration } = seedIteration(db, ['resolve']);
     const root = mkdtempSync(join(tmpdir(), 'issue-resolver-'));
@@ -968,6 +975,17 @@ describe('runIssueIteration — снапшот результата итерац
       const { deps, pi } = makeDeps();
       deps.workspaceRoot = root;
       pi.enqueue(pass('resolve'));
+      const original = pi.run.bind(pi);
+      pi.run = (containerName, prompt, options) => {
+        if (options?.stepRunId?.endsWith('.manager')) {
+          writeFileSync(
+            join(root, issueId, 'report.md'),
+            '# Итог менеджера\n',
+            'utf8',
+          );
+        }
+        return original(containerName, prompt, options);
+      };
 
       const result = await runIssueIteration(db, deps, {
         issue: {
@@ -1899,11 +1917,11 @@ describe('runIssueIteration — run_instructions через анализатор
   });
 });
 
-describe('spawnReportAgent (B6–B12) — opt-in агент', () => {
+describe('spawnManagerAgent (B6–B12) — opt-in агент', () => {
   const roots: string[] = [];
 
   const tempRoot = (): string => {
-    const root = mkdtempSync(join(tmpdir(), 'ir-report-spawn-'));
+    const root = mkdtempSync(join(tmpdir(), 'ir-manager-spawn-'));
     roots.push(root);
     return root;
   };
@@ -1915,7 +1933,7 @@ describe('spawnReportAgent (B6–B12) — opt-in агент', () => {
   });
 
   const reportCall = (pi: FakePiRunner, issueId: string) =>
-    pi.calls.find((call) => call.options?.stepRunId === `issue.${issueId}.report`);
+    pi.calls.find((call) => call.options?.stepRunId === `issue.${issueId}.manager`);
 
   const outcomeFor = (
     deps: IterationRunDeps,
@@ -1942,21 +1960,22 @@ describe('spawnReportAgent (B6–B12) — opt-in агент', () => {
     issueId: string,
     iteration: Iteration,
     number = iteration.number,
-  ) => spawnReportAgent(db, deps, outcomeFor(deps, issueId, iteration, number));
+  ) => spawnManagerAgent(db, deps, outcomeFor(deps, issueId, iteration, number));
 
-  it('B6: строит промпт шага report и передаёт iterationCount', async () => {
+  it('B6: строит inline-промпт менеджера, write-only', async () => {
     const db = createDb(':memory:');
     const { issueId, iteration } = seedIteration(db, ['resolve']);
     const { deps, pi } = makeDeps();
     deps.workspaceRoot = tempRoot();
-    pi.enqueue(pass('report'));
+    pi.enqueue(pass('manager'));
 
     await spawn(db, deps, issueId, iteration);
 
     const call = reportCall(pi, issueId);
     expect(call).toBeDefined();
-    expect(call!.prompt).toContain('Pipeline step: report.');
-    expect(call!.prompt).toContain('iterations/1/');
+    expect(call!.prompt).toContain('You are the task manager');
+    expect(call!.prompt).toContain('WRITE it to \`report.md\`');
+    expect(call!.options?.tools).toEqual(['write']);
   });
 
   it('B7: SSE report-агента имеет stepRunId = {issueId}/report и оба stream', async () => {
@@ -1965,7 +1984,7 @@ describe('spawnReportAgent (B6–B12) — opt-in агент', () => {
     const { deps, pi, sse } = makeDeps();
     deps.workspaceRoot = tempRoot();
     pi.enqueue({
-      step: 'report',
+      step: 'manager',
       exitCode: 0,
       report: { status: StepReportStatus.pass, summary: 'report ok' },
       stdout: 'report out\n',
@@ -1978,7 +1997,7 @@ describe('spawnReportAgent (B6–B12) — opt-in агент', () => {
     await spawn(db, deps, issueId, iteration);
 
     const logs = events.filter(
-      (event) => event.type === 'log' && event.stepRunId === `issue.${issueId}.report`,
+      (event) => event.type === 'log' && event.stepRunId === `issue.${issueId}.manager`,
     );
     expect(logs.map((event) => event.stream)).toEqual(['stdout', 'stderr']);
     expect(logs.map((event) => event.data)).toEqual([
@@ -1995,7 +2014,7 @@ describe('spawnReportAgent (B6–B12) — opt-in агент', () => {
 
     const original = pi.run.bind(pi);
     pi.run = (containerName, prompt, options) =>
-      options?.stepRunId === `issue.${issueId}.report`
+      options?.stepRunId === `issue.${issueId}.manager`
         ? Promise.reject(new Error('report boom'))
         : original(containerName, prompt, options);
 
@@ -2011,19 +2030,19 @@ describe('spawnReportAgent (B6–B12) — opt-in агент', () => {
     ).toBe(TaskStatus.pending);
   });
 
-  it('B9: 0 итераций → промпт сообщает об отсутствии narratives', async () => {
+  it('B9: нет шаговых отчётов → промпт сообщает об этом и велит писать report.md', async () => {
     const db = createDb(':memory:');
     const { issueId, iteration } = seedIteration(db, ['resolve']);
     const { deps, pi } = makeDeps();
     deps.workspaceRoot = tempRoot();
-    pi.enqueue(pass('report'));
+    pi.enqueue(pass('manager'));
 
     await spawn(db, deps, issueId, iteration, 0);
 
     const call = reportCall(pi, issueId);
     expect(call).toBeDefined();
-    expect(call!.prompt.toLowerCase()).toContain('no iteration');
-    expect(call!.prompt).not.toContain('iterations/1/');
+    expect(call!.prompt).toContain('(no step reports)');
+    expect(call!.prompt).toContain('WRITE it to \`report.md\`');
   });
 
   it('B10: report без report.md → step_status running → failed по {issueId}/report', async () => {
@@ -2031,24 +2050,24 @@ describe('spawnReportAgent (B6–B12) — opt-in агент', () => {
     const { issueId, iteration } = seedIteration(db, ['resolve']);
     const { deps, pi, sse } = makeDeps();
     deps.workspaceRoot = tempRoot();
-    pi.enqueue(pass('report'));
+    pi.enqueue(pass('manager'));
 
     const events: SSEEvent[] = [];
     sse.subscribeByIssue(issueId, (event) => events.push(event));
 
     await spawn(db, deps, issueId, iteration);
 
-    const reportRunId = `issue.${issueId}.report`;
+    const managerRunId = `issue.${issueId}.manager`;
     const statuses = () =>
       events.filter(
         (event) =>
-          event.type === 'step_status' && event.stepRunId === reportRunId,
+          event.type === 'step_status' && event.stepRunId === managerRunId,
       );
     await vi.waitFor(() => expect(statuses()).toHaveLength(2));
 
     expect(JSON.parse(statuses()[0].data)).toEqual({
       status: 'running',
-      step: 'report',
+      step: 'manager',
       model: null,
     });
     expect(statuses()[1].data).toBe('failed');
@@ -2057,7 +2076,7 @@ describe('spawnReportAgent (B6–B12) — opt-in агент', () => {
       .select()
       .from(stepRuns)
       .all()
-      .find((run) => run.step === 'report');
+      .find((run) => run.step === 'manager');
     expect(reportRun).toMatchObject({
       issue_id: issueId,
       iteration_id: null,
@@ -2074,7 +2093,7 @@ describe('spawnReportAgent (B6–B12) — opt-in агент', () => {
 
     const original = pi.run.bind(pi);
     pi.run = (containerName, prompt, options) =>
-      options?.stepRunId === `issue.${issueId}.report`
+      options?.stepRunId === `issue.${issueId}.manager`
         ? Promise.reject(new Error('report boom'))
         : original(containerName, prompt, options);
 
@@ -2085,12 +2104,12 @@ describe('spawnReportAgent (B6–B12) — opt-in агент', () => {
     try {
       await spawn(db, deps, issueId, iteration);
 
-      const reportRunId = `issue.${issueId}.report`;
+      const managerRunId = `issue.${issueId}.manager`;
       const terminal = () =>
         events.find(
           (event) =>
             event.type === 'step_status' &&
-            event.stepRunId === reportRunId &&
+            event.stepRunId === managerRunId &&
             event.data === 'failed',
         );
       await vi.waitFor(() => expect(terminal()).toBeDefined());
@@ -2099,12 +2118,12 @@ describe('spawnReportAgent (B6–B12) — opt-in агент', () => {
         events.some(
           (event) =>
             event.type === 'step_status' &&
-            event.stepRunId === reportRunId &&
+            event.stepRunId === managerRunId &&
             event.data.includes('"status":"running"'),
         ),
       ).toBe(true);
       expect(errorSpy).toHaveBeenCalledWith(
-        'report agent failed',
+        'manager agent failed',
         expect.objectContaining({ issueId, error: expect.any(Error) }),
       );
     } finally {
@@ -2117,7 +2136,7 @@ describe('spawnReportAgent (B6–B12) — opt-in агент', () => {
     const { issueId, iteration } = seedIteration(db, ['resolve']);
     const { deps, pi, sse } = makeDeps();
     deps.workspaceRoot = tempRoot();
-    pi.enqueue(fail('report'));
+    pi.enqueue(fail('manager'));
 
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const events: SSEEvent[] = [];
@@ -2126,13 +2145,13 @@ describe('spawnReportAgent (B6–B12) — opt-in агент', () => {
     try {
       await spawn(db, deps, issueId, iteration);
 
-      const reportRunId = `issue.${issueId}.report`;
+      const managerRunId = `issue.${issueId}.manager`;
       await vi.waitFor(() =>
         expect(
           events.find(
             (event) =>
               event.type === 'step_status' &&
-              event.stepRunId === reportRunId &&
+              event.stepRunId === managerRunId &&
               event.data === 'failed',
           ),
         ).toBeDefined(),

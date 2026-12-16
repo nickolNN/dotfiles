@@ -239,16 +239,22 @@ export async function createNextIteration(
 }
 
 export function iterationPrepareDeps(
+  db: Db,
   deps: IterationRunDeps,
   models: IterationModels,
 ): PrepareIssueWorkspaceDeps {
+  const preset = readStepModelDefaults(db);
+  const devopsModel = models.devopsModel ?? preset.stepModels.devops;
+  const devopsThinkingLevel =
+    models.devopsThinkingLevel ??
+    (devopsModel ? preset.stepThinkingLevels.devops : undefined);
   const prepared: PrepareIssueWorkspaceDeps = {
     container: deps.container,
     git: deps.git,
     sse: deps.sse,
     local: deps.local,
-    devopsModel: models.devopsModel,
-    devopsThinkingLevel: models.devopsThinkingLevel,
+    devopsModel,
+    devopsThinkingLevel,
     devopsTimeoutMs: deps.devopsTimeoutMs,
     workspaceRoot: deps.workspaceRoot,
   };
@@ -267,7 +273,7 @@ export function startIteration(
       input.beforePrepare?.();
       const repoWorkspaces = await prepareIssueWorkspace(
         db,
-        iterationPrepareDeps(deps, input.devops),
+        iterationPrepareDeps(db, deps, input.devops),
         {
           issueId: issue.id,
           iterationId: iteration.id,

@@ -9,7 +9,9 @@ import { createDb } from '../src/db/client';
 import type { Db } from '../src/db/client';
 import { iterations } from '../src/db/schema';
 import { resetPortAllocator } from '../src/port-allocator';
+import { setSetting } from '../src/repositories/settings.repo';
 import type { DevOpsFactory } from '../src/workflow/engine';
+import { DEFAULT_STEP_MODELS_KEY } from '../src/workflow/step-model-defaults';
 
 const ISSUES = '/issue-resolver/api/v1/issues';
 const ITERATIONS = '/issue-resolver/api/v1/iterations';
@@ -178,6 +180,83 @@ describe('devops_thinking_level доезжает до DevOps-агента', () =
     expect(await lastDevOpsCall(calls)).toEqual({
       model: 'opus',
       thinkingLevel: 'high',
+    });
+  });
+
+  it('без явных настроек сохранённый дефолт devops доезжает до агента', async () => {
+    const { db, app, calls } = makeEnv();
+
+    const created = await app.inject({
+      method: 'POST',
+      url: ISSUES,
+      payload: {
+        title: 'Дефолт devops',
+        repositories: REPOSITORIES,
+        run_immediately: false,
+      },
+    });
+    expect(created.statusCode).toBe(201);
+    const issueId = created.json().id as string;
+    expect(calls).toHaveLength(0);
+    setSetting(
+      db,
+      DEFAULT_STEP_MODELS_KEY,
+      JSON.stringify({
+        stepModels: { devops: 'provider1/qwen4-max' },
+        stepThinkingLevels: { devops: 'high' },
+      }),
+    );
+
+    const iteration = await app.inject({
+      method: 'POST',
+      url: `${ISSUES}/${issueId}/iterations`,
+      payload: { context: 'analyze' },
+    });
+    expect(iteration.statusCode).toBe(201);
+
+    expect(await lastDevOpsCall(calls)).toEqual({
+      model: 'provider1/qwen4-max',
+      thinkingLevel: 'high',
+    });
+  });
+
+  it('явные devops-настройки итерации перебивают сохранённый дефолт', async () => {
+    const { db, app, calls } = makeEnv();
+
+    const created = await app.inject({
+      method: 'POST',
+      url: ISSUES,
+      payload: {
+        title: 'Явный devops поверх дефолта',
+        repositories: REPOSITORIES,
+        run_immediately: false,
+      },
+    });
+    expect(created.statusCode).toBe(201);
+    const issueId = created.json().id as string;
+    setSetting(
+      db,
+      DEFAULT_STEP_MODELS_KEY,
+      JSON.stringify({
+        stepModels: { devops: 'provider1/qwen4-max' },
+        stepThinkingLevels: { devops: 'high' },
+      }),
+    );
+
+    const iteration = await app.inject({
+      method: 'POST',
+      url: `${ISSUES}/${issueId}/iterations`,
+      payload: {
+        context: 'analyze',
+        devops_model: 'opus',
+        devops_thinking_level: 'xhigh',
+      },
+    });
+    expect(iteration.statusCode).toBe(201);
+
+    expect(await lastDevOpsCall(calls)).toEqual({
+      model: 'opus',
+      thinkingLevel: 'xhigh',
     });
   });
 });

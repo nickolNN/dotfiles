@@ -9,7 +9,7 @@ export const PIPELINE_STEPS = [
   PipelineStep.pr,
 ] as const;
 
-const STEP_MODEL_KEYS = [...PIPELINE_STEPS, PipelineStep.report] as const;
+const STEP_MODEL_KEYS = [...PIPELINE_STEPS, PipelineStep.manager, PipelineStep.devops] as const;
 
 export const stepModelsSchema = z.record(z.enum(STEP_MODEL_KEYS), z.string());
 
@@ -21,7 +21,7 @@ const thinkingLevelSchema = z.enum(
   Object.values(ThinkingLevel) as [ThinkingLevel, ...ThinkingLevel[]],
 );
 
-const STEP_THINKING_KEYS = [...PIPELINE_STEPS, PipelineStep.report] as const;
+const STEP_THINKING_KEYS = [...PIPELINE_STEPS, PipelineStep.manager, PipelineStep.devops] as const;
 
 const stepThinkingLevelsSchema = z
   .record(z.enum(STEP_THINKING_KEYS), thinkingLevelSchema)

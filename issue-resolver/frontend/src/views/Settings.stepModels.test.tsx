@@ -103,18 +103,24 @@ afterEach(() => {
 describe('Settings — модели шагов по умолчанию', () => {
   it('сохранённые значения предзаполняют селекты моделей и thinking', async () => {
     stubApi(
-      { resolve: 'provider1/qwen4-max', report: 'provider1/other-model' },
-      { resolve: 'high' },
+      {
+        resolve: 'provider1/qwen4-max',
+        manager: 'provider1/other-model',
+        devops: 'provider1/qwen3.8-flash',
+      },
+      { resolve: 'high', devops: 'low' },
     );
     renderSettings();
 
     await waitFor(() => {
       expect(stepSelect('resolve')).toHaveValue('provider1/qwen4-max');
     });
-    expect(stepSelect('report')).toHaveValue('provider1/other-model');
+    expect(stepSelect('manager')).toHaveValue('provider1/other-model');
+    expect(stepSelect('devops')).toHaveValue('provider1/qwen3.8-flash');
     expect(stepSelect('refine')).toHaveValue('');
     expect(thinkingSelect('resolve')).toHaveValue('high');
-    expect(thinkingSelect('report')).toHaveValue('');
+    expect(thinkingSelect('manager')).toHaveValue('');
+    expect(thinkingSelect('devops')).toHaveValue('low');
   });
 
   it('ручная правка селекта меняет только этот шаг в PUT', async () => {
@@ -132,6 +138,26 @@ describe('Settings — модели шагов по умолчанию', () => {
     await waitFor(() => {
       expect(putBody(fetchMock)).toEqual({
         step_models: { resolve: 'provider1/other-model' },
+        step_thinking_levels: {},
+      });
+    });
+  });
+
+  it('ручная правка devops меняет только этот шаг в PUT', async () => {
+    const fetchMock = stubApi();
+    renderSettings();
+    await waitFor(() => {
+      expect(stepSelect('devops')).toBeEnabled();
+    });
+
+    fireEvent.change(stepSelect('devops'), {
+      target: { value: 'provider1/other-model' },
+    });
+    fireEvent.click(screen.getByTestId('settings-step-models-save'));
+
+    await waitFor(() => {
+      expect(putBody(fetchMock)).toEqual({
+        step_models: { devops: 'provider1/other-model' },
         step_thinking_levels: {},
       });
     });

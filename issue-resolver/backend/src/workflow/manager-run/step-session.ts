@@ -1,26 +1,26 @@
 import { appendStepRunEvent, updateStepRun } from '../../repositories/step-runs.repo';
 import { startAgentSession } from '../../pi/agent-session';
 import { anchoredPreviousReportPath } from '../report-warnings';
-import { REPORT_RUN_HEARTBEAT_MS } from './tracking';
-import type { ReportRunDeps, RunReportAgentInput } from './types';
+import { MANAGER_RUN_HEARTBEAT_MS } from './tracking';
+import type { ManagerRunDeps, RunManagerAgentInput } from './types';
 
-export type ReportRunSession = ReturnType<typeof startAgentSession>;
+export type ManagerRunSession = ReturnType<typeof startAgentSession>;
 
-export interface ReportRunSessionInput {
-  deps: ReportRunDeps;
-  input: RunReportAgentInput;
+export interface ManagerRunSessionInput {
+  deps: ManagerRunDeps;
+  input: RunManagerAgentInput;
   stepRunId: string;
-  reportRunId: string;
+  managerRunId: string;
   onAnchor: (path: string) => void;
 }
 
-export function createReportSession({
+export function createManagerSession({
   deps,
   input,
   stepRunId,
-  reportRunId,
+  managerRunId,
   onAnchor,
-}: ReportRunSessionInput): ReportRunSession {
+}: ManagerRunSessionInput): ManagerRunSession {
   const anchor: { path: string | null } = { path: null };
   return startAgentSession(
     {
@@ -33,9 +33,9 @@ export function createReportSession({
     },
     {
       issueId: input.issueId,
-      sessionId: reportRunId,
+      sessionId: managerRunId,
       persistStepRunId: stepRunId,
-      heartbeatMs: REPORT_RUN_HEARTBEAT_MS,
+      heartbeatMs: MANAGER_RUN_HEARTBEAT_MS,
       onEvent: (event) => {
         if (anchor.path === null) {
           anchor.path = anchoredPreviousReportPath(event);

@@ -10,12 +10,13 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { Iteration, PipelineStep, SSEEvent, StepExecutionResult } from '@issue-resolver/shared';
+import type { Iteration, SSEEvent, StepExecutionResult, StepReport } from '@issue-resolver/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Db } from '../src/db/client';
 import { createDb } from '../src/db/client';
 import { eq } from 'drizzle-orm';
-import { issues, iterations, stepRuns } from '../src/db/schema';
+import { issues, iterations, stepRuns, stepOutputs } from '../src/db/schema';
+import { stepExcludeTools, stepSkills } from '../src/pi/tool-policy';
 import { FakeContainerController } from '../src/docker/controller';
 import { FakeGitService } from '../src/git/service';
 import {
@@ -28,21 +29,20 @@ import { InMemorySseHub } from '../src/sse/hub';
 import {
   archiveReportArtifacts,
   archiveReportSession,
-  isReportRunActive,
-  lastReportFailed,
+  isManagerRunActive,
+  lastManagerFailed,
   observedModelFor,
-  reportModelFor,
+  managerModelFor,
   reportWarningsFor,
   runIssueIteration,
-  runReportAgent,
-  spawnReportAgent,
+  runManagerAgent,
+  spawnManagerAgent,
   type IterationRunDeps,
-  type ReportRunDeps,
+  type ManagerRunDeps,
 } from '../src/workflow/run-iteration.service';
 import type { IterationTerminalOutcome } from '../src/workflow/iteration/contracts';
-import { buildStepPrompt } from '../src/workflow/prompts';
 import { STEP_FAILURE_TEXT } from '../src/workflow/step-failure';
-import { StepReportStatus, TaskStatus, StepRunStatus } from '@issue-resolver/shared';
+import { PipelineStep, StepReportStatus, TaskStatus, StepRunStatus, parseStepReport } from '@issue-resolver/shared';
 
 const NOW = '2026-06-01T00:00:00.000Z';
 
@@ -78,7 +78,7 @@ class ReportStubPi extends FakePiRunner {
     options?: PiRunOptions,
   ): Promise<StepExecutionResult> {
     const result = super.run(containerName, prompt, options);
-    if (options?.stepRunId?.endsWith('.report') && options.issueId) {
+    if (options?.stepRunId?.endsWith('.manager') && options.issueId) {
       const dir = join(this.root, options.issueId);
       mkdirSync(dir, { recursive: true });
       for (const [name, content] of Object.entries(this.files)) {
@@ -103,7 +103,7 @@ class ObservedModelReportPi extends ReportStubPi {
     options?: PiRunOptions,
   ): Promise<StepExecutionResult> {
     const result = await super.run(containerName, prompt, options);
-    if (options?.stepRunId?.endsWith('.report')) {
+    if (options?.stepRunId?.endsWith('.manager')) {
       result.stats = {
         model: this.observed,
         userMessages: 0,
@@ -192,6 +192,95 @@ function seedIteration(
   return { issueId, iteration };
 }
 
+function seedResolveReport(
+  db: Db,
+  issueId: string,
+  iteration: Iteration,
+  summary: string,
+): void {
+  const resolveRunId = randomUUID();
+  db.insert(stepRuns)
+    .values({
+      id: resolveRunId,
+      issue_id: issueId,
+      iteration_id: iteration.id,
+      step: 'resolve',
+      attempt: 1,
+      status: 'success',
+      context: '',
+      feedback: null,
+      created_at: NOW,
+      updated_at: NOW,
+    })
+    .run();
+  db.insert(stepOutputs)
+    .values({
+      id: randomUUID(),
+      step_run_id: resolveRunId,
+      report: JSON.stringify({
+        status: 'pass',
+        summary,
+        changeClass: 'code',
+        findings: [
+          { severity: 'major', description: 'Кнопка не кликалась' },
+          { severity: 'minor', description: 'Мелкий отступ' },
+        ],
+        decisions: ['Выбран grid'],
+      }),
+      created_at: NOW,
+      updated_at: NOW,
+    })
+    .run();
+  db.update(iterations)
+    .set({ status: TaskStatus.completed })
+    .where(eq(iterations.id, iteration.id))
+    .run();
+}
+
+async function settleManager(
+  root: string,
+  db: Db,
+  issueId: string,
+  iteration: Iteration,
+  files: Record<string, string>,
+): Promise<{ status: string | null; report: StepReport | null }> {
+  const pi = new ReportStubPi(root, files);
+  await runManagerAgent(
+    {
+      pi,
+      sse: new InMemorySseHub(),
+      control: new InMemoryStepSessionRegistry(),
+      workspaceRoot: root,
+      db,
+    },
+    {
+      issueId,
+      containerName: 'c',
+      hostDir: join(root, issueId),
+      issueTitle: 'Report интеграция',
+      description: '',
+      repoPaths: [],
+      iterationId: iteration.id,
+      iterationNumber: 1,
+      iterationStatus: 'completed',
+    },
+  );
+  const managerRun = db
+    .select()
+    .from(stepRuns)
+    .all()
+    .find((row) => row.step === 'manager');
+  const output = db
+    .select()
+    .from(stepOutputs)
+    .all()
+    .find((row) => row.step_run_id === managerRun?.id);
+  return {
+    status: managerRun?.status ?? null,
+    report: parseStepReport(output?.report ?? ''),
+  };
+}
+
 async function runOnce(
   db: Db,
   deps: IterationRunDeps,
@@ -214,7 +303,7 @@ async function runOnce(
 
 function reportCall(pi: FakePiRunner, issueId: string) {
   return pi.calls.find(
-    (call) => call.options?.stepRunId === `issue.${issueId}.report`,
+    (call) => call.options?.stepRunId === `issue.${issueId}.manager`,
   );
 }
 
@@ -238,7 +327,7 @@ function outcomeFor(
   };
 }
 
-describe('report-агент — интеграция (F22–F25)', () => {
+describe('manager-агент — интеграция (F22–F25)', () => {
   it('F22: пустые narratives → report.md/html всё равно создаются, fallback на engine-сводку', async () => {
     const root = tempRoot();
     const db = createDb(':memory:');
@@ -250,17 +339,18 @@ describe('report-агент — интеграция (F22–F25)', () => {
     const deps = makeDeps(pi);
     deps.workspaceRoot = root;
     pi.enqueue(pass('resolve'));
-    pi.enqueue(pass('report'));
+    pi.enqueue(pass('manager'));
 
     await runOnce(db, deps, issueId, iteration);
-    expect(reportCall(pi, issueId)).toBeUndefined();
-    await spawnReportAgent(db, deps, outcomeFor(deps, issueId, iteration));
+    expect(reportCall(pi, issueId)).toBeDefined();
+    await spawnManagerAgent(db, deps, outcomeFor(deps, issueId, iteration));
 
     const call = reportCall(pi, issueId);
     expect(call).toBeDefined();
-    expect(call!.prompt).toContain('Engine summaries');
-    expect(call!.prompt).toContain('report-');
-    expect(call!.prompt).toContain('iterations/1/');
+    expect(call!.prompt).toContain('You are the task manager');
+    expect(call!.prompt).toContain('resolve ok');
+    expect(call!.prompt).toContain('WRITE it to \`report.md\`');
+    expect(existsSync(join(root, issueId, 'report.json'))).toBe(true);
 
     const wsDir = join(root, issueId);
     expect(existsSync(join(wsDir, 'report.md'))).toBe(true);
@@ -274,43 +364,61 @@ describe('report-агент — интеграция (F22–F25)', () => {
     const { issueId, iteration } = seedIteration(db, ['resolve']);
     const narrativesDir = join(root, issueId, 'iterations', '1');
     mkdirSync(narrativesDir, { recursive: true });
-    writeFileSync(join(narrativesDir, '.refine.md'), '# Plan\n', 'utf8');
+    writeFileSync(
+      join(narrativesDir, '.resolve.md'),
+      '# Plan\nРешение: панель через grid.\n',
+      'utf8',
+    );
 
     const pi = new ReportStubPi(root, { 'report.md': '# Report\n' });
     const deps = makeDeps(pi);
     deps.workspaceRoot = root;
     pi.enqueue(pass('resolve'));
-    pi.enqueue(pass('report'));
+    pi.enqueue(pass('manager'));
 
     await runOnce(db, deps, issueId, iteration);
-    await spawnReportAgent(db, deps, outcomeFor(deps, issueId, iteration));
+    await spawnManagerAgent(db, deps, outcomeFor(deps, issueId, iteration));
 
     const call = reportCall(pi, issueId);
     expect(call).toBeDefined();
-    expect(call!.prompt).toContain('iterations/1/');
-    expect(call!.prompt).toContain('.refine.md');
-    expect(call!.prompt).toContain('.resolve.md');
+    expect(call!.prompt).toContain('iterations/1/.resolve.md');
+    expect(call!.prompt).toContain('Решение: панель через grid.');
 
     expect(existsSync(join(root, issueId, 'report.md'))).toBe(true);
-    expect(existsSync(join(narrativesDir, '.refine.md'))).toBe(true);
+    expect(existsSync(join(narrativesDir, '.resolve.md'))).toBe(true);
   });
 
-  it('F24: несколько итераций → промпт перечисляет все папки iterations/<n>/', () => {
-    const text = buildStepPrompt({
-      step: 'report',
-      issueTitle: 'Много итераций',
-      description: '',
-      jiraText: null,
-      context: 'Task completed.',
-      feedback: null,
-      repoPaths: [],
-      iterationCount: 3,
-    });
+  it('F24: менеджер write-only — tools [write], artifact-style, свой systemAppend', async () => {
+    const root = tempRoot();
+    const db = createDb(':memory:');
+    const { issueId } = seedIteration(db);
+    mkdirSync(join(root, issueId), { recursive: true });
+    const pi = new ReportStubPi(root, { 'report.md': '# ok\n' });
 
-    expect(text).toContain('iterations/1/');
-    expect(text).toContain('iterations/2/');
-    expect(text).toContain('iterations/3/');
-    expect(text).toMatch(/No retelling of the run/);
+    await runManagerAgent(
+      {
+        pi,
+        sse: new InMemorySseHub(),
+        control: new InMemoryStepSessionRegistry(),
+        workspaceRoot: root,
+        db,
+      },
+      {
+        issueId,
+        containerName: 'c',
+        hostDir: join(root, issueId),
+        issueTitle: 'Много итераций',
+        description: '',
+        repoPaths: [],
+      },
+    );
+
+    const call = reportCall(pi, issueId);
+    expect(call).toBeDefined();
+    expect(call!.options?.tools).toEqual(['write']);
+    expect(call!.options?.skills).toEqual(stepSkills(PipelineStep.manager));
+    expect(call!.options?.systemAppend).toContain('task manager');
+    expect(call!.options?.excludeTools).toEqual(stepExcludeTools());
   });
 
   it('F25b: модель не отвечала в прогоне отчёта → прогон failed даже при наличии report.md', async () => {
@@ -329,13 +437,13 @@ describe('report-агент — интеграция (F22–F25)', () => {
         options?: PiRunOptions,
       ): Promise<StepExecutionResult> {
         const result = await super.run(containerName, prompt, options);
-        return options?.stepRunId?.endsWith('.report')
+        return options?.stepRunId?.endsWith('.manager')
           ? { ...result, modelReplied: false }
           : result;
       }
     }
 
-    const deps: ReportRunDeps = {
+    const deps: ManagerRunDeps = {
       pi: new SilentModelReportPi(),
       sse: new InMemorySseHub(),
       control: new InMemoryStepSessionRegistry(),
@@ -344,17 +452,17 @@ describe('report-агент — интеграция (F22–F25)', () => {
     };
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
-      await runReportAgent(deps, {
+      await runManagerAgent(deps, {
         issueId,
         containerName: 'c',
         hostDir: join(root, issueId),
-        prompt: 'p',
+        issueTitle: 'Report интеграция', description: '', repoPaths: [],
       });
     } finally {
       errorSpy.mockRestore();
     }
 
-    expect(lastReportFailed(issueId)).toBe(true);
+    expect(lastManagerFailed(issueId)).toBe(true);
     const run = db
       .select()
       .from(stepRuns)
@@ -385,7 +493,7 @@ describe('report-агент — интеграция (F22–F25)', () => {
     });
     pi.enqueue(pass('resolve'));
 
-    await runReportAgent(
+    await runManagerAgent(
       {
         pi,
         sse: new InMemorySseHub(),
@@ -397,7 +505,7 @@ describe('report-агент — интеграция (F22–F25)', () => {
         issueId,
         containerName: 'c',
         hostDir: join(root, issueId),
-        prompt: 'p',
+        issueTitle: 'Report интеграция', description: '', repoPaths: [],
       },
     );
 
@@ -423,7 +531,9 @@ describe('report-агент — интеграция (F22–F25)', () => {
     writeFileSync(join(wsDir, 'report.md'), '# СТАРЫЙ\n', 'utf8');
     writeFileSync(join(wsDir, 'report.html'), '<html>старый</html>', 'utf8');
 
-    const pi = new FakePiRunner();
+    const pi = new ReportStubPi(root, {
+      'report.md': '# Новый отчёт\n\n## Итог\nГотово.\n',
+    });
     const deps = makeDeps(pi);
     deps.workspaceRoot = root;
     pi.enqueue(pass('resolve'));
@@ -432,6 +542,8 @@ describe('report-агент — интеграция (F22–F25)', () => {
 
     expect(readFileSync(join(wsDir, 'report.md'), 'utf8')).toContain('## Итог');
     expect(existsSync(join(wsDir, 'report.html'))).toBe(true);
+    const doc = JSON.parse(readFileSync(join(wsDir, 'report.json'), 'utf8'));
+    expect(doc.verdict).toBe('pass');
     const stamps = readdirSync(join(wsDir, 'reports'));
     expect(stamps).toHaveLength(1);
     const archived = join(wsDir, 'reports', stamps[0]);
@@ -454,7 +566,7 @@ describe('report-агент — интеграция (F22–F25)', () => {
     pi.enqueue(pass('resolve'));
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
-    await runReportAgent(
+    await runManagerAgent(
       {
         pi,
         sse: new InMemorySseHub(),
@@ -466,7 +578,7 @@ describe('report-агент — интеграция (F22–F25)', () => {
         issueId,
         containerName: 'c',
         hostDir: join(root, issueId),
-        prompt: 'p',
+        issueTitle: 'Report интеграция', description: '', repoPaths: [],
         model,
       },
     );
@@ -496,7 +608,7 @@ describe('report-агент — интеграция (F22–F25)', () => {
     });
     pi.enqueue(pass('resolve'));
 
-    await runReportAgent(
+    await runManagerAgent(
       {
         pi,
         sse: new InMemorySseHub(),
@@ -508,7 +620,7 @@ describe('report-агент — интеграция (F22–F25)', () => {
         issueId,
         containerName: 'c',
         hostDir: join(root, issueId),
-        prompt: 'p',
+        issueTitle: 'Report интеграция', description: '', repoPaths: [],
         model: 'provider1/leaky-model-x1',
       },
     );
@@ -527,7 +639,7 @@ describe('report-агент — интеграция (F22–F25)', () => {
     });
     pi.enqueue(pass('resolve'));
 
-    await runReportAgent(
+    await runManagerAgent(
       {
         pi,
         sse: new InMemorySseHub(),
@@ -539,7 +651,7 @@ describe('report-агент — интеграция (F22–F25)', () => {
         issueId,
         containerName: 'c',
         hostDir: join(root, issueId),
-        prompt: 'p',
+        issueTitle: 'Report интеграция', description: '', repoPaths: [],
       },
     );
 
@@ -565,7 +677,7 @@ describe('report-агент — интеграция (F22–F25)', () => {
     });
     pi.enqueue(pass('resolve'));
 
-    await runReportAgent(
+    await runManagerAgent(
       {
         pi,
         sse: new InMemorySseHub(),
@@ -577,7 +689,7 @@ describe('report-агент — интеграция (F22–F25)', () => {
         issueId,
         containerName: 'c',
         hostDir: join(root, issueId),
-        prompt: 'p',
+        issueTitle: 'Report интеграция', description: '', repoPaths: [],
         model: 'provider1/clean-ish-model',
       },
     );
@@ -597,7 +709,7 @@ describe('report-агент — интеграция (F22–F25)', () => {
     pi.enqueue(pass('resolve'));
     const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
     try {
-      await runReportAgent(
+      await runManagerAgent(
         {
           pi,
           sse: new InMemorySseHub(),
@@ -609,7 +721,7 @@ describe('report-агент — интеграция (F22–F25)', () => {
           issueId,
           containerName: 'c',
           hostDir: join(root, issueId),
-          prompt: 'p',
+          issueTitle: 'Report интеграция', description: '', repoPaths: [],
           trigger: 'post-iteration',
         },
       );
@@ -618,7 +730,7 @@ describe('report-агент — интеграция (F22–F25)', () => {
       expect(
         lines.some(
           (line) =>
-            line.includes('report agent started:') &&
+            line.includes('manager agent started:') &&
             line.includes('trigger=post-iteration') &&
             /at=\d{4}-\d{2}-\d{2}T/.test(line),
         ),
@@ -638,7 +750,7 @@ describe('report-агент — интеграция (F22–F25)', () => {
     const events: SSEEvent[] = [];
     sse.subscribeByIssue(issueId, (event) => events.push(event));
 
-    await runReportAgent(
+    await runManagerAgent(
       {
         pi,
         sse,
@@ -646,7 +758,7 @@ describe('report-агент — интеграция (F22–F25)', () => {
         workspaceRoot: root,
         db,
       },
-      { issueId, containerName: 'c', hostDir: join(root, issueId), prompt: 'p' },
+      { issueId, containerName: 'c', hostDir: join(root, issueId), issueTitle: 'Report интеграция', description: '', repoPaths: [] },
     );
 
     const running = events.find(
@@ -671,7 +783,7 @@ describe('report-агент — интеграция (F22–F25)', () => {
       'report.html': SELF_CONTAINED_HTML,
     });
     pi.enqueue({
-      ...pass('report'),
+      ...pass('manager'),
       events: [
         {
           type: 'tool_use',
@@ -689,7 +801,7 @@ describe('report-агент — интеграция (F22–F25)', () => {
     });
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
-    await runReportAgent(
+    await runManagerAgent(
       {
         pi,
         sse: new InMemorySseHub(),
@@ -697,7 +809,7 @@ describe('report-агент — интеграция (F22–F25)', () => {
         workspaceRoot: root,
         db,
       },
-      { issueId, containerName: 'c', hostDir: join(root, issueId), prompt: 'p' },
+      { issueId, containerName: 'c', hostDir: join(root, issueId), issueTitle: 'Report интеграция', description: '', repoPaths: [] },
     );
 
     expect(reportWarningsFor(issueId, join(root, issueId))).toEqual([
@@ -724,7 +836,7 @@ describe('report-агент — интеграция (F22–F25)', () => {
       'report.html': SELF_CONTAINED_HTML,
     });
     pi.enqueue({
-      ...pass('report'),
+      ...pass('manager'),
       events: [
         {
           type: 'tool_use',
@@ -747,7 +859,7 @@ describe('report-агент — интеграция (F22–F25)', () => {
       ],
     });
 
-    await runReportAgent(
+    await runManagerAgent(
       {
         pi,
         sse: new InMemorySseHub(),
@@ -755,33 +867,33 @@ describe('report-агент — интеграция (F22–F25)', () => {
         workspaceRoot: root,
         db,
       },
-      { issueId, containerName: 'c', hostDir: join(root, issueId), prompt: 'p' },
+      { issueId, containerName: 'c', hostDir: join(root, issueId), issueTitle: 'Report интеграция', description: '', repoPaths: [] },
     );
 
     expect(reportWarningsFor(issueId, join(root, issueId))).toEqual([]);
   });
 
-  it('F37: reportModelFor — report-ключ, иначе модель итерации (единый источник)', () => {
+  it('F37: managerModelFor — report-ключ, иначе модель итерации (единый источник)', () => {
     const db = createDb(':memory:');
     const { issueId, iteration } = seedIteration(db);
 
-    expect(reportModelFor(db, issueId, iteration.id)).toBeUndefined();
-    expect(reportModelFor(db, issueId)).toBeUndefined();
+    expect(managerModelFor(db, issueId, iteration.id)).toBeUndefined();
+    expect(managerModelFor(db, issueId)).toBeUndefined();
 
     db.update(iterations)
       .set({ model: 'iteration-model-y', status: 'completed' })
       .where(eq(iterations.id, iteration.id))
       .run();
 
-    expect(reportModelFor(db, issueId, iteration.id)).toBe('iteration-model-y');
-    expect(reportModelFor(db, issueId)).toBe('iteration-model-y');
+    expect(managerModelFor(db, issueId, iteration.id)).toBe('iteration-model-y');
+    expect(managerModelFor(db, issueId)).toBe('iteration-model-y');
 
     db.update(issues)
-      .set({ step_models: { resolve: 'x', report: 'report-model-z' } })
+      .set({ step_models: { resolve: 'x', manager: 'report-model-z' } })
       .where(eq(issues.id, issueId))
       .run();
-    expect(reportModelFor(db, issueId, iteration.id)).toBe('report-model-z');
-    expect(reportModelFor(db, issueId)).toBe('report-model-z');
+    expect(managerModelFor(db, issueId, iteration.id)).toBe('report-model-z');
+    expect(managerModelFor(db, issueId)).toBe('report-model-z');
   });
 
   it('F38: opt-in прогон отчёта берёт модель итерации', async () => {
@@ -798,9 +910,9 @@ describe('report-агент — интеграция (F22–F25)', () => {
     });
     const deps = makeDeps(pi);
     deps.workspaceRoot = root;
-    pi.enqueue(pass('report'));
+    pi.enqueue(pass('manager'));
 
-    await spawnReportAgent(db, deps, outcomeFor(deps, issueId, iteration));
+    await spawnManagerAgent(db, deps, outcomeFor(deps, issueId, iteration));
 
     expect(reportCall(pi, issueId)?.options?.model).toBe('iteration-model-y');
   });
@@ -819,7 +931,7 @@ describe('report-агент — интеграция (F22–F25)', () => {
         prompt: string,
         options?: PiRunOptions,
       ) {
-        if (options?.stepRunId?.endsWith('.report')) {
+        if (options?.stepRunId?.endsWith('.manager')) {
           return Promise.reject(new Error('report boom'));
         }
         return super.run(containerName, prompt, options);
@@ -831,9 +943,10 @@ describe('report-агент — интеграция (F22–F25)', () => {
 
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
-      await spawnReportAgent(db, deps, outcomeFor(deps, issueId, iteration));
+      await spawnManagerAgent(db, deps, outcomeFor(deps, issueId, iteration));
 
       expect(existsSync(join(wsDir, 'report.md'))).toBe(false);
+      expect(existsSync(join(wsDir, 'report.json'))).toBe(true);
       const stamps = readdirSync(join(wsDir, 'reports'));
       expect(stamps).toHaveLength(1);
       expect(
@@ -859,11 +972,11 @@ describe('report-агент — интеграция (F22–F25)', () => {
         prompt: string,
         options?: PiRunOptions,
       ) {
-        if (options?.stepRunId?.endsWith('.report')) {
+        if (options?.stepRunId?.endsWith('.manager')) {
           return new Promise<StepExecutionResult>((resolve) => {
             releases.push(() =>
               resolve({
-                step: 'report',
+                step: 'manager',
                 exitCode: 0,
                 report: null,
                 stdout: '',
@@ -878,7 +991,7 @@ describe('report-агент — интеграция (F22–F25)', () => {
     }
 
     const pi = new PendingReportPi();
-    const deps: ReportRunDeps = {
+    const deps: ManagerRunDeps = {
       pi,
       sse: new InMemorySseHub(),
       control: new InMemoryStepSessionRegistry(),
@@ -887,32 +1000,32 @@ describe('report-агент — интеграция (F22–F25)', () => {
     };
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
-      const first = runReportAgent(deps, {
+      const first = runManagerAgent(deps, {
         issueId,
         containerName: 'c',
         hostDir: wsDir,
-        prompt: 'p',
+        issueTitle: 'Report интеграция', description: '', repoPaths: [],
         trigger: 'post-iteration',
       });
       await vi.waitFor(() => expect(releases).toHaveLength(1));
-      expect(isReportRunActive(issueId)).toBe(true);
+      expect(isManagerRunActive(issueId)).toBe(true);
       const stamps = readdirSync(join(wsDir, 'reports'));
       expect(stamps).toHaveLength(1);
 
-      await runReportAgent(deps, {
+      await runManagerAgent(deps, {
         issueId,
         containerName: 'c',
         hostDir: wsDir,
-        prompt: 'p',
+        issueTitle: 'Report интеграция', description: '', repoPaths: [],
         trigger: 'manual',
       });
       expect(releases).toHaveLength(1);
       expect(readdirSync(join(wsDir, 'reports'))).toEqual(stamps);
-      expect(isReportRunActive(issueId)).toBe(true);
+      expect(isManagerRunActive(issueId)).toBe(true);
 
       releases[0]();
       await first;
-      expect(isReportRunActive(issueId)).toBe(false);
+      expect(isManagerRunActive(issueId)).toBe(false);
     } finally {
       errorSpy.mockRestore();
     }
@@ -949,8 +1062,8 @@ describe('report-агент — интеграция (F22–F25)', () => {
     try {
       const dir = join(root, `issue-${issueId}`);
       mkdirSync(dir, { recursive: true });
-      const base = `2026-01-01T00-00-00-000Z_issue.${issueId}.report.jsonl`;
-      const variant = `2026-01-01T00-10-00-000Z_issue.${issueId}.report.try-u1.jsonl`;
+      const base = `2026-01-01T00-00-00-000Z_issue.${issueId}.manager.jsonl`;
+      const variant = `2026-01-01T00-10-00-000Z_issue.${issueId}.manager.try-u1.jsonl`;
       const other = '2026-01-01T00-00-00-000Z_run.zzz.jsonl';
       for (const name of [base, variant, other]) {
         writeFileSync(join(dir, name), '{"type":"session"}');
@@ -958,7 +1071,7 @@ describe('report-агент — интеграция (F22–F25)', () => {
 
       const moved = archiveReportSession(
         issueId,
-        `issue.${issueId}.report`,
+        `issue.${issueId}.manager`,
         join(root, 'archive'),
       );
 
@@ -971,5 +1084,65 @@ describe('report-агент — интеграция (F22–F25)', () => {
       if (previous === undefined) delete process.env.PI_SESSION_DIR;
       else process.env.PI_SESSION_DIR = previous;
     }
+  });
+
+  it('settle пишет proper StepReport: verdict, русский Итог из report.md, changeClass, key findings', async () => {
+    const root = tempRoot();
+    const db = createDb(':memory:');
+    const { issueId, iteration } = seedIteration(db, ['resolve']);
+    seedResolveReport(
+      db,
+      issueId,
+      iteration,
+      'Panel is ready. Tests are green. Extra removed.',
+    );
+
+    const { status, report } = await settleManager(root, db, issueId, iteration, {
+      'report.md': '# Отчёт\n\n## Итог\n\nПанель готова. Тесты зелёные.\n',
+    });
+
+    expect(status).toBe('success');
+    expect(report).not.toBeNull();
+    expect(report!.status).toBe('pass');
+    expect(report!.summary).toBe('Панель готова. Тесты зелёные.');
+    expect(report!.summary).not.toContain('Panel');
+    expect(report!.changeClass).toBe('code');
+    expect(report!.findings).toHaveLength(1);
+    expect(report!.findings![0].severity).toBe('major');
+    expect(report!.findings![0].description).toContain('Кнопка не кликалась');
+  });
+
+  it('settle без секции Итог — summary движка', async () => {
+    const root = tempRoot();
+    const db = createDb(':memory:');
+    const { issueId, iteration } = seedIteration(db, ['resolve']);
+    seedResolveReport(db, issueId, iteration, 'Panel is ready. Tests are green.');
+
+    const { status, report } = await settleManager(root, db, issueId, iteration, {
+      'report.md': '# Отчёт\n\nТекст без итоговой секции.\n',
+    });
+
+    expect(status).toBe('success');
+    expect(report).not.toBeNull();
+    expect(report!.summary).toBe('Panel is ready. Tests are green.');
+  });
+
+  it('settle обрезает длинный Итог до briefSummary', async () => {
+    const root = tempRoot();
+    const db = createDb(':memory:');
+    const { issueId, iteration } = seedIteration(db, ['resolve']);
+    seedResolveReport(db, issueId, iteration, 'Panel is ready.');
+    const longItog = `${'Длинное предложение проделанной работы '.repeat(9)}итог. Второе предложение тоже длинное и про работу.`;
+
+    const { status, report } = await settleManager(root, db, issueId, iteration, {
+      'report.md': `# Отчёт\n\n## Итог\n\n${longItog}\n`,
+    });
+
+    expect(status).toBe('success');
+    expect(report).not.toBeNull();
+    expect(report!.summary.length).toBeLessThanOrEqual(301);
+    expect(report!.summary.endsWith('…')).toBe(true);
+    expect(report!.summary.startsWith('Длинное предложение')).toBe(true);
+    expect(report!.summary).not.toContain('Panel');
   });
 });

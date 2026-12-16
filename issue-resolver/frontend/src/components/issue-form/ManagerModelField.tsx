@@ -8,7 +8,7 @@ import ModelThinkingSelect, { fullModelId } from '../ModelThinkingSelect';
 import { thinkingLevelsFor } from '../../constants/thinking-levels';
 import { inputClass } from '../formStyles';
 
-interface ReportModelFieldProps {
+interface ManagerModelFieldProps {
   models: ModelDescriptor[];
   modelsLoading: boolean;
   stepModels: StepModels;
@@ -17,38 +17,38 @@ interface ReportModelFieldProps {
   onChangeThinking: (step: PipelineStep, value: string) => void;
 }
 
-export default function ReportModelField({
+export default function ManagerModelField({
   models,
   modelsLoading,
   stepModels,
   stepThinkingLevels,
   onChangeModel,
   onChangeThinking,
-}: ReportModelFieldProps) {
+}: ManagerModelFieldProps) {
   return (
     <fieldset data-testid="report-section">
       <legend className="mb-2 text-sm font-medium text-[#00FF41]/80">
-        Отчёт
+        Менеджер задачи
       </legend>
       <ModelThinkingSelect
         models={models}
         thinkingLevels={thinkingLevelsFor(
-          models.find((model) => fullModelId(model) === stepModels.report),
+          models.find((model) => fullModelId(model) === stepModels.manager),
         )}
-        modelValue={stepModels.report ?? ''}
-        thinkingValue={stepThinkingLevels.report ?? ''}
+        modelValue={stepModels.manager ?? ''}
+        thinkingValue={stepThinkingLevels.manager ?? ''}
         disabled={modelsLoading}
-        thinkingDisabled={!stepModels.report}
-        modelLabel="Модель отчёта"
-        thinkingLabel="Thinking effort отчёта"
+        thinkingDisabled={!stepModels.manager}
+        modelLabel="Модель менеджера"
+        thinkingLabel="Thinking effort менеджера"
         modelTestId="report-model-input"
         thinkingTestId="report-thinking-input"
-        modelAriaLabel="Модель агента отчёта"
-        thinkingAriaLabel="Thinking effort агента отчёта"
+        modelAriaLabel="Модель менеджера задачи"
+        thinkingAriaLabel="Thinking effort менеджера задачи"
         modelSelectClassName={`${inputClass} sm:w-64`}
         thinkingSelectClassName={`${inputClass} sm:w-64`}
-        onModelChange={(value) => onChangeModel(PipelineStep.report, value)}
-        onThinkingChange={(value) => onChangeThinking(PipelineStep.report, value)}
+        onModelChange={(value) => onChangeModel(PipelineStep.manager, value)}
+        onThinkingChange={(value) => onChangeThinking(PipelineStep.manager, value)}
       />
     </fieldset>
   );

@@ -31,13 +31,13 @@ the code behind it changes, rather than amending it.
 
 - **active-run registries stay separate instances, not separate shapes.** The shape is
   already shared: `util/active-runs.ts:23 createActiveRuns` (on `main` since `54670716`) is
-  used by `devops-session.ts:98`, `report-run/tracking.ts:4` and `retro/active-runs.ts:4`.
+  used by `devops-session.ts:98`, `manager-run/tracking.ts:4` and `retro/active-runs.ts:4`.
   What differs is the policy each instance carries. `devops-session.ts` keys a set keyed
-  by `issueId` where a second start logs and returns; `report-run/tracking.ts`
-  keys the same way but answers skip/409 *and* keeps `lastReportOutcome` next to
+  by `issueId` where a second start logs and returns; `manager-run/tracking.ts`
+  keys the same way but answers skip/409 *and* keeps `lastManagerOutcome` next to
   it; `retro/active-runs.ts` keys by `runId` and exposes
   `activeRetroRunId()`/`abortRetroRun`, with no "second start" rule at all. One
-  shared `Set` would make a devops run count as an active *report* run for the
+  shared `Set` would make a devops run count as an active *manager* run for the
   same issue, reviewed 2026-11-05. Share the shape when the keys and the
   duplicate-start rule agree; they do not here.
 

@@ -124,7 +124,7 @@ describe('output contract: one durable record per fact', () => {
   const contract = buildStepPrompt({ ...base, step: PipelineStep.resolve });
 
   it('sends decisions to the archived JSON, not to a second copy in the narrative', () => {
-    expect(flat(contract)).toContain('the engine brief keeps them in the step JSON');
+    expect(flat(contract)).toContain('the step JSON keeps them as the durable source');
     expect(flat(contract)).toContain('Do not copy them into the narrative');
     expect(contract).not.toContain(
       'a decision recorded only here never reaches the human',
@@ -161,7 +161,7 @@ describe('output contract: one durable record per fact', () => {
     );
   });
 
-  it('reaches the downstream steps; refine, report and devops own their reuse policy', () => {
+  it('reaches the downstream steps; refine, manager and devops own their reuse policy', () => {
     const withReuse: PipelineStep[] = [
       PipelineStep.resolve,
       PipelineStep.review,
@@ -239,26 +239,20 @@ describe('every prompt names children by their real id', () => {
   });
 });
 
-describe('report step: facts from JSON, check before the write', () => {
-  const text = buildStepPrompt({ ...base, step: PipelineStep.report });
+describe('manager prompt: facts inlined, one write, no re-verification', () => {
+  const text = readFileSync(
+    join(__dirname, '..', '..', 'prompts', 'manager.md'),
+    'utf-8',
+  );
 
-  it('takes structured facts from the archived step JSON', () => {
-    expect(flat(text)).toContain(
-      'Structured facts come from the step JSON',
-    );
-    expect(flat(text)).toContain(
-      'the full JSON of **every** step of that iteration',
-    );
+  it('takes the structured facts as given, never re-derives them', () => {
+    expect(flat(text)).toContain('Everything you need is below');
+    expect(flat(text)).toContain('do NOT re-verify');
+    expect(flat(text)).toContain('do NOT use git');
   });
 
-  it('cites a documented measurement instead of re-deriving it', () => {
-    expect(flat(text)).toContain(
-      'A documented measurement is verified — cite it, do not redo it',
-    );
-  });
-
-  it('runs the self-check before writing, not as a licence to revise', () => {
-    expect(text).toContain('Final self-check — run before you write');
-    expect(text).not.toContain('If one fails, fix the file');
+  it('writes once, no revision loop', () => {
+    expect(flat(text)).toContain('write the file once, stop');
+    expect(flat(text)).toContain('No scratch drafts, no second revision');
   });
 });
