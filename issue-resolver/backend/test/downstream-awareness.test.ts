@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   refinePipelineAwareness,
   resolveDownstreamAwareness,
+  stageDownstreamAwareness,
   workerDownstreamAwareness,
 } from '../src/workflow/prompts/downstream';
 
@@ -48,10 +49,36 @@ describe('граница верификации зависит от наличи
     expect(block).not.toContain('full suite included');
   });
 
-  it('воркер без test — полный suite', () => {
-    expect(text(workerDownstreamAwareness(WITHOUT_TEST))).toContain(
-      'full suite included',
-    );
+  it('воркер без test — только свой scope, полный suite один раз у финального lead', () => {
+    const block = text(workerDownstreamAwareness(WITHOUT_TEST));
+    expect(block).toContain("verify ONLY your sub-task's files");
+    expect(block).toContain('the final lead runs the FULL test suite once');
+    expect(block).not.toContain('full suite included');
+  });
+
+  it('lead/solo этапа с test — только файлы своей стадии', () => {
+    const block = text(stageDownstreamAwareness(WITH_TEST));
+    expect(block).toContain('keep to the files your stage touches');
+    expect(block).toContain('No full suite');
+  });
+
+  it('lead/solo этапа без test — только свой scope, полный suite один раз у финального lead', () => {
+    const block = text(stageDownstreamAwareness(WITHOUT_TEST));
+    expect(block).toContain("verify ONLY your stage's files");
+    expect(block).toContain('the final lead runs the FULL test suite once');
+    expect(block).not.toContain('your own verification is the FINAL gate');
+  });
+
+  it('лестница верификации едина: autofix и related-test selection во всех ролях', () => {
+    for (const block of [
+      text(refinePipelineAwareness(WITH_TEST)),
+      text(resolveDownstreamAwareness(WITH_TEST)),
+      text(workerDownstreamAwareness(WITH_TEST)),
+      text(stageDownstreamAwareness(WITH_TEST)),
+    ]) {
+      expect(block).toContain('lint with autofix');
+      expect(block).toContain('related-test selection');
+    }
   });
 
   it('refine с test — не запекать full suite в план и criteria', () => {

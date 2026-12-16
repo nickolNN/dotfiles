@@ -35,9 +35,11 @@ import {
   reportWarningsFor,
   runIssueIteration,
   runReportAgent,
+  spawnReportAgent,
   type IterationRunDeps,
   type ReportRunDeps,
 } from '../src/workflow/run-iteration.service';
+import type { IterationTerminalOutcome } from '../src/workflow/iteration/contracts';
 import { buildStepPrompt } from '../src/workflow/prompts';
 import { STEP_FAILURE_TEXT } from '../src/workflow/step-failure';
 import { StepReportStatus, TaskStatus, StepRunStatus } from '@issue-resolver/shared';
@@ -216,6 +218,26 @@ function reportCall(pi: FakePiRunner, issueId: string) {
   );
 }
 
+function outcomeFor(
+  deps: IterationRunDeps,
+  issueId: string,
+  iteration: Iteration,
+): IterationTerminalOutcome {
+  return {
+    issueId,
+    iterationId: iteration.id,
+    issueTitle: 'Report интеграция',
+    iterationNumber: iteration.number,
+    iterationStatus: 'completed',
+    iterationCount: iteration.number,
+    workspaceHostDir: join(deps.workspaceRoot ?? '', issueId),
+    workspaceContainerPath: `/workspaces/${issueId}`,
+    containerName: `issue-resolver-${issueId}`,
+    repoPaths: [],
+    pipelineSteps: ['resolve'],
+  };
+}
+
 describe('report-агент — интеграция (F22–F25)', () => {
   it('F22: пустые narratives → report.md/html всё равно создаются, fallback на engine-сводку', async () => {
     const root = tempRoot();
@@ -228,8 +250,11 @@ describe('report-агент — интеграция (F22–F25)', () => {
     const deps = makeDeps(pi);
     deps.workspaceRoot = root;
     pi.enqueue(pass('resolve'));
+    pi.enqueue(pass('report'));
 
     await runOnce(db, deps, issueId, iteration);
+    expect(reportCall(pi, issueId)).toBeUndefined();
+    await spawnReportAgent(db, deps, outcomeFor(deps, issueId, iteration));
 
     const call = reportCall(pi, issueId);
     expect(call).toBeDefined();
@@ -255,8 +280,10 @@ describe('report-агент — интеграция (F22–F25)', () => {
     const deps = makeDeps(pi);
     deps.workspaceRoot = root;
     pi.enqueue(pass('resolve'));
+    pi.enqueue(pass('report'));
 
     await runOnce(db, deps, issueId, iteration);
+    await spawnReportAgent(db, deps, outcomeFor(deps, issueId, iteration));
 
     const call = reportCall(pi, issueId);
     expect(call).toBeDefined();
@@ -386,7 +413,7 @@ describe('report-агент — интеграция (F22–F25)', () => {
     ).toHaveLength(1);
   });
 
-  it('F26: прошлые report.md/html архивируются, новый отчёт пишется заново', async () => {
+  it('F26: прошлые report.md/html архивируются, engine-отчёт пишется заново', async () => {
     const root = tempRoot();
     const db = createDb(':memory:');
     const { issueId, iteration } = seedIteration(db, ['resolve']);
@@ -396,20 +423,15 @@ describe('report-агент — интеграция (F22–F25)', () => {
     writeFileSync(join(wsDir, 'report.md'), '# СТАРЫЙ\n', 'utf8');
     writeFileSync(join(wsDir, 'report.html'), '<html>старый</html>', 'utf8');
 
-    const pi = new ReportStubPi(root, {
-      'report.md': '# НОВЫЙ\n',
-      'report.html': SELF_CONTAINED_HTML,
-    });
+    const pi = new FakePiRunner();
     const deps = makeDeps(pi);
     deps.workspaceRoot = root;
     pi.enqueue(pass('resolve'));
 
     await runOnce(db, deps, issueId, iteration);
 
-    expect(readFileSync(join(wsDir, 'report.md'), 'utf8')).toBe('# НОВЫЙ\n');
-    expect(readFileSync(join(wsDir, 'report.html'), 'utf8')).toBe(
-      SELF_CONTAINED_HTML,
-    );
+    expect(readFileSync(join(wsDir, 'report.md'), 'utf8')).toContain('## Итог');
+    expect(existsSync(join(wsDir, 'report.html'))).toBe(true);
     const stamps = readdirSync(join(wsDir, 'reports'));
     expect(stamps).toHaveLength(1);
     const archived = join(wsDir, 'reports', stamps[0]);
@@ -762,7 +784,7 @@ describe('report-агент — интеграция (F22–F25)', () => {
     expect(reportModelFor(db, issueId)).toBe('report-model-z');
   });
 
-  it('F38: терминальный путь отчёта берёт модель итерации', async () => {
+  it('F38: opt-in прогон отчёта берёт модель итерации', async () => {
     const root = tempRoot();
     const db = createDb(':memory:');
     const { issueId, iteration } = seedIteration(db);
@@ -775,8 +797,10 @@ describe('report-агент — интеграция (F22–F25)', () => {
       'report.html': SELF_CONTAINED_HTML,
     });
     const deps = makeDeps(pi);
+    deps.workspaceRoot = root;
+    pi.enqueue(pass('report'));
 
-    await runOnce(db, deps, issueId, iteration);
+    await spawnReportAgent(db, deps, outcomeFor(deps, issueId, iteration));
 
     expect(reportCall(pi, issueId)?.options?.model).toBe('iteration-model-y');
   });
@@ -804,11 +828,10 @@ describe('report-агент — интеграция (F22–F25)', () => {
     const pi = new FailingReportPi();
     const deps = makeDeps(pi);
     deps.workspaceRoot = root;
-    pi.enqueue(pass('resolve'));
 
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
-      await runOnce(db, deps, issueId, iteration);
+      await spawnReportAgent(db, deps, outcomeFor(deps, issueId, iteration));
 
       expect(existsSync(join(wsDir, 'report.md'))).toBe(false);
       const stamps = readdirSync(join(wsDir, 'reports'));

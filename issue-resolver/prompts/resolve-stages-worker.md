@@ -36,9 +36,9 @@ at the working-folder root.
   or the runner's related-test selection (the ladder is in the container toolchain
   rules). How far you go is set by the downstream block below: with a `test` step
   in the pipeline the full suite is its work, not yours (N workers running it at
-  once is N× the wait on a shared machine); without one, your check is part of the
-  final gate. Add the running app when your part is user-visible and no later step
-  drives it.
+  once is N× the wait on a shared machine); without one, your scoped check feeds
+  the final gate — the final lead runs the full suite once, never you. Add the
+  running app when your part is user-visible and no later step drives it.
 - Leave your change in the working copy — the backend publishes after the
   pipeline. Push is FORBIDDEN and blocked mechanically for every agent;
   committing is allowed.

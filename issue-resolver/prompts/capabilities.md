@@ -5,6 +5,8 @@ is more than a couple of calls: the same lookup across many files, three or more
 reads whose output you would filter anyway, a run-probe-assert sequence where a
 failure in the middle must stop the rest, or anything whose raw output would flood
 the context — call the tool inside the script and return only the answer you need.
+Over the output cap the result is truncated and its full log goes to a temp file;
+read that file with offset/limit only when the truncated part is what you need.
 
 **Inside the script, run independent calls at the same time.** `Promise.allSettled`
 spends the wall-clock of the slowest call, not the sum:

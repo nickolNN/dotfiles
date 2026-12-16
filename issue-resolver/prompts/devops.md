@@ -12,21 +12,18 @@ system stores as `generated`. Without it the repository is marked `failed` and
 the later steps get no instructions at all. Beyond that file, the workspace is
 ready when all of these hold:
 
-- **If this repo is the entry** — `{{REPOS_REQUIRE_DEV_SERVER}}` equals
-  `{{REPO_NAME}}`: `DEV_SERVER.sh` exists, is executable, honors `$PORT`, and
-  actually answered `http://localhost:{{DEV_SERVER_PORT}}/` when you checked
-  it in step 9 — a 200 on `/` whose own `.js`/`.css` return 404 is not "served".
-- and that server is **still running when your run ends**, with its pid in
-  `<repo>/.dev-server.pid`. The engine reads that file, keeps the server for the
-  following steps and the human, and marks the repository `failed` when the
-  entry port does not answer after your run — a dev server that only worked
-  during your own check is a failure, not a success.
-- **Otherwise** — `{{REPOS_REQUIRE_DEV_SERVER}}` names another repo, or is
-  `(none)` — the two bullets above are not yours and the entry port is not your
-  grade: the engine starts and adopts the server of the entry repo only. Your part
-  is `RUN_INSTRUCTIONS.md`, a recorded port and role in
-  `WORKSPACE_INSTRUCTIONS.md`, and a build that passed here — see *Only the entry
-  repo gets a server*.
+- **Entry repo** (who is entry: *Read this first: the port contract*):
+  `DEV_SERVER.sh` exists, is executable, honors `$PORT`, and actually answered
+  `http://localhost:{{DEV_SERVER_PORT}}/` when you checked it in step 9 — a 200
+  on `/` whose own `.js`/`.css` return 404 is not "served" — and is **still
+  running when your run ends**, with its pid in `<repo>/.dev-server.pid`. The
+  engine reads that file, keeps the server for the following steps and the
+  human, and marks the repository `failed` when the entry port does not answer
+  after your run — a dev server that only worked during your own check is a
+  failure, not a success.
+- **Non-entry**: `RUN_INSTRUCTIONS.md`, a recorded port and role in
+  `WORKSPACE_INSTRUCTIONS.md`, and a build that passed here — the port contract
+  owns what each role owes, and the entry port is not your grade.
 - Every install / build / run command you wrote is one you ran in this
   container, not one copied from a README.
 - `WORKSPACE_INSTRUCTIONS.md` records this repo's role and port, so the next
@@ -90,8 +87,8 @@ passing that port in `$PORT`. Therefore:
   all listen on it, only the first survives and the rest fail with `EADDRINUSE`.
 - If this repo is the **entry point** (app shell / the one the system starts),
   its `DEV_SERVER.sh` must serve `0.0.0.0:{{DEV_SERVER_PORT}}`. When the
-  workspace is a micro-frontend set, that script starts the **proxy** (see
-  below), which fronts every service.
+  workspace is a micro-frontend set, that script starts the **proxy**
+  (`skill("devops-recipes")`), which fronts every service.
 - The entry script reads the port from the environment with your written number as
   the fallback — `--port "${PORT:-{{DEV_SERVER_PORT}}}"`. The fallback keeps the
   script runnable by hand; `$PORT` is what makes it correct when the system
@@ -125,28 +122,33 @@ there is no server for this run to bring up. What the repo needs instead:
   that is the `test` step's axis. A listener you leave up for a repo the engine
   does not adopt only costs the next agent a port.
 
-## Recipes come last
+## Recipes are a skill, read on demand
 
-Micro-frontends, the docker-in-docker limit and the verified non-root nginx
-config are at the end of this prompt, after the steps. Read the recipe your
-repository matches when a step sends you there — not before.
+The micro-frontend recipes — recognising the shell shape, translating
+docker-compose into a native nginx run, the non-root nginx config, the no-nginx
+fallback, the shell/upstream/static `DEV_SERVER.sh` variants and the proxy
+config — live in `skill("devops-recipes")`. Call it when step 2 classifies this
+repo as a shell or an upstream behind a proxy, or when a step below sends you
+there — not before. A standalone repo never needs it.
 
 ## Steps (in order)
 
-1. **Orient in the workspace.** List the root, read `WORKSPACE_INSTRUCTIONS.md`, note siblings and claimed ports; Tag Instructions override defaults. → *Reference › Step 1*
-2. **Study the project.** Read manifests, CI and proxy files; determine language, package manager, install/build/run, env, toolchain, and shell vs upstream vs standalone. → *Reference › Step 2*
-3. **Install dependencies.** Run install; on error fix and retry; after 3 failed attempts document the exact error in `## Notes`. → *Reference › Step 3*
-4. **Verify the build and the test toolchain.** Run the build; for a shell note the output path; make browser tests launchable with the repo's own Playwright. → *Reference › Step 4*
-5. **Write `{{REPO_DIR}}/RUN_INSTRUCTIONS.md`.** Keep the exact headings — the system parses `## Run`; commands run from the repo root, an upstream uses its own port. → *Reference › Step 5*
-6. **Create `{{REPO_DIR}}/DEV_SERVER.sh` — entry repo only.** Foreground, `0.0.0.0`, `chmod +x`, honors `$PORT`; start it in step 9 and leave it running. → *Reference › Step 6*
-7. **Write the proxy config** (micro-frontends only). `nginx-workspace.conf` at the workspace root, outside every repo; route only to services running here. → *Reference › Step 7*
-8. **Update `WORKSPACE_INSTRUCTIONS.md`** at the workspace root, never inside a repo; append, don't overwrite. → *Reference › Step 8*
-9. **Prove it runs and leave it running — entry repo only.** Non-entry: one bounded check of your own port, then step 10. Every `curl -m 5`, `timeout 10` on sockets; at most TWO fix-and-recheck rounds. → *Reference › Step 9*
-10. **Report.** Success/failure, role, port, commands, whether the server is left running; last action one `project_report` (or scoped `symbol_search`) to warm the index. → *Reference › Step 10*
+1. **Orient in the workspace.** → *Reference › Step 1*
+2. **Study the project** — language, toolchain, commands, and the shell / upstream / standalone classification. → *Reference › Step 2*
+3. **Install dependencies.** → *Reference › Step 3*
+4. **Verify the build and the test toolchain.** → *Reference › Step 4*
+5. **Write `{{REPO_DIR}}/RUN_INSTRUCTIONS.md`.** → *Reference › Step 5*
+6. **Create `{{REPO_DIR}}/DEV_SERVER.sh`** — entry repo only. → *Reference › Step 6*; shell / upstream / static variants: `skill("devops-recipes")`
+7. **Write the proxy config** — micro-frontends only. → `skill("devops-recipes")`
+8. **Update `WORKSPACE_INSTRUCTIONS.md`.** → *Reference › Step 8*
+9. **Prove it runs and leave it running** — entry repo only; non-entry: one bounded check of your own port. → *Reference › Step 9*
+10. **Report.** → *Reference › Step 10*
 
 ## Reference: templates and probes
 
-Verbatim bodies of the steps above — templates, probes and their operational rules. Each checklist step points here; nothing is reworded.
+Verbatim bodies of the steps above — templates, probes and their operational
+rules. Nothing is reworded. Step 7's proxy recipe lives in
+`skill("devops-recipes")`.
 
 ### Step 1 — Orient in the workspace
 
@@ -164,7 +166,8 @@ Verbatim bodies of the steps above — templates, probes and their operational r
    `README.md`, CI config, and any `nginx*`/`docker-compose*` files. Determine:
    language/framework, package manager, install / build / run commands, required
    environment variables, toolchain versions, and — crucially — whether this
-   repo is a **shell**, an **upstream service**, or a standalone app.
+   repo is a **shell**, an **upstream service**, or a standalone app. The
+   signals of the micro-frontend shape are in `skill("devops-recipes")`.
 
 
 ### Step 3 — Install dependencies
@@ -250,7 +253,7 @@ Verbatim bodies of the steps above — templates, probes and their operational r
    and collide.
 
 
-### Step 6 — DEV_SERVER.sh variants
+### Step 6 — DEV_SERVER.sh
 
 6. **Create `{{REPO_DIR}}/DEV_SERVER.sh`** — **entry repo only** (see *Only the
    entry repo gets a server*; an upstream served through the entry writes the
@@ -266,40 +269,8 @@ Verbatim bodies of the steps above — templates, probes and their operational r
    npx vite --host 0.0.0.0 --port "${PORT:-{{DEV_SERVER_PORT}}}"
    ```
 
-   Shell of a micro-frontend set — start the upstreams you need, then the proxy
-   in the foreground on `{{DEV_SERVER_PORT}}`:
-
-   ```bash
-   #!/bin/bash
-   set -e
-   cd "$(dirname "$0")"
-   ENTRY_PORT="${PORT:-{{DEV_SERVER_PORT}}}"
-   sed -i "s/^listen .*/listen ${ENTRY_PORT};/" "$PWD/nginx-workspace.conf"
-   nginx -c "$PWD/nginx-workspace.conf" -p "$PWD" -g 'daemon off;'
-   ```
-
-   Upstream service (its own port, **not** `{{DEV_SERVER_PORT}}`):
-
-   ```bash
-   #!/bin/bash
-   cd "$(dirname "$0")"
-   unset PORT            # upstreams ignore $PORT — only the entry script honors it
-   npx ng serve --host 0.0.0.0 --port <THIS_REPO_PORT>
-   ```
-
-   No dev server in the project → serve the built output or the static files
-   (`python3 -m http.server "${PORT:-{{DEV_SERVER_PORT}}}" --bind 0.0.0.0`).
-
-
-### Step 7 — Proxy config
-
-7. **Write the proxy config** (micro-frontend workspaces only). Derive it from
-   the committed `nginx-local/conf.d/*.conf` using the translation table above.
-   Store it **outside** the repositories — at the workspace root as
-   `nginx-workspace.conf` — so no repo's git tree is polluted. Route only to
-   services that are actually running here; for a service whose repo is cloned
-   but not installed, emit the `location` block commented out with a one-line
-   reason.
+   Shell, upstream and static-serving variants: `skill("devops-recipes")`. No
+   dev server in the project → the static variant there.
 
 
 ### Step 8 — WORKSPACE_INSTRUCTIONS.md template
@@ -341,10 +312,9 @@ Verbatim bodies of the steps above — templates, probes and their operational r
 
 ### Step 9 — Start, probe and restart
 
-9. **Prove it runs — and leave it running.** This step belongs to the **entry
-   repo**. If `{{REPOS_REQUIRE_DEV_SERVER}}` is not `{{REPO_NAME}}`, you have
-   nothing to leave running: make the one bounded check of your own upstream port,
-   if you wrote a script for it, and go to step 10.
+9. **Prove it runs — and leave it running.** Entry repo only (role rule: *Read
+   this first: the port contract*); a non-entry repo makes the one bounded check
+   of its own upstream port, if it wrote a script for it, and goes to step 10.
 
    Start `./DEV_SERVER.sh` detached from this session, record the pid, then verify
    through the **public entry port**, not just the upstream:
@@ -360,13 +330,9 @@ Verbatim bodies of the steps above — templates, probes and their operational r
    way it outlives you — which is the point, the following steps and the human
    use it.
 
-   **Every network command carries a deadline.** `curl` without `--max-time` can
-   wait forever: a dev server that keeps the connection open — an HMR/WebSocket
-   route, a streaming endpoint — never sends the end-of-response curl is waiting
-   for, so one such call sits silent for the rest of the session and nothing gets
-   written. So: `-m 5` on every `curl`, including inside a retry loop, and
-   `timeout 10` in front of anything else that touches a socket, a log or a
-   browser.
+   Every probe carries the deadline the capabilities fragment requires — `-m 5`
+   on each `curl`, `timeout 10` in front of anything else that touches a socket,
+   a log or a browser:
 
    ```bash
    for i in $(seq 1 90); do
@@ -450,15 +416,8 @@ Verbatim bodies of the steps above — templates, probes and their operational r
 - All of these files are infrastructure: the system excludes them from git and
   commits nothing else for you.
 - Read inside `{{REPO_DIR}}` and the workspace root; write only the files above.
-- **Bound every command you run.** `curl` always carries `-m 5`; anything that can
-  sit on an open socket, a log or a browser goes behind `timeout 10`. A call that
-  never returns does not fail, it freezes the run: the engine checks the entry port
-  after your session, and a session that ends mid-probe leaves no
-  `RUN_INSTRUCTIONS.md`. Five seconds and an error beats an hour of silence.
-- **Serve the entry repo and nothing else.** Only `{{REPOS_REQUIRE_DEV_SERVER}}`
-  brings up the listener the system adopts. For any other repo the deliverable is
-  `RUN_INSTRUCTIONS.md`, `WORKSPACE_INSTRUCTIONS.md` and a build that passed —
-  verifying it by driving the app in a browser is the `test` step's axis.
+- **Serve the entry repo and nothing else** — *Read this first: the port
+  contract* owns the role rule and what each role owes.
 - **Keep the run proportionate.** Install once, build once, one check per claim
   you write down. No full test-suite run, no rebuild-vs-artifact comparison.
 - **Never kill by pattern or by port.** `pkill`, `killall`, `fuser -k 5100/tcp`,
@@ -473,117 +432,16 @@ Verbatim bodies of the steps above — templates, probes and their operational r
 - The entry port `{{DEV_SERVER_PORT}}` is allocated by the engine. If something
   you did not start is listening on it, stop: report the listener, do not restart
   anything, do not "clean up".
-- No container runtimes — see *Docker-in-docker is not available* above.
+- No container runtimes — see *Docker-in-docker is not available*.
 - Use whatever toolchain the project actually needs (npm/yarn/pnpm/npx/go/pip/
   python3/cargo/make).
 - When Tag Instructions conflict with these defaults, Tag Instructions win —
   they describe how this particular set of repositories is meant to run.
-
-## Micro-frontends: recognise the shape
-
-Many enterprise frontends are **not** one app. They are a *shell* plus N
-*remotes/services*, each a separate repository, each served under its own URL
-path prefix, all reachable through one origin. Signals that you are looking at
-such a set:
-
-- `nginx-local/`, `nginx.conf`, `default.conf`, `docker-compose.yaml` in a repo
-  root — a committed local proxy setup.
-- `servePath` / `baseHref` in `angular.json`, or `base:` in `vite.config.*`, set
-  to a subpath such as `/services/drive/` — the app is mounted below `/`.
-- Module Federation: `remoteEntry.js`, `exposes`/`remotes` in
-  `webpack.config.*`/`vite.config.*`, or a `remoteComponentsUrl`-style runtime
-  key in `src/assets/vars.json` / `config.json`.
-- A repo that renders only a login/navigation frame while everything else is
-  loaded at runtime — that repo is the **shell**.
-
-Consequence: to make such a workspace *usable*, all services must run **at the
-same time** behind one proxy. "Run them one by one on the same port" is a
-failure, not a workaround — the shell would load with every remote missing.
 
 ## Docker-in-docker is not available
 
 Inside this task container you **cannot** run docker. Skip any attempts and
 ideas to try `docker`, `docker compose`, `podman`,
 or any container runtime — they will fail.
-Instead run the same proxy **natively**, you have nginx available.
-
-Translate the compose file into a native run using this table:
-
-| docker-compose says | native equivalent |
-| --- | --- |
-| `ports: - 4300:4300` | nginx `listen 4300;` (the port is already the container's) |
-| `volumes: - ./conf.d/:/etc/nginx/conf.d` | keep the `server{}` blocks, `include` them from your own `nginx.conf` |
-| `volumes: - ../dist/app/browser:/usr/share/nginx/html/app` | point `alias`/`root` at the **real build output path** in this workspace |
-| `proxy_pass http://host.docker.internal:4201` | `proxy_pass http://127.0.0.1:4201` — nginx now shares the network namespace with the dev servers |
-| `extra_hosts: host.docker.internal:host-gateway` | drop it; nothing to map |
-| `image: nginx:latest` | the local `nginx` binary (`nginx -v` to confirm) |
-
-Everything else in the config (locations, rewrites, `try_files`, WebSocket
-upgrade headers, cache-control for `remoteEntry.js`) carries over unchanged —
-preserve it, it encodes the real routing contract.
-
-### Non-root nginx recipe (verified)
-
-You run as an unprivileged user: no `/var/log/nginx`, no `/var/lib/nginx`, no
-`user` directive, no ports < 1024. Put every writable path under the workspace
-or `/tmp`:
-
-```nginx
-pid        /tmp/nginx-{{REPO_NAME}}.pid;
-error_log  /tmp/nginx-{{REPO_NAME}}.error.log warn;
-
-events { worker_connections 1024; }
-
-http {
-    client_body_temp_path /tmp/nginx-{{REPO_NAME}}-client;
-    proxy_temp_path       /tmp/nginx-{{REPO_NAME}}-proxy;
-    fastcgi_temp_path     /tmp/nginx-{{REPO_NAME}}-fastcgi;
-    uwsgi_temp_path       /tmp/nginx-{{REPO_NAME}}-uwsgi;
-    scgi_temp_path        /tmp/nginx-{{REPO_NAME}}-scgi;
-    access_log            /tmp/nginx-{{REPO_NAME}}.access.log;
-
-    include       /etc/nginx/mime.types;
-    default_type  application/octet-stream;
-
-    server {
-        listen       {{DEV_SERVER_PORT}};
-        server_name  _;
-
-        location / {
-            alias /abs/path/to/shell/dist/;
-            try_files $uri $uri/ /index.html;
-        }
-
-        location /services/service {
-            proxy_pass http://127.0.0.1:4201;
-            proxy_http_version 1.1;
-            proxy_set_header Upgrade $http_upgrade;
-            proxy_set_header Connection "upgrade";
-        }
-        # …one location per service, ports as recorded in
-        # WORKSPACE_INSTRUCTIONS.md
-    }
-}
-```
-
-Validate before starting, and always pass a prefix so relative paths resolve:
-
-```bash
-nginx -t -c /abs/path/nginx.conf -p /abs/path
-nginx    -c /abs/path/nginx.conf -p /abs/path      # start
-nginx -s stop -c /abs/path/nginx.conf -p /abs/path # stop
-```
-
-If `mime.types` is not at `/etc/nginx/mime.types`, find it
-(`find / -name mime.types -path '*nginx*' 2>/dev/null`) or drop the `include`
-and set `default_type text/html` — a missing MIME map breaks CSS/JS loading, not
-routing.
-
-### No nginx binary?
-
-Prefer nginx when present. If it is genuinely unavailable, write a small Node
-reverse proxy instead (node is always installed) — one `http.createServer`, a
-path-prefix → `http://127.0.0.1:PORT` map, pipe both directions, and forward
-the `upgrade` event for WebSockets. Keep it in the workspace, document it, and
-say in `## Notes` that nginx was missing. Do not spend the run trying to
-install nginx.
+Instead run the same proxy **natively**, you have nginx available. The
+compose-to-native translation table is in `skill("devops-recipes")`.

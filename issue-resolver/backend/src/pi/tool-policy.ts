@@ -44,7 +44,7 @@ const STEP_SKILLS: Partial<Record<PipelineStep, readonly string[]>> = {
     ...LENS_SKILLS,
   ],
   [PipelineStep.report]: ['artifact-style', 'glyph'],
-  [PipelineStep.devops]: ['container-environment'],
+  [PipelineStep.devops]: ['container-environment', 'devops-recipes'],
 };
 
 export function stepExcludeTools(): string[] {

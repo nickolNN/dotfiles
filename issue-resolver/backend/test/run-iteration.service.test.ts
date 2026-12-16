@@ -34,8 +34,10 @@ import { InMemorySseHub } from '../src/sse/hub';
 import {
   prepareIssueWorkspace,
   runIssueIteration,
+  spawnReportAgent,
   type IterationRunDeps,
 } from '../src/workflow/run-iteration.service';
+import type { IterationTerminalOutcome } from '../src/workflow/iteration/contracts';
 import { FakeDevOpsAgent } from './fixtures/fake-devops';
 import { seedForeignPortClaim } from './fixtures/dev-port-claims';
 import { freePortsInWindow } from './fixtures/dev-process-cleanup';
@@ -730,7 +732,7 @@ describe('runIssueIteration — снапшот результата итерац
         'report.md',
       );
       expect(existsSync(snapshot)).toBe(true);
-      expect(readFileSync(snapshot, 'utf8')).toBe('# Итог');
+      expect(readFileSync(snapshot, 'utf8')).toContain('## Итог');
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -957,7 +959,7 @@ describe('runIssueIteration — снапшот результата итерац
     }
   });
 
-  it('completed без report.md в корне: не падает, снапшота нет', async () => {
+  it('completed: engine создаёт report.md и снапшот без исходного файла', async () => {
     const db = createDb(':memory:');
     const { issueId, iteration } = seedIteration(db, ['resolve']);
     const root = mkdtempSync(join(tmpdir(), 'issue-resolver-'));
@@ -993,7 +995,7 @@ describe('runIssueIteration — снапшот результата итерац
         existsSync(
           join(root, issueId, '.iteration-results', iteration.id, 'report.md'),
         ),
-      ).toBe(false);
+      ).toBe(true);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -1897,7 +1899,7 @@ describe('runIssueIteration — run_instructions через анализатор
   });
 });
 
-describe('spawnReportAgent (B6–B9)', () => {
+describe('spawnReportAgent (B6–B12) — opt-in агент', () => {
   const roots: string[] = [];
 
   const tempRoot = (): string => {
@@ -1915,35 +1917,41 @@ describe('spawnReportAgent (B6–B9)', () => {
   const reportCall = (pi: FakePiRunner, issueId: string) =>
     pi.calls.find((call) => call.options?.stepRunId === `issue.${issueId}.report`);
 
-  const runOnce = async (
+  const outcomeFor = (
+    deps: IterationRunDeps,
+    issueId: string,
+    iteration: Iteration,
+    number = iteration.number,
+  ): IterationTerminalOutcome => ({
+    issueId,
+    iterationId: iteration.id,
+    issueTitle: 'Report задача',
+    iterationNumber: number,
+    iterationStatus: 'completed',
+    iterationCount: number,
+    workspaceHostDir: join(deps.workspaceRoot ?? '', issueId),
+    workspaceContainerPath: `/workspaces/${issueId}`,
+    containerName: `issue-resolver-${issueId}`,
+    repoPaths: [],
+    pipelineSteps: ['resolve'],
+  });
+
+  const spawn = (
     db: Db,
     deps: IterationRunDeps,
     issueId: string,
     iteration: Iteration,
     number = iteration.number,
-  ) =>
-    runIssueIteration(db, deps, {
-      issue: { id: issueId, title: 'Report задача', pipelineSteps: ['resolve'] },
-      iteration: {
-        id: iteration.id,
-        issueId,
-        number,
-        context: iteration.context,
-        steps: iteration.steps,
-      },
-      repositories,
-      repoWorkspaces: [],
-    });
+  ) => spawnReportAgent(db, deps, outcomeFor(deps, issueId, iteration, number));
 
   it('B6: строит промпт шага report и передаёт iterationCount', async () => {
     const db = createDb(':memory:');
     const { issueId, iteration } = seedIteration(db, ['resolve']);
     const { deps, pi } = makeDeps();
     deps.workspaceRoot = tempRoot();
-    pi.enqueue(pass('resolve'));
     pi.enqueue(pass('report'));
 
-    await runOnce(db, deps, issueId, iteration);
+    await spawn(db, deps, issueId, iteration);
 
     const call = reportCall(pi, issueId);
     expect(call).toBeDefined();
@@ -1956,7 +1964,6 @@ describe('spawnReportAgent (B6–B9)', () => {
     const { issueId, iteration } = seedIteration(db, ['resolve']);
     const { deps, pi, sse } = makeDeps();
     deps.workspaceRoot = tempRoot();
-    pi.enqueue(pass('resolve'));
     pi.enqueue({
       step: 'report',
       exitCode: 0,
@@ -1968,7 +1975,7 @@ describe('spawnReportAgent (B6–B9)', () => {
     const events: SSEEvent[] = [];
     sse.subscribeByIssue(issueId, (event) => events.push(event));
 
-    await runOnce(db, deps, issueId, iteration);
+    await spawn(db, deps, issueId, iteration);
 
     const logs = events.filter(
       (event) => event.type === 'log' && event.stepRunId === `issue.${issueId}.report`,
@@ -1980,12 +1987,11 @@ describe('spawnReportAgent (B6–B9)', () => {
     ]);
   });
 
-  it('B8: падение report-агента не роняет итерацию', async () => {
+  it('B8: падение report-агента не бросает наружу и не роняет итерацию', async () => {
     const db = createDb(':memory:');
     const { issueId, iteration } = seedIteration(db, ['resolve']);
     const { deps, pi } = makeDeps();
     deps.workspaceRoot = tempRoot();
-    pi.enqueue(pass('resolve'));
 
     const original = pi.run.bind(pi);
     pi.run = (containerName, prompt, options) =>
@@ -1993,28 +1999,26 @@ describe('spawnReportAgent (B6–B9)', () => {
         ? Promise.reject(new Error('report boom'))
         : original(containerName, prompt, options);
 
-    const result = await runOnce(db, deps, issueId, iteration);
-
-    expect(result).toEqual({ iterationStatus: 'completed', needsInput: false });
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await expect(spawn(db, deps, issueId, iteration)).resolves.toBeUndefined();
+    } finally {
+      errorSpy.mockRestore();
+    }
     expect(
       db.select().from(iterations).where(eq(iterations.id, iteration.id)).get()
         ?.status,
-    ).toBe('completed');
+    ).toBe(TaskStatus.pending);
   });
 
   it('B9: 0 итераций → промпт сообщает об отсутствии narratives', async () => {
     const db = createDb(':memory:');
     const { issueId, iteration } = seedIteration(db, ['resolve']);
-    db.update(iterations)
-      .set({ number: 0 })
-      .where(eq(iterations.id, iteration.id))
-      .run();
     const { deps, pi } = makeDeps();
     deps.workspaceRoot = tempRoot();
-    pi.enqueue(pass('resolve'));
     pi.enqueue(pass('report'));
 
-    await runOnce(db, deps, issueId, iteration, 0);
+    await spawn(db, deps, issueId, iteration, 0);
 
     const call = reportCall(pi, issueId);
     expect(call).toBeDefined();
@@ -2022,18 +2026,17 @@ describe('spawnReportAgent (B6–B9)', () => {
     expect(call!.prompt).not.toContain('iterations/1/');
   });
 
-  it('B10: report публикует step_status running → success по {issueId}/report', async () => {
+  it('B10: report без report.md → step_status running → failed по {issueId}/report', async () => {
     const db = createDb(':memory:');
     const { issueId, iteration } = seedIteration(db, ['resolve']);
     const { deps, pi, sse } = makeDeps();
     deps.workspaceRoot = tempRoot();
-    pi.enqueue(pass('resolve'));
     pi.enqueue(pass('report'));
 
     const events: SSEEvent[] = [];
     sse.subscribeByIssue(issueId, (event) => events.push(event));
 
-    await runOnce(db, deps, issueId, iteration);
+    await spawn(db, deps, issueId, iteration);
 
     const reportRunId = `issue.${issueId}.report`;
     const statuses = () =>
@@ -2068,7 +2071,6 @@ describe('spawnReportAgent (B6–B9)', () => {
     const { issueId, iteration } = seedIteration(db, ['resolve']);
     const { deps, pi, sse } = makeDeps();
     deps.workspaceRoot = tempRoot();
-    pi.enqueue(pass('resolve'));
 
     const original = pi.run.bind(pi);
     pi.run = (containerName, prompt, options) =>
@@ -2081,7 +2083,7 @@ describe('spawnReportAgent (B6–B9)', () => {
     sse.subscribeByIssue(issueId, (event) => events.push(event));
 
     try {
-      await runOnce(db, deps, issueId, iteration);
+      await spawn(db, deps, issueId, iteration);
 
       const reportRunId = `issue.${issueId}.report`;
       const terminal = () =>
@@ -2115,7 +2117,6 @@ describe('spawnReportAgent (B6–B9)', () => {
     const { issueId, iteration } = seedIteration(db, ['resolve']);
     const { deps, pi, sse } = makeDeps();
     deps.workspaceRoot = tempRoot();
-    pi.enqueue(pass('resolve'));
     pi.enqueue(fail('report'));
 
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -2123,7 +2124,7 @@ describe('spawnReportAgent (B6–B9)', () => {
     sse.subscribeByIssue(issueId, (event) => events.push(event));
 
     try {
-      await runOnce(db, deps, issueId, iteration);
+      await spawn(db, deps, issueId, iteration);
 
       const reportRunId = `issue.${issueId}.report`;
       await vi.waitFor(() =>

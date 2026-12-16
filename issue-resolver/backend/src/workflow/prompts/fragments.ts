@@ -289,27 +289,13 @@ export function withSharedFragments(
   ].join('\n\n');
 }
 
-const CODEMODE_DIRECTIVE = [
-  'Prefer `codemode` over a pile of single calls: one script that calls the other',
-  'tools does the work of twenty turns of `bash`. The plain tool stays right for',
-  'a single call.',
-  'Shape the output inside the script: filter, count, list paths — return the',
-  'answer, not the dump. Over the cap the result is truncated and its full log',
-  'goes to a temp file; read that file with offset/limit only when the truncated',
-  'part is what you need.',
-].join(' ');
-
 export const STEP_SYSTEM_APPEND = [
   'The deliverable of this run is `.issue-step-result.json` in the working folder.',
   'A summary in chat is not a deliverable: do not substitute prose for that file,',
   'and do not paste the plan, the report, or the diff into chat instead of writing it.',
-  'A child you delegate to is the opposite case: its text answer is its result,',
-  'and you write the deliverable from what it returns.',
-  CODEMODE_DIRECTIVE,
 ].join(' ');
 
 export const DEVOPS_SYSTEM_APPEND = [
   'The deliverable of this run is `RUN_INSTRUCTIONS.md` in the repository working',
   'copy. A summary in chat is not a deliverable: write the file the engine reads.',
-  CODEMODE_DIRECTIVE,
 ].join(' ');

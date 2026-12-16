@@ -5,7 +5,8 @@ description: >
   SQLite DB, iteration/step status, restart safety, which prompt reached a
   step agent, a report that did not improve, DevOps run and run-instructions
   status. Use when it misbehaves:
-  empty/stale report, stuck step, wrong DB, prompt edit with no effect, tests.
+  empty/stale report, stuck step, wrong DB, prompt edit with no effect, test
+  failures you suspect are environmental.
 ---
 
 # issue-resolver ops

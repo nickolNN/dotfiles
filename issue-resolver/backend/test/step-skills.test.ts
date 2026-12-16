@@ -55,7 +55,7 @@ const EXPECTED: Record<PipelineStep, string[]> = {
   ],
   [PipelineStep.report]: ['artifact-style', 'glyph'],
   [PipelineStep.pr]: [],
-  [PipelineStep.devops]: ['container-environment'],
+  [PipelineStep.devops]: ['container-environment', 'devops-recipes'],
 };
 
 function skillMentions(text: string): string[] {

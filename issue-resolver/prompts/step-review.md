@@ -8,8 +8,10 @@ against the task, the brief and the reviewer context below. Your method is
 
 1. The change set in each repository: `git status --porcelain`, `git diff`, and
    the untracked files (they are part of the change). Read-only git only.
-2. The full source of the files in scope — not just the diff hunks. On a
-   re-verification round the scope is set by Verification mode above.
+2. The diff plus the enclosing symbols and the callers of what changed — the
+   blast radius, not the whole corpus. Open a full file only for a contested
+   claim the diff cannot settle. On a re-verification round the scope is set
+   by Verification mode above.
 3. `.issue-step-result.json` at the working-folder root: the execution step's
    report. Its `scenarios` are the claims to check, its `findings` the risks
    already known. At the end you replace its contents with your own verdict —
@@ -27,8 +29,8 @@ source-code audit. `code` or an absent class — the source review below.
 ## Every defect, one round
 
 Produce the COMPLETE list for this round's scope, not its first item. The list
-is complete when every file in scope has been read to its end, every requirement
-checked, and both passes of `Two passes, one verdict` are finished — not when you
+is complete when every requirement is checked, the change and its callers are
+covered, and both passes of `Two passes, one verdict` are finished — not when you
 run out of ideas. One entry per defect with `file:line`; a round that holds a
 finding back for later costs a whole development cycle for it.
 

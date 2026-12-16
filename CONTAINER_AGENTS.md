@@ -1,9 +1,6 @@
 # Container toolchain (dotfiles-agent)
 
-Applies to every agent inside the `dotfiles-agent` container — this is the
-development machine, and the tools below are installed in it. The abstract
-principle (the tool that owns the job before its shell equivalent) lives in
-`GLOBAL_AGENTS.md`; this file is its concrete map for this container.
+The concrete tool map for the `dotfiles-agent` container; the abstract principle (the tool that owns the job before its shell equivalent) lives in `GLOBAL_AGENTS.md`.
 
 ## Verify in the order the tools fail
 
@@ -30,7 +27,8 @@ invented.
 
 - Code intelligence: the pi-lens tools (`symbol_search`, `project_report`,
   `module_report`, `read_symbol`, `read_enclosing`, `lsp_navigation`,
-  `ast_grep_search`, `lens_diagnostics`). A cold index answers
+  `ast_grep_search`, `lens_diagnostics`). Per-question triggers live in
+  `issue-resolver/prompts/lens.md`. A cold index answers
   `available: false` and starts a background build — retry once, then decide.
 - Browser: MCP web tools first, `agent-browser` (system Chromium) as the
   fallback; playwright/puppeteer for scripted scenarios. Binaries are the

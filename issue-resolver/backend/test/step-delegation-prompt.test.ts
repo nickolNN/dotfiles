@@ -1,7 +1,6 @@
 import type { NormalizedStage, PipelineStep } from '@issue-resolver/shared';
 import { describe, expect, it } from 'vitest';
 import {
-  STEP_SYSTEM_APPEND,
   buildStageCoordinatorPrompt,
   buildStageSoloPrompt,
   buildStageWorkerPrompt,
@@ -112,9 +111,9 @@ describe('delegation fragment', () => {
   });
 
   it('keeps the deliverable with the step while a child answers in text', () => {
-    expect(STEP_SYSTEM_APPEND).toContain('A child you delegate to');
-    expect(STEP_SYSTEM_APPEND).toContain('its text answer is its result');
-    expect(prompt('resolve')).toContain('You own the deliverable and the verdict');
+    const text = prompt('resolve');
+    expect(text).toContain('You own the deliverable and the verdict');
+    expect(text).toContain("A child's text answer is its result");
   });
 });
 

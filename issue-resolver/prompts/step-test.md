@@ -84,11 +84,9 @@ compressed findings.
 - Prefer the application's own backend — the one its config and
   `RUN_INSTRUCTIONS.md` name. When a test account is supplied above, log in with
   it and verify against the real stand; with credentials in hand a mock is not an
-  option. Without them a mock or stub server is allowed when it is the only way
-  to reach the UI: say in `summary` that the run used one, name the scenarios
-  that depend on it, and keep findings that only a mock could produce at
-  `low`/`info`. If the change cannot be judged any other way, the verdict is
-  `fail` with a `critical` finding naming the missing login.
+  option. Without one, the `Test account` block above owns the mock rule: when a
+  mock is allowed, what `summary` must name, and which findings may be `major`
+  or `critical`.
 - Keep evidence: for each scenario record the exact action and the observed
   result; save screenshots into `screenshots/` at the working-folder root.
 
@@ -114,8 +112,7 @@ a glitch at one width.
 
 ## When you are done
 
-Stop when the acceptance criteria are covered, not when your curiosity is
-satisfied. You are done when every acceptance criterion of the plan and every
+Stop when the acceptance criteria are covered. You are done when every acceptance criterion of the plan and every
 reported scenario has an observed result, the repository's build and test suite
 ran green, and every defect you can reproduce is written down.
 

@@ -48,8 +48,15 @@ container/global rules file is pointed at, not restated.
   `workflow/stage-run.ts` writes `.issue-stage-manifest.json` (iterationId +
   plan-shape signature) and deletes every `.issue-stage-*.json` when it disagrees.
   Resume decisions live in that module only.
-- The report agent is spawned fire-and-forget after a terminal status and must
-  never take the iteration down (`workflow/report-spawn.ts`).
+- By default the ENGINE emits the report on a terminal status — synchronously,
+  from the persisted `step_outputs`, never spawning an agent and never taking the
+  iteration down (`workflow/iteration-report-engine.ts`): it archives the previous
+  pair, writes a brief RU `report.md` + structured `report.json`, records a
+  `success` `report` step_runs row (trigger `post-iteration`), renders
+  `report.html` and refreshes the result snapshot. The full report AGENT is
+  opt-in only (`POST /issues/:id/report`, `workflow/report-spawn.ts` /
+  `report-run`); because the engine row is already `success`,
+  `resumeOrphanedReportRuns` never fails or relaunches it.
 - Starting an iteration has exactly one implementation:
   `workflow/start-iteration.ts`. Issue create, issue start, repeat and the queue
   all call it.
@@ -69,45 +76,43 @@ container/global rules file is pointed at, not restated.
   maps are stored on the iteration row, so repeats and resumes inherit them; a
   missing or failing catalog never throws and never blocks creation, and corrupt
   stored defaults read as empty. Running iterations and their rows are never
-  rewritten. Settings is plain per-step selects plus Save — no built-in preset.
-  The new-task form pre-fills from the saved defaults; user edits win. UI thinking
-  options mirror pi's TUI: `thinkingLevelsFor` returns the full `ThinkingLevel`
-  list for every model and the chosen level survives model switches — a model's
-  `thinkingLevelMap` only translates the level at request time.
+  rewritten. The settings form, the new-task prefill and the thinking-level
+  picker are UI behaviour — `FEATURES.md` §Model choice.
 - **Boot recovery owns interrupted iterations; reconcile clears only what cannot
   run.** Server boot calls `reconcileInterruptedRuns(db, { leaveOrphanedIterations: true })`,
   leaving `running`/`preparing` iterations and their `running`/`pending` step_runs
   for `resumeOrphanedIterations` (right after `resumePendingIterations`, void +
-  catch). At boot every such row is an orphan — except iterations
+  catch). The default reconcile mode (no option) still flips interrupted runs
+  to failed — that is the e2e/test-harness contract.
+- At boot every such row is an orphan — except iterations
   `startNextPendingIteration` started in this process, which it records and
-  recovery skips. Per orphan: an interrupted step_run is marked failed with
-  feedback `process restarted` and the iteration resumes from that step; when
-  every step_run is terminal, a last success advances through shared
-  `nextStepDecision` (the `advanceFrom` path) over the canonical pipeline — an
-  exhausted pipeline marks the iteration `completed`, any other last step resumes
-  from itself, and a preparing iteration with no step_runs resumes from the first
-  step. Attempt numbers seed from the DB (`initialAttempts`) so a retry never
-  collides with `step_runs UNIQUE(iteration_id, step, attempt)`; wave resume skips
+  recovery skips.
+- Per orphan: an interrupted step_run is marked failed with feedback
+  `process restarted` and the iteration resumes from that step. When every
+  step_run is terminal, a last success advances through shared `nextStepDecision`
+  (the `advanceFrom` path) over the canonical pipeline — an exhausted pipeline
+  marks the iteration `completed`, any other last step resumes from itself, and a
+  preparing iteration with no step_runs resumes from the first step.
+- Attempt numbers seed from the DB (`initialAttempts`) so a retry never collides
+  with `step_runs UNIQUE(iteration_id, step, attempt)`; wave resume skips
   already-passed workers. Terminal iterations are never touched, so a second boot
-  with nothing orphaned does nothing. Standalone issue-level report re-runs are
-  the one thing terminal iterations still owe: `resumeOrphanedReportRuns`
-  (`workflow/report-recovery.ts`, right after `resumeOrphanedIterations`) finds
-  `report` step_runs left `running`/`pending` — or already failed with reconcile's
+  with nothing orphaned does nothing.
+- Standalone issue-level report re-runs are the one thing terminal iterations
+  still owe: `resumeOrphanedReportRuns` (`workflow/report-recovery.ts`, right
+  after `resumeOrphanedIterations`) finds `report` step_runs left
+  `running`/`pending` — or already failed with reconcile's
   `interrupted by server restart` feedback — whose issue has only terminal
   iterations, marks them failed with `process restarted` and relaunches through
   the same `runReportAgent` entrypoint as `POST /issues/:id/report`, skipping
-  issues with an active report run; rewriting the feedback keeps a second boot
-  idempotent. The default reconcile mode (no option) still flips interrupted runs
-  to failed — that is the e2e/test-harness contract.
-  `POST /iterations/:id/resume` validates synchronously (400/409) then launches
-  fire-and-forget: awaiting the whole run made the HTTP call hang until the
-  iteration ended.
+  issues with an active report run. Rewriting the feedback keeps a second boot
+  idempotent.
+- `POST /iterations/:id/resume` validates synchronously (400/409) then launches
+  fire-and-forget — it must never await the run.
 - A pr publish failure must fail the iteration: `recordStepCompletion`
   (`iteration/step-completion.ts`) returns the final `StepRunStatus` — `failed`
   when `publishPrResult` reports errors even if the agent succeeded — and
-  `step-cycle.ts` hands that returned status to the runner; deciding the
-  transition from the pre-publish status let an iteration end `completed` with a
-  failed pr step and no MR. `POST /iterations/:id/resume` (and
+  `step-cycle.ts` hands that returned status to the runner — the transition
+  follows it, never the pre-publish status. `POST /iterations/:id/resume` (and
   `resumeFailedIteration`) additionally accepts a `completed` iteration whose
   latest step_run of the requested `fromStep` is `failed` (`latestStepRunFailed`),
   so publish can be retried without redoing the pipeline; a completed iteration
@@ -133,9 +138,9 @@ container/global rules file is pointed at, not restated.
   fills the other's role (`prompts/step-scope.md`, appended to every step prompt).
   A defect filed by both costs two development cycles.
 - **`changeClass` gates the downstream steps; resolve's class is ground truth.**
-  `ChangeClass` (`shared/src/status.ts`) is `none | docs | code`. Refine emits
-  the EXPECTED class — declared in `plan.md`, and for `none`/`docs` confirmed
-  with the human through the interview. Resolve emits the ACTUAL class in
+  `ChangeClass` (`shared/src/status.ts`) is `none | docs | code`. The expected
+  class is refine's to declare and confirm — `prompts/step-refine.md` owns that
+  interview. Resolve emits the ACTUAL class in
   `StepReport.changeClass` (`shared/src/types/step.ts`), overriding refine
   upward only: expected `none`/`docs` but code changed → `code`.
   `changeClassSkips` (`shared/src/workflow.ts`) is the single skip table —
@@ -423,9 +428,7 @@ URL afterwards.
   (`workflow/prepare-claim.ts`), taken synchronously and released in `finally`.
   It is deliberately not a `step_run`, so a `running` devops row still implies an
   agent. It carries a deadline: `createActiveRunWatch(staleMs)` prunes anything
-  quiet for `SESSION_STALE_MS`, so a hung clone cannot wedge the task. Releasing
-  from `abortStaleRun` is not the mechanism — a prepare hanging before its spawn
-  point has no row to abort.
+  quiet for `SESSION_STALE_MS`, so a hung clone cannot wedge the task.
 - Exclusion is **two-way at the acquisition point**: `openDevopsSession` answers
   whether the slot was acquired, and the preparation latches and reports
   remaining rows as `пропущен` rather than starting a second agent. Not a gate at
@@ -479,6 +482,14 @@ URL afterwards.
 - The agent authors **`report.md` + `report.json`**; the engine renders
   `report.html` after it exits (`workflow/report-render/`). Never ask the agent
   for HTML.
+- `report.md` is the brief human summary in Russian (verdict + итог + MR links +
+  key findings + `changeClass`); full detail stays in `report.json` and the step
+  JSON. The archived step JSON in `report-<n>.md` is the PRIMARY source;
+  narratives fill only gaps the JSON leaves, and the change set is never
+  re-derived with git. Brevity applies to artifacts (`artifact-style` is
+  brevity-first); diagrams are optional, screenshots stay as existing proof.
+  Quality gates are untouched: the test step's full-suite-once and review's
+  regression coverage of the change + callers stand.
 - `/report/status` answers from the newest `step_runs` row with
   `iteration_id IS NULL`, never from files (`statusFromRun`,
   `routes/issues/latest-run.ts`). File presence is a fallback for an issue that
@@ -554,6 +565,12 @@ URL afterwards.
   single-agent run.
 - One stage with several executors is a wave and skips the stage coordinator (N+1
   agents, not N+2). One stage with one executor is `single` and is rejected.
+- The final lead's prompt is built for a coordinator `kind: 'wave' | 'stages'`
+  (`buildStagedFinalCoordinatorPrompt`, `workflow/prompts/stage-prompt.ts`):
+  `stages.length === 1` maps to `wave`, anything else to `stages`
+  (`workflow/staged-resolve.ts`). `ExecutionMode` and this kind are two
+  vocabularies for two layers — the plan decides topology, the coordinator
+  decides shape (`REVIEW-EXCEPTIONS.md`).
 - `worker_count` is a scheduling limit, not a plan limit: it never shrinks a plan.
   A plan declaring more parallel executors than the limit is **rejected**, not
   clamped, and refine re-runs with the exact cause (`executionPlanProblem`). The
@@ -758,8 +775,7 @@ URL afterwards.
 - The window reduces probability, it is not isolation: equal `pid % 8` shares a
   window, and inside one window two processes hand out the same port while
   nothing listens. The interval between `allocateDevPort` and the first bind is
-  the collision zone. A keep-alive holder cannot close it: the dev server binds
-  `0.0.0.0:PORT`, so a holder guarantees `EADDRINUSE`.
+  the collision zone.
 - Callers pass the claims other tasks hold: `listClaimedDevPorts(db,
   excludeIssueId)` feeds `claimedPorts` to the allocator, which still reads no
   database. The current issue is excluded so it can restart on its own port.
@@ -770,9 +786,7 @@ URL afterwards.
   restart.
 - Capacity is 25 **live** dev servers per process, held until the task is deleted
   or stopped. The exhaustion error names window, slot, range and occupancy.
-- Known open defects, kept apart: a unique index on `issues(dev_server_port)`
-  would close the allocation **race**; an abandoned claim is a **leak** the index
-  does not fix. The leak is closed on failure paths, conditioned on
+- An abandoned port claim is released on failure paths, conditioned on
   `dev_server_pid IS NULL` so a live server never loses its pair.
 - Git has two timeouts: `GIT_CLONE_TIMEOUT_MS` (30 min) for transfers in
   `prepareRepos`, `GIT_TIMEOUT_MS` (300 s) for everything else including `push`
@@ -930,7 +944,7 @@ URL afterwards.
   distinct Bitbucket Server repos in `issue_repositories` once, for branches
   leaked before this rule existed.
 
-## 10. Tooling notes
+## 10. Tooling notes & pipeline routing
 
 - `bin/pw-browsers.sh <repo>` tries the repo's own Playwright first. A repo that
   pins none uses the image's own (`PATH`, `NODE_PATH`, `/opt/ms-playwright`). The
@@ -1183,7 +1197,9 @@ cannot revive a killed port, hence prevention rather than detection.
 ## 13. Per-role output contract
 
 The contract is split by role. `output-core.md` holds the `step_result` call, the
-write-once rule, the JSON example and `status`; `output-narrative.md`,
+write-once rule, the JSON example, `status` and the `changeClass` set — the single
+definition of `none`/`docs`/`code`, which `resolve-tdd.md` and `step-refine.md`
+point at instead of restating; `output-narrative.md`,
 `output-findings.md`, `output-decisions.md`, `output-reuse.md`,
 `output-publishing.md` and `output-artifact-style.md` are appended per role by
 `CONTRACT_EXTRAS` (`workflow/prompts/fragments.ts`):
@@ -1223,9 +1239,14 @@ when the working folder is known; `output-core.md` carries no header of its own.
   (whoever can prove a defect files it); the role line at the top of each body
   carries the axis. A list of all seven steps in every prompt is reference a
   stage worker never uses.
-- **Reference follows the steps.** The devops recipes (micro-frontends,
-  docker-in-docker, the non-root nginx config) and the `report.json` schema sit
-  after the steps and the self-check, with a pointer where they were.
+- **Reference follows the steps.** The `report.json` schema sits after the
+  steps and the self-check, with a pointer where it was. The devops
+  micro-frontend recipes (shape signals, compose translation, non-root nginx,
+  the no-nginx fallback, the shell/upstream/static script variants, the proxy
+  config) left the always-injected body for the on-demand `devops-recipes`
+  skill; `prompts/devops.md` keeps the universal rules — the entry-repo port
+  contract as the single owning section, the docker-in-docker ban, the
+  standalone variant — and names the skill where a step needs a recipe.
 - **Missing credentials is a `fail`, not `blocked`.** The contract reserves
   `blocked` for refine; the credentials block and `step-test.md` say `fail` with a
   `critical` finding naming the missing login.
@@ -1257,12 +1278,14 @@ scenario is one `bash` call (`agent-browser batch`), 10 s per action, semantic
 locators need no prior snapshot, `eval` is one assertion, the Playwright
 fallbacks, and never adding a browser dependency to the repository. It reaches
 the roles that have browser tools — test, resolve (single and every staged
-role), devops — and the children whose own tool selection allows a browser
+role) — and the children whose own tool selection allows a browser
 (`childDrivesBrowser` in `backend/src/pi/child-agents.ts`, today `ir-worker`
 alone; the read-only axes and the viewer are excluded by their own
 `excludeTools`, not by name). `browser-driving-brief.md` is the shorter variant
-for resolve, its staged roles and devops; the full fragment stays with test and
-the browser-capable children.
+for resolve and its staged roles; the full fragment stays with test and
+the browser-capable children. Devops itself gets no driving fragment — its
+probe axis is curl, and its `ir-worker` child reaches the full fragment through
+`childDrivesBrowser`.
 
 Authorship is not banned. The tester inventories what already verifies the area
 and reuses it; its own script is legal for a gap it NAMES — what the semantic
@@ -1296,9 +1319,10 @@ a second copy.
   `container-environment` skill; the Dockerfile is authoritative.
 - **Verification is scoped; the full suite belongs to `test`.** Every resolve role
   names the ladder, the scoped selection (named files or the runner's related-test
-  mode), and whose the full suite is — `prompts/downstream.ts` renders the block
-  from the pipeline topology (§17). The single-mode body carries a completion
-  criterion tied to the brief and the TDD rule.
+  mode), and whose the full suite is — one shared ladder constant in
+  `prompts/downstream.ts`, framed per role and rendered from the pipeline topology
+  (§17); the stage bodies defer suite ownership to that block. The single-mode body
+  carries a completion criterion tied to the brief and the TDD rule.
 - **A child's return is an index, not a second copy.** One line per item
   (`file:line` — verdict — a quote ≤200 chars), no prose sections, and a 6 000
   ceiling for `ir-worker` (`prompts/child-worker.md`, `child-return-rules.md`).
@@ -1354,7 +1378,9 @@ a second copy.
   Engine-attributed and negated mentions pass.
 - **Verification depth follows the topology, not the brief.** With a `test` step
   enabled, resolve and its workers verify only what they touched — typecheck,
-  lint, related tests; no full suite, no verification build, no browser pass.
-  Without `test`, the full suite is theirs. `prompts/downstream.ts` renders this
-  from `pipeline_steps`; refine is told that a criterion demanding the full suite
-  of resolve is a plan defect.
+  lint with autofix, related tests; no full suite, no verification build, no
+  browser pass. Without `test`, the full suite runs once at the final gate — the
+  single implementer or the final lead; a stage worker verifies only its sub-task
+  and feeds that gate. `prompts/downstream.ts` renders this from `pipeline_steps`;
+  refine is told that a criterion demanding the full suite of resolve is a plan
+  defect.

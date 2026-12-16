@@ -20,11 +20,8 @@ it.
 
 ## The actual change class
 
-Report `changeClass` in your result — what the change actually touched:
-
-- `none` — no edit was needed; the empty diff is the outcome.
-- `docs` — documentation or prose only.
-- `code` — source, configuration or dependencies changed.
+Report `changeClass` in your result — what the change actually touched; the
+`none`/`docs`/`code` set is defined in the output contract (`changeClass`).
 
 Resolve is ground truth: the class overrides refine's expectation upward only
 — refine expected `none` or `docs` but code changed → `code`, because the

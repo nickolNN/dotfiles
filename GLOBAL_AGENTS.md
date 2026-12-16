@@ -24,13 +24,12 @@
   (navigation lens, CLI, MCP, `read`/`edit`) returns shaped, bounded output;
   bash returns raw text you then pay to filter. Bash is the fallback when no
   tool exists for the job, not the default. Before a shell command, name the
-  tool that owns this job — the map is the bullets below.
+  tool that owns this job.
 - `bash` (rg/grep/find) plus `read` directly when the target is
-  known — you can name the file, symbol, or pattern. pi-lens:
-  `symbol_search` for identifier-ish queries, `project_report` /
-  `module_report` to orient before you know the file,
-  `read_symbol` / `read_enclosing` for one body instead of the
-  whole file.
+  known — you can name the file, symbol, or pattern. The concrete
+  tool map for this machine lives in the container instructions
+  (`CONTAINER_AGENTS.md` → Navigation and execution); the per-question
+  triggers for the code lenses live in `issue-resolver/prompts/lens.md`.
 - In pi: `codemode` — for a **local, mechanical batch**: 3+ reads/
   greps whose output you would filter anyway (session jsonl, logs,
   wide `rg`), or the same lookup across many files. One script
@@ -73,19 +72,16 @@
 - Internet precedence: dedicated MCP tools first, `agent-browser`
   as the fallback (it is not the default). Fall back after one
   failure, never retry a broken MCP in a loop.
-- Internet anti-bot pacing: one internet call per message; randomized 2–8s
-  wait between calls (`sleep <N>` via Bash, random N 2–8); never
-  idle — batch the sleep with local work (process fetched
-  results); don't block a turn on sleep alone. In pi this rules
-  out `codemode` for the fetch itself: its sandbox has no timers,
-  so a script cannot pace. Local batches inside a script are fine;
-  network calls stay direct, one per message.
+- Internet anti-bot pacing: one internet call per message, with a randomized
+  2–8s wait between calls (`sleep <N>` via Bash). Never idle on the wait —
+  batch it with local work (process fetched results). In pi this rules out
+  `codemode` for the fetch itself: its sandbox has no timers, so a script
+  cannot pace; local batches inside a script are fine.
 - Throttling ("try again in N seconds/minutes", rate limits):
   pause ALL queued internet requests immediately; resume after
   the announced period + buffer — N+1 seconds, or N minutes +1
-  second, per the unit in the response. Prefer productive work
-  over raw sleep; if re-throttled, wait at least as long as the
-  previous pause, then retry once more.
+  second, per the unit in the response. If re-throttled, wait at
+  least as long as the previous pause, then retry once more.
 
 ## Config & schema safety
 
@@ -103,25 +99,14 @@
 
 ## Style skills vs artifacts
 
-Chat style and artifact style are separate, and an artifact's own contract
-outranks every installed skill — including the example file a skill links to.
-`caveman` (and its `ultracave`/`megacave` variants) and `ponytail` govern code
-and chat only; reports, MR bodies, plans and narratives keep full sentences,
-headings and evidence. Invariants for anything we hand to a human:
-
-- no model or provider name in an artifact — provenance is the step and the
-  iteration a fact came from;
-- self-contained: inline CSS, inline `<svg>`, inline JS, no CDN `<script>`, no
-  `@import`, no web fonts, no diagram library — it must render from `file://`;
-- `glyph` belongs to the human-facing report; agent-facing artifacts get plain
-  structured markdown;
-- when brevity skills and `clean-code` disagree about the code, `clean-code`
-  wins;
-- a method skill is called by name, not imitated: `refine` and `wayfinder`
-  delegate the interview to `grilling`.
-
-The skill-by-skill map, the `glyph` core and the reasoning are in the
-`artifact-style` skill — read it before reshaping a deliverable's format.
+Brevity wins for human-facing text. `caveman` (and its `ultracave`/`megacave`
+variants) and `ponytail` apply to reports as well as chat and code: a
+human-facing report is short, clear and to the point, in Russian. Verbosity
+does not outrank brevity. The artifact's structural invariants still hold —
+self-contained (renders from `file://`), no model or provider name — and the
+full contract, the `glyph` core and the skill-by-skill map live in the
+`artifact-style` skill: read it before shaping a human deliverable. When
+brevity skills and `clean-code` disagree about the code, `clean-code` wins.
 
 ## Context & token efficiency
 

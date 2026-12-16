@@ -31,6 +31,12 @@ export function downstreamVerification(
   );
 }
 
+const SCOPED_VERIFICATION_LADDER =
+  'typecheck, lint with autofix, and the tests covering those files — named test ' +
+  "files or the runner's related-test selection";
+
+const FULL_SUITE_GATE = 'the FULL test suite and an end-to-end check of the change';
+
 export function refinePipelineAwareness(pipelineSteps?: PipelineStep[]): string[] {
   if (!pipelineSteps || pipelineSteps.length === 0) return [];
   const gates = downstreamVerification(pipelineSteps, PipelineStep.refine);
@@ -45,15 +51,15 @@ export function refinePipelineAwareness(pipelineSteps?: PipelineStep[]): string[
   if (pipelineSteps.includes(PipelineStep.test)) {
     lines.push(
       'A `test` step is in this pipeline: keep the checks you plan for resolve to',
-      'the files the change touches — typecheck, lint, and the tests covering those',
-      'files. Do NOT bake a full-suite run, a verification build or a browser pass',
-      'into the plan or its acceptance criteria: the `test` step owns them, and a',
+      `the files the change touches: ${SCOPED_VERIFICATION_LADDER}.`,
+      'Do NOT bake a full-suite run, a verification build or a browser pass into',
+      'the plan or its acceptance criteria: the `test` step owns them, and a',
       'criterion demanding them of resolve is a plan defect.',
     );
   } else {
     lines.push(
       'No `test` step is in this pipeline — the resolve step is the FINAL',
-      'verification gate: plan the FULL test suite and an end-to-end check there.',
+      `verification gate: plan ${FULL_SUITE_GATE} there.`,
     );
   }
   lines.push(
@@ -75,22 +81,24 @@ export function resolveDownstreamAwareness(pipelineSteps?: PipelineStep[]): stri
   }
   if (pipelineSteps?.includes(PipelineStep.test)) {
     lines.push(
-      'A `test` step runs after you: verify ONLY what you touched — typecheck, lint',
-      'with autofix on those files, and the tests that cover them (named test files',
-      "or the runner's related-test selection). Do NOT run the full suite, a",
-      'verification build, or a browser pass; the `test` step owns them. If the',
-      'brief demands them of you, name the conflict in `findings` instead.',
+      'A `test` step runs after you: verify ONLY what you touched —',
+      `${SCOPED_VERIFICATION_LADDER}. Do NOT run the full suite, a verification`,
+      'build, or a browser pass; the `test` step owns them. If the brief demands',
+      'them of you, name the conflict in `findings` instead.',
     );
   } else {
     lines.push(
       'No `test` step follows you — your own verification is the FINAL gate: run',
-      'the FULL test suite and check the change end to end before reporting pass.',
+      `${FULL_SUITE_GATE} before reporting pass.`,
     );
   }
   return lines;
 }
 
-export function workerDownstreamAwareness(pipelineSteps?: PipelineStep[]): string[] {
+function scopedResolveAwareness(
+  pipelineSteps: PipelineStep[] | undefined,
+  scope: string,
+): string[] {
   const gates = downstreamVerification(pipelineSteps, PipelineStep.resolve);
   const lines: string[] = [''];
   if (gates.length > 0) {
@@ -101,16 +109,24 @@ export function workerDownstreamAwareness(pipelineSteps?: PipelineStep[]): strin
   }
   if (pipelineSteps?.includes(PipelineStep.test)) {
     lines.push(
-      'A `test` step is in this pipeline: keep to the files your sub-task touches —',
-      'typecheck, lint, and the tests covering those files. No full suite, no',
-      'verification build, no browser pass: the dedicated steps verify the',
-      'integrated result.',
+      `A \`test\` step is in this pipeline: keep to the files your ${scope} touches —`,
+      `${SCOPED_VERIFICATION_LADDER}. No full suite, no verification build, no`,
+      'browser pass: the dedicated steps verify the integrated result.',
     );
   } else {
     lines.push(
-      'No `test` step follows the resolve step — your own check of your sub-task is',
-      'part of the FINAL gate, so make it thorough, full suite included.',
+      `No \`test\` step follows the resolve step — verify ONLY your ${scope}'s files`,
+      `(${SCOPED_VERIFICATION_LADDER}). Your scoped check feeds the FINAL gate:`,
+      'the final lead runs the FULL test suite once — never run it yourself.',
     );
   }
   return lines;
+}
+
+export function workerDownstreamAwareness(pipelineSteps?: PipelineStep[]): string[] {
+  return scopedResolveAwareness(pipelineSteps, 'sub-task');
+}
+
+export function stageDownstreamAwareness(pipelineSteps?: PipelineStep[]): string[] {
+  return scopedResolveAwareness(pipelineSteps, 'stage');
 }

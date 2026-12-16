@@ -141,12 +141,8 @@ chain, not the file count.
 
 ### Change class
 
-Assess what the task will actually change, as the expected `changeClass`:
-
-- `none` — the capability already exists or the request needs no edit; an empty
-  diff is the legitimate outcome.
-- `docs` — documentation or prose only; no executable code changes.
-- `code` — source, configuration or dependencies change.
+Assess what the task will actually change, as the expected `changeClass` — the
+`none`/`docs`/`code` set is defined in the output contract (`changeClass`).
 
 Declare the class in `plan.md` and emit it in `.issue-step-result.json`. It is
 an expectation, not a verdict: resolve reports the actual class and is ground

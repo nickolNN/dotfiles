@@ -7,8 +7,9 @@ live in [`CODING_STANDARDS.md`](CODING_STANDARDS.md) §Knowledge. Invariants a
 future reader could break without noticing live in
 [`docs/DESIGN-NOTES.md`](docs/DESIGN-NOTES.md) — read the section that owns what
 you are about to change (pipelines §1–2, pi sessions §3, DB §4, SSE §5, report §6,
-topology §7, frontend §8, workspace/security §9, children §11, devops guards §12,
-output contract §13, prompt hygiene §14–16, publishing §17), not the whole file.
+topology §7, frontend §8, workspace/security §9, routing/tooling §10, children §11,
+devops guards §12, output contract §13, prompt hygiene §14–16, publishing §17),
+not the whole file.
 
 ## Repository layout
 
@@ -37,8 +38,9 @@ Which document answers which question:
   same commit.
 - Tests are the specification of behaviour: a change lands with a test that
   fails without it.
-- Verification before reporting done: `npx tsc --noEmit` in `shared/`,
-  `backend/`, `frontend/`, then `npx vitest run` in each.
+- Verification before reporting done (direct work on this repo; pipeline steps
+  follow their prompt's scope): `npx tsc --noEmit` in `shared/`, `backend/`,
+  `frontend/`, then `npx vitest run` in each.
 - A suite run is evidence only for the tree it started on. Write `HEAD`, the
   wall-clock start and `free -m` into the log as the first line, and check that
   no source file has an mtime past that stamp before you believe the result.

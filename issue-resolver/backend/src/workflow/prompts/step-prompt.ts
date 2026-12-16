@@ -89,8 +89,8 @@ function verificationModeBlock(attempt?: number, execution = true): string {
       '',
       `This is verification attempt 1 of ${MAX_PIPELINE_ATTEMPTS}:`,
       ...gate,
-      "Scenarios come from the plan and resolve's report; confirm them, do not",
-      'invent exploratory scenarios. Put every defect into `findings`.',
+      "Scenarios come from the plan and resolve's report; confirm them. Put",
+      'every defect into `findings`.',
     ].join('\n');
   }
   const recheck = execution
@@ -161,8 +161,9 @@ function iterationNarrativesBlock(iterationCount: number): string {
     'The following folders are at the working-folder root. Each contains',
     'per-step narratives written by the pipeline steps of that iteration.',
     'The files are `.<step>.md` (e.g. `.refine.md`, `.resolve.md`,',
-    '`.review.md`, `.test.md`, `.pr.md`). Read every file — they are your',
-    'primary sources.',
+    '`.review.md`, `.test.md`, `.pr.md`). The reading order is set by the',
+    'report contract above: engine summaries first, a narrative only for a',
+    'fact the JSON lacks.',
     '',
   ];
   for (let i = 1; i <= iterationCount; i++) {
@@ -190,8 +191,9 @@ function refineAutonomousBlock(): string {
     '2. Revise `plan.md` yourself to resolve the blocker. Keep the decisions the',
     '   human already settled unless the blocker forces a change; where a new',
     '   decision is needed, take the conservative, reversible option.',
-    '3. Record every decision you make in the `decisions` array of',
-    '   `.issue-step-result.json`, so the human can review them afterwards.',
+    '3. Record the consequential and irreversible choices in the `decisions`',
+    '   array of `.issue-step-result.json`, so the human can review them',
+    '   afterwards; routine reversible defaults need no entry.',
     '4. Re-decide the `execution` shape if the revision changes it, and rewrite',
     '   `plan.md` — decisions and the split near the top, no size trimming.',
     '',

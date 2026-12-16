@@ -24,6 +24,15 @@ export {
 export { refreshLatestResultSnapshot } from './result-snapshot';
 export { renderIterationReport } from './iteration-report';
 export {
+  buildEngineReport,
+  emitIterationReport,
+  type EngineMrLink,
+  type EngineReportDoc,
+  type EngineReportInput,
+  type EngineReportStep,
+} from './iteration-report-engine';
+export { spawnReportAgent } from './report-spawn';
+export {
   archiveReportArtifacts,
   archiveReportSession,
   type ReportArchiveResult,

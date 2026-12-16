@@ -91,6 +91,13 @@ describe('расписание скиллов: попадает в промпт 
     expect(text).not.toContain('- `skill("clean-code")` — ');
   });
 
+  it('devops несёт рецепты микрофронтендов и не рекламирует браузерные скиллы', () => {
+    const text = prompt(PipelineStep.devops);
+    expect(text).toContain('- `skill("container-environment")` — ');
+    expect(text).toContain('- `skill("devops-recipes")` — ');
+    expect(text).not.toContain('- `skill("agent-browser")` — ');
+  });
+
   it.each(STEPS_WITHOUT_SKILLS)('%s: секции нет — скилл вшит текстом', (step) => {
     expect(prompt(step)).not.toContain(
       '## Skills you have, and when to call them',

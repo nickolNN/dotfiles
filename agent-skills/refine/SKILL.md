@@ -1,19 +1,16 @@
 ---
 name: refine
 description: >-
-  The refine step of the issue-resolver pipeline: wraps the `grilling`
-  interview (design tree → frontier → rounds) in the mechanics of the step —
-  step input, questions through the `round` tool (a whole frontier round per
-  call), `plan.md`, and the `execution` object. The method itself lives in the `grilling` skill; this
-  file is only the adapter. Use when the refine step of the issue-resolver
-  pipeline runs and a raw ticket must become a plan.
+  Adapter for the refine step of the issue-resolver pipeline: the `grilling`
+  interview through the `round` tool, producing `plan.md` and the `execution`
+  object. Use when the refine step runs and a raw ticket must become a plan.
 ---
 
 # Refine — pipeline step adapter
 
 Refine sizes the work and writes the executor's brief. **The method lives in the
 `grilling` skill; the step's contract lives in
-[`issue-resolver/prompts/step-refine.md`](../../issue-resolver/prompts/step-refine.md).**
+`issue-resolver/prompts/step-refine.md` (repo-relative).**
 This file only glues them: how the interview reaches the user here, where the
 answer goes, and what the step must not do.
 
@@ -31,7 +28,7 @@ the dialog, single follow-ups via `question`) are defined once, in
 
 ## Step input
 
-- Delivered to you by `taskContext` (`backend/src/workflow/prompts.ts`), as
+- Delivered to you by `taskContext` (`backend/src/workflow/prompts/fragments.ts`), as
   labeled lines, not as fields: `Task:` (the issue title), `Issue description:`
   (the API's `additional_context`), `Jira text:` when the issue came from Jira,
   `Iteration context:` (the iteration's own context — this is what a repeated

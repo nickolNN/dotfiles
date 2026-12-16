@@ -22,8 +22,8 @@ passed. You are also the one who writes the deliverable.
 
 {{OUTCOMES}}
 
-Read the full files listed above in the working folder — the summaries are a map,
-the files are the truth.
+Start from the summaries above; open a full file in the working folder only
+when summaries conflict or a claim needs confirming.
 
 ## Your job
 
@@ -33,7 +33,8 @@ the files are the truth.
 2. Close the gaps: whatever no stage owned is yours.
 3. Verify the integrated result end to end in the order the tools fail: typecheck,
    lint with autofix, then the tests covering the WHOLE change (the ladder is in
-   the container toolchain rules). The full suite is the `test` step's.
+   the container toolchain rules). How far your verification goes is set by the
+   downstream block above.
 4. Produce the deliverable described above (when the task asks for one).
 5. Decide the FINAL verdict and submit it as the output contract describes:
    `pass` only when the integrated change meets the task; `fail` with

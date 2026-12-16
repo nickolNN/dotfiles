@@ -5,7 +5,11 @@ import type {
   WorkerTask,
 } from '@issue-resolver/shared';
 import type { RepoChangeDigest } from '../../git/service';
-import { resolveDownstreamAwareness, workerDownstreamAwareness } from './downstream';
+import {
+  resolveDownstreamAwareness,
+  stageDownstreamAwareness,
+  workerDownstreamAwareness,
+} from './downstream';
 import {
   attachmentsBlock,
   credentialsBlock,
@@ -48,6 +52,9 @@ export interface WorkerSummary {
 
 /** Only the agents that write a stage outcome file read it. */
 const STAGE_FRAGMENTS = ['stage-outcome.md'];
+
+const NO_REPORTS_FALLBACK =
+  'No reports to integrate: the resolve task and the result file are yours. Do the work — delegating bounded reading to your own children is allowed — and write the result yourself.';
 
 const RESOLVE_FRAGMENTS = ['lens.md', 'resolve-tdd.md', 'browser-driving-brief.md'];
 
@@ -130,12 +137,11 @@ export function buildStageCoordinatorPrompt(
   return withSharedFragments(
     render(readPrompt('resolve-stages-lead.md'), {
       ...stageValues(input),
+      DOWNSTREAM_AWARENESS: stageDownstreamAwareness(input.pipelineSteps).join('\n'),
       STAGE_INDEX: String(stage.index),
       STAGE_NAME: stage.name,
       STAGE_TASK: stage.task,
-      WORKER_SUMMARIES:
-        summaries ||
-        'There are no worker agents for this stage: the stage task and its outcome\nare yours. Do the work — delegating bounded reading to your own children is\nallowed — and write the stage result yourself.',
+      WORKER_SUMMARIES: summaries || NO_REPORTS_FALLBACK,
     }),
     PipelineStep.resolve,
     [...STAGE_FRAGMENTS, ...RESOLVE_FRAGMENTS],
@@ -150,6 +156,7 @@ export function buildStageSoloPrompt(
   return withSharedFragments(
     render(readPrompt('resolve-stages-solo.md'), {
       ...stageValues(input),
+      DOWNSTREAM_AWARENESS: stageDownstreamAwareness(input.pipelineSteps).join('\n'),
       STAGE_INDEX: String(stage.index),
       STAGE_NAME: stage.name,
       STAGE_TASK: stage.task,
@@ -189,8 +196,7 @@ export function buildStagedFinalCoordinatorPrompt(
               ({ stage, outcome }) =>
                 `- stage ${stage.index} (${stage.name}) → \`.issue-stage-${stage.index}.json\`: ${outcome}`,
             )
-            .join('\n') ||
-            'No stage reports: the resolve task and the step result are yours. Do the work — delegating bounded reading to your own children is allowed — and write the step result yourself.',
+            .join('\n') || NO_REPORTS_FALLBACK,
         ].join('\n');
   return withSharedFragments(
     `${render(

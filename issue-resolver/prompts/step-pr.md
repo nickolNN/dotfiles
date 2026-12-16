@@ -68,7 +68,7 @@ follows the structure defined by the `pr` skill below.
   "status": "pass",
   "summary": "one sentence covering all repos",
   "title": "JIRA-KEY: what changed in repo1 — ≤72 characters",
-  "description": "## Summary\n…\n\n## Evidence\n**Before:** …\n**After:** …\n\n## Merge Danger\n**Door:** …\n**Blast Radius:** …",
+  "description": "One-line fallback only when no description file exists",
   "merge_requests": [
     {
       "repository_url": "https://git.example.com/scm/project/repo1.git",

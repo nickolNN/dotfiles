@@ -46,8 +46,9 @@ Without it the step counts as incomplete.
   routes it (back to development, or to an autonomous re-plan), never to a
   silent wait for the user. The human is away after refine; do not park for
   input.
-- `changeClass` (resolve only): `none`, `docs` or `code` — what the change
-  actually touched. The engine skips review/test/pr by it (`none` skips all
-  three, `docs` skips test); resolve is ground truth and overrides refine's
-  expectation upward only. The set and the override rule live in `The actual
-  change class` in the TDD rule.
+- `changeClass` (resolve only): what the change actually touched — `none` (no
+  edit was needed; the empty diff is the outcome), `docs` (documentation or
+  prose only), or `code` (source, configuration or dependencies changed). The
+  engine skips review/test/pr by it (`none` skips all three, `docs` skips
+  test); resolve is ground truth and overrides refine's expectation upward
+  only.

@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import type { NormalizedStage, PipelineStep, StepReportScenario } from '@issue-resolver/shared';
 import { DEFAULT_MAX_EXECUTORS, MAX_PIPELINE_ATTEMPTS, REFINED_PLAN_CHAR_LIMIT } from '@issue-resolver/shared';
 import { describe, expect, it } from 'vitest';
@@ -152,8 +155,11 @@ describe('buildStepPrompt', () => {
     expect(text).not.toContain('— create MR:');
   });
 
-  it('системный промпт шага требует codemode до начала работы', () => {
-    expect(STEP_SYSTEM_APPEND).toContain('Prefer `codemode`');
+  it('codemode живёт в capabilities, системный append его не дублирует', () => {
+    expect(STEP_SYSTEM_APPEND).not.toContain('codemode');
+    expect(prompt('resolve')).toContain(
+      '`codemode` — prefer it over a pile of single calls',
+    );
   });
 
   it('teaches batching as a shape, not only as a preference', () => {
@@ -222,7 +228,7 @@ describe('buildStepPrompt', () => {
     );
 
     expect(text).toContain('When you are done');
-    expect(text).toContain('not when your curiosity is satisfied');
+    expect(text).toContain('Stop when the acceptance criteria are covered');
     expect(text).toContain('recorded ONCE');
     expect(text).toContain('Debugging your own harness is not verification');
     expect(text).toContain('ONE fix attempt');
@@ -1005,8 +1011,32 @@ describe('staged prompts', () => {
     expect(text).not.toContain('report.md');
     expect(text).not.toContain('report.html');
     expect(text).toContain('.issue-step-result.json');
+    expect(text).toContain('Start from the summaries above');
+    expect(text).not.toContain('the files are the truth');
     expect(text).not.toContain('## Memory');
     expect(text).not.toContain('memory_search');
+  });
+
+  it('staged resolve без test: полный suite один раз у финального lead, lead/solo/воркер этапа — только свой scope', () => {
+    const noTest: StagePromptInput = {
+      ...stagedInput,
+      pipelineSteps: ['refine', 'resolve', 'review', 'pr'],
+    };
+    const final = buildStagedFinalCoordinatorPrompt(noTest, {
+      kind: 'stages',
+      outcomes: [{ stage, outcome: 'stage 1 done' }],
+    });
+    expect(final).toContain('your own verification is the FINAL gate');
+    expect(final).toContain('the FULL test suite and an end-to-end check');
+
+    for (const text of [
+      buildStageCoordinatorPrompt(noTest, stage, [{ index: 1, summary: 'done' }]),
+      buildStageSoloPrompt(noTest, stage),
+      buildStageWorkerPrompt(noTest, stage, { index: 0, task: 'frontend' }, 2),
+    ]) {
+      expect(text).toContain('the final lead runs the FULL test suite once');
+      expect(text).not.toContain('your own verification is the FINAL gate');
+    }
   });
 });
 
@@ -1319,6 +1349,16 @@ describe('prompt hygiene — роль видит всё, что нужно им�
     expect(text).toContain('git status --porcelain');
     expect(text).toContain('the execution step');
   });
+
+  it('review: diff + callers, полный файл — только для спорного утверждения', () => {
+    const text = flat(prompt('review'));
+
+    expect(text).toContain('The diff plus the enclosing symbols and the callers of what changed');
+    expect(text).toContain('Open a full file only for a contested claim');
+    expect(text).toContain('regressions in the callers of what changed');
+    expect(text).not.toContain('read to its end');
+    expect(text).not.toContain('not just the diff hunks');
+  });
 });
 
 describe('buildStepPrompt — report агент (E18–E21)', () => {
@@ -1409,6 +1449,23 @@ describe('buildStepPrompt — report агент (E18–E21)', () => {
     expect(text).not.toMatch(/Budget respected/);
   });
 
+  it('report: краткий русский вердикт-first, JSON — primary, без git-переоткрытия', () => {
+    const text = prompt('report', { iterationCount: 1 });
+    const f = flat(text);
+
+    expect(text).toContain('Write `report.md` in Russian, brief, no mixed English jargon');
+    expect(text).toContain('Engine summaries — PRIMARY');
+    expect(f).toContain('do NOT re-run `git log`, `git status` or `git diff` to re-derive it');
+    expect(f).toContain('engine summaries first, a narrative only for a fact the JSON lacks');
+    expect(text).toContain('diagrams are OPTIONAL');
+    expect(f).toContain('do NOT generate new ones');
+    expect(text).not.toContain('Read every file');
+    expect(text).not.toContain('Surface every one of them');
+    expect(text).not.toContain('Cite every file in `screenshots/`');
+    expect(text).not.toContain('### Reproduction');
+    expect(text).not.toContain('reproduction recipe');
+  });
+
   it('report: одна диаграмма в двух формах — ASCII md / SVG html, glyph-структура', () => {
     const text = prompt('report', { iterationCount: 1 });
 
@@ -1418,15 +1475,15 @@ describe('buildStepPrompt — report агент (E18–E21)', () => {
     expect(text).toMatch(/inline `<svg>`, never as an\s+ASCII block/);
     expect(text).toContain('`frontend-design`');
     expect(text).toContain('`theme-factory`');
-    expect(text).toMatch(/no external\s+fonts/);
+    expect(text).toContain('`artifact-style`');
     expect(text).toMatch(/caveman/);
     expect(text.match(/caveman/g)).toHaveLength(1);
     expect(text).toContain('ultracave');
     expect(text).toContain('megacave');
     expect(text).toContain('ponytail');
-    expect(text).toContain("the output contract's rule holds here");
+    expect(text).toContain("The output contract's artifact-style rule holds here");
     expect(text).toContain('machine-readable Markdown or');
-    expect(text).toContain('telegraphic');
+    expect(text).toContain('diagrams are OPTIONAL');
   });
 
   it('модель/провайдер не называются ни в одном артефакте', () => {
@@ -1444,15 +1501,25 @@ describe('buildStepPrompt — report агент (E18–E21)', () => {
     expect(resolveText).not.toContain('**Model:**');
   });
 
-  it('report: чужой скилл или его пример не тянут CDN в артефакт', () => {
+  it('report: контракт артефакта живёт в скилле artifact-style, промпт ссылается на него', () => {
     const text = prompt('report');
 
+    expect(text).toContain('`artifact-style`');
     expect(text).toMatch(/any installed skill/i);
-    expect(text).toMatch(/tailwind|jsdelivr|mermaid/i);
-    expect(text).toMatch(/CDN|diagram librar/i);
     expect(text).toMatch(/never authored/i);
     expect(text).toMatch(/self-contained/);
     expect(text).not.toMatch(/highlight\.js|chart\.js/);
+
+    const skill = readFileSync(
+      join(homedir(), '.agents', 'skills', 'artifact-style', 'SKILL.md'),
+      'utf-8',
+    );
+    expect(skill).toMatch(/any installed skill/i);
+    expect(skill).toMatch(/tailwind|jsdelivr|mermaid/i);
+    expect(skill).toMatch(/CDN|diagram librar/i);
+    expect(skill).toMatch(/no external fonts/);
+    expect(skill).toMatch(/brevity/i);
+    expect(skill).toMatch(/in Russian/);
   });
 
   it('каждый шаговый промпт велит писать narrative в iterations/<n>/', () => {
@@ -1631,9 +1698,11 @@ describe('output contract per role', () => {
 });
 
 describe('codemode directive and test delegation', () => {
-  it('system append requires shaping script output, not dumping it', () => {
-    expect(STEP_SYSTEM_APPEND).toContain('return the answer, not the dump');
-    expect(STEP_SYSTEM_APPEND).toContain('read that file with offset/limit');
+  it('capabilities requires shaping script output, not dumping it', () => {
+    const text = prompt('test');
+    expect(text).toContain('return only the answer you need');
+    expect(text).toContain('read that file with offset/limit');
+    expect(STEP_SYSTEM_APPEND).not.toContain('codemode');
   });
 
   it('test delegates the browser matrix to a worker child', () => {

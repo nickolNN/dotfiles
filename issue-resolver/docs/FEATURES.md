@@ -34,8 +34,8 @@ field), otherwise `failed`; the run never crashes on a missing report.
 `resolve` with `attempt + 1`, but only when a finding is `major` or `critical`
 (`blockingFindings` in `shared/src/step-result.ts`). A `fail` made of
 `minor`/`low`/`info` advances like a pass, and a `pass` is never overridden by
-severity. The safe side is explicit: a `fail` with no findings, an unreadable
-severity or a `findingsMalformed` report is blocking. A blocking finding also
+severity. The safe side is explicit too — an untrustworthy `fail` is blocking
+(the cases: DESIGN-NOTES §2). A blocking finding also
 carries a `kind` (`FindingKind` in `shared/src/status.ts`) that decides where it
 routes: `defect` (default) → `resolve`; `plan` (the approach itself is wrong) →
 an autonomous re-plan; `decision` (an irreversible choice) → terminal `failed`.
@@ -56,23 +56,22 @@ and its owning code (`changeClassSkips`, the runner skip loop,
 **Autonomy after refine.** The human's only touchpoint is the interactive refine
 (grilling); after it the pipeline runs to a terminal state on its own. A
 `plan`-level blocker routes back to refine in **autonomous mode** (the `replan`
-transition): the round and question tools are disabled (`round: roundStep(step)
-&& !autonomous` in `step-execution.ts`, and `PI_REFINE_AUTONOMOUS=1` gates
-`pi/extensions/question.ts`), the prompt carries an `AUTONOMOUS RE-PLAN` block,
-and the agent revises `plan.md` itself from the blocking findings, recording its
-choices in the report's `decisions` array. A reversible `decision` is
-self-resolved with a conservative default and logged the same way; only an
-irreversible one fails terminally. The report step surfaces every autonomous
-decision in the Answer for async review. The refine self-retry and
-pipeline-attempt budgets are unchanged.
+transition): the question and round tools are off, the prompt carries an
+`AUTONOMOUS RE-PLAN` block, and the agent revises `plan.md` itself from the
+blocking findings, recording its choices in the report's `decisions` array. A
+reversible `decision` is self-resolved with a conservative default and logged the
+same way; only an irreversible one fails terminally. The report step surfaces
+every autonomous decision in the Answer for async review. The refine self-retry
+and pipeline-attempt budgets are unchanged. The gating mechanics
+(`PI_REFINE_AUTONOMOUS`, the interactive-refine-only exemption, the replan
+attempt accounting): DESIGN-NOTES §10.
 
-**Who proves what.** `review` reads source and proves a defect from `file:line`;
-`test` runs the app and proves it from a reproduction. Whoever can prove a defect
-files it, and the other mentions it in `summary` — one defect, one development
-cycle. A prompt that hands work to a step that may not be in the pipeline is
-dead advice; name the condition instead. The rule is `prompts/step-scope.md`,
-appended to every step prompt; the axis itself is the role line at the top of
-each step body, so a stage worker is not handed a list of all seven steps.
+**Who proves what.** `review` proves a defect from `file:line`, `test` from a
+reproduction; whoever can prove it files it and the other mentions it in
+`summary` — one defect, one development cycle. The filing rule is
+`prompts/step-scope.md`, appended to every step prompt. The axis split and the
+optional-neighbour rule are DESIGN-NOTES §1–2; the role-scoped prompt shape is
+§14.
 
 **Read-only is enforced, not requested.** The `review` session is spawned with a
 pi extension (`backend/src/pi/read-only-extension.ts`) that rejects `bash` calls
@@ -138,7 +137,7 @@ allowlist (`STEP_SKILLS`): refine gets `refine`, `grilling`, `codebase-design`,
 `diagnosing-bugs`, `verification-before-completion`, `agent-browser`,
 `frontend-design`, `ponytail`; review `clean-code`; test `agent-browser`,
 `verification-before-completion`, `diagnosing-bugs`; report `artifact-style`,
-`glyph`; devops `container-environment`; pr none, because its skill is injected
+`glyph`; devops `container-environment`, `devops-recipes`; pr none, because its skill is injected
 verbatim. Refine, resolve, review and test also get the two `pi-lens-*` skills,
 but the habit comes from the injected `prompts/lens.md`, not from them. Two
 facts the fragment states:
@@ -151,8 +150,10 @@ text (`prompts/resolve-tdd.md`). Staged resolve hands the same allowlist and the
 same `skillRouting` trigger block to every agent it spawns — workers, stage
 coordinators and the final lead (`staged-resolve/agents.ts`, `stage-prompt.ts`).
 Staged agents also read the same `lens.md`, `resolve-tdd.md` and
-`browser-driving-brief.md` fragments as a single-mode resolve, and devops gets its
-own routing block in `loadDevOpsPrompt` plus the same brief driving fragment.
+`browser-driving-brief.md` fragments as a single-mode resolve. Devops gets its
+own routing block in `loadDevOpsPrompt` but no driving fragment: its checks are
+curl-based, and its browser-capable `ir-worker` child receives the full
+`browser-driving.md` through `childDrivesBrowser`.
 `test` and the children whose tool selection allows a browser keep the full
 `browser-driving.md`: they drive the scenario matrices the brief only summarises.
 The driving
@@ -291,6 +292,10 @@ unavailable, so the compose file is translated into a native nginx run
 (`host.docker.internal → 127.0.0.1`, volume paths → the real build output), with
 the proxy config kept at the workspace root as `nginx-workspace.conf` — outside
 every repository. A missing nginx falls back to a small Node reverse proxy.
+The recipes themselves (shape signals, compose translation, non-root nginx,
+the script variants, the proxy config) live in the on-demand `devops-recipes`
+skill; `prompts/devops.md` keeps the universal rules and points at the skill
+where a step needs a recipe.
 
 **Tag instructions.** A tag carries `run_instructions` describing how to run the
 whole set together (proxy, ports, env), and they outrank the prompt's defaults.
@@ -372,17 +377,27 @@ the one blocked parent — a step with three live children counts as three.
 
 ## Report artifacts
 
-On a terminal iteration — and on `POST /issues/:id/report` — a separate agent
-compiles the whole task into two files at the task root: `report.md` (for agents,
-loadable as task context) and an optional small `report.json` (verdict, metrics,
-diagrams). The agent never writes HTML: the engine renders `report.html` from the
-pair right after the agent exits (`backend/src/workflow/report-render/`), then
-`bin/embed-screenshots.mjs` inlines the screenshots.
+On a terminal iteration the ENGINE emits the report instantly from the persisted
+`step_outputs` — no agent (`backend/src/workflow/iteration-report-engine.ts`):
+`report.md` (the brief human summary in Russian — verdict first, итог, MR links,
+key findings, `changeClass`, and a gallery of the screenshots test/resolve already
+produced; also loadable as task context) and a structured `report.json` (status,
+summary, `steps[]`, `merge_requests`, `findings`, `changeClass`, `screenshots[]`).
+It writes a `success` `report` step_runs row (trigger `post-iteration`), then the
+engine renders `report.html` from the pair. The full report AGENT runs ONLY on
+explicit request (`POST /issues/:id/report`, trigger `manual`) and compiles the
+whole task into the same pair. Neither path writes HTML directly: the engine
+renders `report.html` (`backend/src/workflow/report-render/`), then
+`bin/embed-screenshots.mjs` inlines the screenshots. Screenshots are COLLECTED
+from what test/resolve produced, never generated by the report; the change set
+comes from the persisted JSON — no git re-discovery, no diagrams or metrology in
+the engine brief.
 
 Every terminal iteration also writes `report-<n>.md` at the task root — the
 engine's mechanical log (step statuses and the raw step reports). It is the
-fallback source for an iteration whose agents left no narrative, and the report
-agent is told to prefer the narratives over it.
+opt-in report agent's PRIMARY source: the persisted step JSON carries the
+structured facts, and narratives are opened only for what the JSON lacks. The
+change set comes from the JSON — no git re-discovery.
 
 The page is single-file and opens from `file://`: inline CSS with light and dark
 themes, a `<dialog>` lightbox, markdown rendered through an escaping subset (raw
@@ -395,8 +410,9 @@ the answer text. Diagram kinds are `flow | bars | matrix | svg`; there is no
 timeline kind, and a declared diagram whose title words reappear in an ASCII
 figure of `report.md` is dropped with a warning — one carrier per shape.
 
-Before each run the previous pair is archived into `<task>/reports/<ISO-ts>/`,
-so the agent can only write fresh files and `running` is the only in-flight
+Before each emit/run the previous pair is archived into `<task>/reports/<ISO-ts>/`.
+The engine writes its `success` row immediately (no orphan, no `running`); the
+opt-in agent can only write fresh files and `running` is its only in-flight
 signal. While the root is empty, `/result` serves the last completed iteration's
 snapshot with `x-artifact-source: iteration-snapshot`; from the root it is
 `root`. `/report/status` answers from the newest issue-level `step_runs` row, and
@@ -636,7 +652,12 @@ iteration and passed to the pi runner; the report run resolves its model through
 catalog-checked per-step model and thinking defaults at iteration creation
 from the saved settings row (`GET/PUT /settings/step-models`, edited in
 Settings «Модели шагов по умолчанию»); precedence, catalog checks and
-fallbacks are in `docs/DESIGN-NOTES.md`.
+fallbacks are in DESIGN-NOTES §2. Settings is plain per-step selects plus Save —
+no built-in preset. The new-task form pre-fills from the saved defaults; user
+edits win. Thinking options mirror pi's TUI: `thinkingLevelsFor` offers the full
+`ThinkingLevel` list for every model and the chosen level survives model
+switches — a model's `thinkingLevelMap` only translates the level at request
+time.
 
 ## UI
 
