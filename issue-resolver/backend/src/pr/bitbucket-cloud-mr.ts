@@ -41,12 +41,14 @@ export async function findBitbucketCloudOpenMr(
   const match = values.find(
     (pr) =>
       pr.source?.branch?.name === input.headBranch &&
-      pr.destination?.branch?.name === input.baseBranch,
+      (input.baseBranch === undefined ||
+        pr.destination?.branch?.name === input.baseBranch),
   );
   if (!match || match.id === undefined) return null;
   return {
     mrUrl: bitbucketCloudMrWebUrl(match.html_url, workspace, repo, String(match.id)),
     id: String(match.id),
+    baseBranch: match.destination?.branch?.name,
   };
 }
 

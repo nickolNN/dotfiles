@@ -1,25 +1,11 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import AnsiText, { parseAnsi } from './AnsiText';
-import SessionInfoBar from './SessionInfoBar';
-import type { SessionInfo } from './types';
+import SessionStatsBar from '../SessionStatsBar';
 
 afterEach(() => {
   cleanup();
 });
-
-function infoWithStatus(text: string): SessionInfo {
-  return {
-    sessionName: null,
-    thinkingLevel: null,
-    queue: null,
-    statuses: [{ key: 'tokenSpeed', text }],
-    widgetsAbove: [],
-    widgetsBelow: [],
-    title: null,
-    editorText: null,
-  };
-}
 
 describe('parseAnsi', () => {
   it('оставляет текст без escape-кодов одним сегментом без стиля', () => {
@@ -99,15 +85,18 @@ describe('AnsiText', () => {
   });
 });
 
-describe('SessionInfoBar с ANSI-статусом', () => {
+describe('SessionStatsBar с ANSI-статусом', () => {
   it('показывает статус плагина цветом, а не escape-кодами', () => {
     render(
-      <SessionInfoBar
-        info={infoWithStatus('\x1b[38;2;0;255;65m42.0 tok/s\x1b[0m')}
+      <SessionStatsBar
+        events={[]}
+        statuses={[
+          { key: 'pi-lens-lsp', text: '\x1b[38;2;0;255;65mLSP Active\x1b[0m' },
+        ]}
       />,
     );
-    const status = screen.getByTestId('session-status-tokenSpeed');
-    expect(status).toHaveTextContent('tokenSpeed: 42.0 tok/s');
+    const status = screen.getByTestId('session-status-pi-lens-lsp');
+    expect(status).toHaveTextContent('pi-lens-lsp: LSP Active');
     expect(status.querySelector('span')).toHaveStyle({
       color: 'rgb(0, 255, 65)',
     });

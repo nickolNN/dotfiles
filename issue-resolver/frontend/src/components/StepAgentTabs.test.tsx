@@ -380,6 +380,29 @@ describe('StepAgentTabs — вкладки агентов комнаты', () =>
     expect(screen.getByTestId('session-token-out')).toHaveTextContent('500');
   });
 
+  it('закреплённый футер карточки показывает live-статус расширения (tokenSpeed)', async () => {
+    stubFetch([makeAgent()]);
+    render(<StepAgentTabs iterationId="iter-1" />);
+    await screen.findByTestId('step-agents');
+
+    await waitFor(() =>
+      expect(FakeEventSource.instances.length).toBeGreaterThan(0),
+    );
+    act(() => {
+      FakeEventSource.instances[0].emit(
+        stepEvent('run-1/worker/0', {
+          type: 'status',
+          key: 'tokenSpeed',
+          text: '42.0 tok/s',
+        }),
+      );
+    });
+
+    const status = await screen.findByTestId('session-status-tokenSpeed');
+    expect(status).toHaveTextContent('42.0 t/s');
+    expect(screen.getByTestId('session-stats')).toContainElement(status);
+  });
+
   it('итог step-agents-summary суммирует токены и cost по всем агентам', async () => {
     stubFetch([
       makeAgent({

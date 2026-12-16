@@ -39,8 +39,16 @@ rules agreed for this container. Upstream behaviour is described below; these po
   `agentScope` argument, so a step cannot widen its own roster: with `project`, user-scope agents are
   not loaded at all and a writing `worker` is absent from a review step instead of forbidden by prose.
   The engine sets it per step. Unset (interactive use), the argument chooses and `user` is the default.
-- **Children are spawned with `--no-approve`**, matching the engine, so trust-gated project-local
-  resources behave deterministically in a non-interactive run.
+- **Children are spawned with `--approve`**, matching the engine: a child's cwd is the caller's
+  working folder (the engine-owned issue workspace), never a checkout, so the repositories' own
+  `.pi` stays out of reach while pi-lens sees a trusted project and keeps LSP, project linters and
+  PATH. Under `--no-approve` a child ran untrusted and pi-lens degraded silently — `--mode json`
+  suppresses its banner, so nothing surfaced to the caller.
+- **Children inherit the push guard.** `PI_PUSH_GUARD_PATH` (set by the engine's `stepAgentEnv`) is
+  passed to the child as `--extension`, so `git push` is blocked there exactly as in its parent —
+  including a push hidden in `&&`, `;`, a pipeline, `$(…)`, backticks, `sh -c`, `xargs` or `eval`.
+  Pushing belongs to the engine; committing is allowed and is not blocked. Unset (interactive use),
+  no guard is added.
 - **Children share the caller's process group, so killing the caller reaps them.** Children are
   spawned *without* `detached`, which keeps them in the group of the `pi` process that spawned them.
   The engine spawns each step as a group leader and kills the whole group on finish, abort and timeout,

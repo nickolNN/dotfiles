@@ -126,12 +126,12 @@ export function useIssueRepositories(
     rowsRef.current = repositories;
   }, [repositories]);
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    aliveRef.current = true;
+    return () => {
       aliveRef.current = false;
-    },
-    [],
-  );
+    };
+  }, []);
   useEffect(() => {
     const initialRows = initialRepositoriesRef.current ?? [];
 

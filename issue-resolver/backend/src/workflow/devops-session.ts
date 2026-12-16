@@ -14,6 +14,7 @@ import {
   appendStepRunEvent,
   createStepRun,
   listStepRunsByIssue,
+  previousDevopsEvents,
   updateStepRun,
 } from '../repositories/step-runs.repo';
 import type { Db } from '../db/client';
@@ -193,6 +194,12 @@ export async function finishDevopsSession(
   handle.session.stop();
 
   const snapshot = handle.session.snapshot();
+  let events = capSessionEvents(snapshot.events);
+  if (events.length === 0 && input.status === StepRunStatus.success) {
+    events = capSessionEvents(
+      previousDevopsEvents(db, input.issueId, handle.stepRunId),
+    );
+  }
   await persistStepRunResult(db, handle.stepRunId, {
     label: 'devops',
     status: input.status,
@@ -206,7 +213,7 @@ export async function finishDevopsSession(
     },
     stdout: snapshot.stdout,
     stderr: snapshot.stderr,
-    events: capSessionEvents(snapshot.events),
+    events,
     stats: input.stats ?? snapshot.stats,
   });
 

@@ -501,6 +501,7 @@ describe('findOpenMr', () => {
       expect(result).toEqual({
         mrUrl: 'https://github.com/acme/app/pull/42',
         id: 'https://github.com/acme/app/pull/42',
+        baseBranch: 'main',
       });
     });
 
@@ -659,6 +660,7 @@ describe('findOpenMr', () => {
         expect(result).toEqual({
           mrUrl: 'https://b.yadro.com/projects/kos/repos/some-repo/pull-requests/99',
           id: '99',
+          baseBranch: 'main',
         });
       } finally {
         vi.unstubAllGlobals();
@@ -1146,6 +1148,7 @@ describe('HttpMrClient — web-URL созданного/дубликата PR', 
       expect(result).toEqual({
         mrUrl: 'https://b.yadro.com/projects/KOS/repos/kc_docs_editor_front/pull-requests/218',
         id: '218',
+        baseBranch: 'dev',
       });
       expect((fetchMock.mock.calls[1] as [string])[0]).toContain(
         'pull-requests?state=OPEN&limit=100',
@@ -1467,6 +1470,7 @@ describe('HttpMrClient — bitbucket Cloud (api.bitbucket.org/2.0)', () => {
       expect(result).toEqual({
         mrUrl: 'https://bitbucket.org/kos/kc_cloud_demo/pull-requests/7',
         id: '7',
+        baseBranch: 'dev',
       });
     } finally {
       vi.unstubAllGlobals();

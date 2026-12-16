@@ -349,6 +349,14 @@ if [ -f "${CONTAINER_AGENTS}" ]; then
   docker cp "${CONTAINER_AGENTS}" "${CONTAINER}:/home/agent/AGENTS.md"
 fi
 
+# The shared global rules file is baked the same way (the repo symlink dangles
+# inside the image, so the build materializes a copy); refresh it too, or a repo
+# edit to GLOBAL_AGENTS.md stays invisible until a rebuild.
+GLOBAL_AGENTS="${SCRIPT_DIR}/../GLOBAL_AGENTS.md"
+if [ -f "${GLOBAL_AGENTS}" ]; then
+  docker cp "${GLOBAL_AGENTS}" "${CONTAINER}:/home/agent/.pi/agent/AGENTS.md"
+fi
+
 # The image snapshots pi/extensions/subagent as COPIES, so a repo edit to the
 # extension stays invisible until a rebuild: the step agent runs stale code
 # while the prompts already name children only the new code knows. Link the

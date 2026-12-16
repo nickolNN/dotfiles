@@ -329,6 +329,16 @@ RUN --mount=type=secret,id=npmrc,target=/root/.npmrc \
 ARG AGENT_UID=1000
 ARG AGENT_GID=1000
 
+# PENDING (next deliberate full rebuild): add `-n agent` to groupmod so the
+# group matches the user and `agent:agent` resolves. Without it the primary
+# group stays `node` (gid 1000), and `chown -R agent:agent` in a RUN fails
+# with "invalid group" — BuildKit only tolerates that string in
+# `COPY --chown`, where it silently drops the group and writes agent:node.
+# Deferred because this layer sits before every heavy install, so editing it
+# invalidates the whole downstream cache. Ownership is correct either way:
+# files land on $AGENT_UID / $AGENT_GID, i.e. the host user. Note that when
+# AGENT_GID names an existing Debian group (the macOS default 20 = dialout),
+# `id` prints that name — the gid is what matters, the name is cosmetic.
 RUN groupmod -o -g $AGENT_GID node \
   && usermod -o -u $AGENT_UID -g $AGENT_GID -d /home/agent -m -l agent node
 
@@ -578,13 +588,19 @@ RUN arch="$(uname -m)"; \
     [ -n "$OG" ] && fetch "https://github.com/opengrep/opengrep/releases/latest/download/${OG}" /home/agent/.pi-lens/bin/opengrep; \
     [ -n "$MM" ] && fetch "https://github.com/artempyanykh/marksman/releases/latest/download/${MM}" /home/agent/.pi-lens/bin/marksman; \
     if [ -n "$TY" ]; then \
-      fetch "https://github.com/tekumara/typos-lsp/releases/latest/download/${TY}.tar.gz" /tmp/typos-lsp.tar.gz; \
-      tar -xzf /tmp/typos-lsp.tar.gz -C /home/agent/.pi-lens/bin typos-lsp 2>/dev/null \
+      TYT="$(curl -fsSLI -o /dev/null -w '%{url_effective}' \
+        https://github.com/tekumara/typos-lsp/releases/latest | sed 's#.*/tag/##')"; \
+      fetch "https://github.com/tekumara/typos-lsp/releases/download/${TYT}/typos-lsp-${TYT}-${TY}.tar.gz" /tmp/typos-lsp.tar.gz; \
+      tmpd="$(mktemp -d)"; \
+      tar -xzf /tmp/typos-lsp.tar.gz -C "$tmpd" 2>/dev/null \
+        && find "$tmpd" -name typos-lsp -type f -exec mv {} /home/agent/.pi-lens/bin/ \; \
         || echo "WARN: typos-lsp extract skipped"; \
-      rm -f /tmp/typos-lsp.tar.gz; \
+      rm -rf "$tmpd" /tmp/typos-lsp.tar.gz; \
     fi; \
     chmod +x /home/agent/.pi-lens/bin/* 2>/dev/null || true; \
-    chown -R agent:agent /home/agent/.pi-lens
+    # Owner-only: there is no group named `agent` yet (see the groupmod note),
+    # and the gid inherited from the mkdir already equals the host's.
+    chown -R agent /home/agent/.pi-lens
 
 # ── Pre-trust workspace + sessions/memory volumes ─────────────
 # Mount sessions at runtime: -v agent-sessions:/home/agent/.pi/agent/sessions

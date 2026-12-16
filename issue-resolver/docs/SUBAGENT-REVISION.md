@@ -265,7 +265,7 @@ have **not** been measured for contention.
 
 Implementation status: **all of it is in place.** The fork changes are verified by
 live invocation — `excludeTools` frontmatter, the mandatory exclusions, the
-`PI_AGENT_ROOM` strip, `--no-approve`, the `PI_SUBAGENT_SCOPE` default, and
+`PI_AGENT_ROOM` strip, `--approve`, the `PI_SUBAGENT_SCOPE` default, and
 process-group cleanup of children. The engine-side roster, the delegation
 fragment, the sizing rewrite and the image hook are written, tested and committed;
 see `DESIGN-NOTES.md` §11 for the invariants they carry.

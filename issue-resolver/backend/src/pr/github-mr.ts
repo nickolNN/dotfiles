@@ -11,15 +11,18 @@ import { pathOfMrUrl } from './mr-url';
 import { collectPages, MR_PAGE_SIZE } from './paged-http';
 import { githubOwnerRepo } from '../repo-resolver/url';
 import {
+  asRecord,
   requireArray,
   requireNumber,
   requireRecord,
   requireString,
 } from '../util/records';
+import { stringOrNull } from '../util/scalars';
 
 interface GitHubPrResponse {
   number: number;
   html_url: string;
+  baseBranch?: string;
 }
 
 function createdPr(value: unknown): GitHubPrResponse {
@@ -33,9 +36,11 @@ function createdPr(value: unknown): GitHubPrResponse {
 function prList(value: unknown): GitHubPrResponse[] {
   return requireArray(value, 'github pr list').map((entry) => {
     const raw = requireRecord(entry, 'github pr list entry');
+    const baseRef = stringOrNull(asRecord(raw.base)?.ref);
     return {
       number: requireNumber(raw, 'number', 'github pr list entry'),
       html_url: requireString(raw, 'html_url', 'github pr list entry'),
+      ...(baseRef === null ? {} : { baseBranch: baseRef }),
     };
   });
 }
@@ -107,8 +112,12 @@ export async function findGitHubOpenMr(
 ): Promise<MrCreateResult | null> {
   const { owner, repo } = githubOwnerRepo(input.repositoryUrl);
   const apiBase = githubApiBase(hostOf(input.repositoryUrl));
+  const baseFilter =
+    input.baseBranch === undefined
+      ? ''
+      : `&base=${encodeURIComponent(input.baseBranch)}`;
   const res = await fetch(
-    `${apiBase}/repos/${owner}/${repo}/pulls?head=${encodeURIComponent(`${owner}:${input.headBranch}`)}&base=${encodeURIComponent(input.baseBranch)}&state=open&per_page=1`,
+    `${apiBase}/repos/${owner}/${repo}/pulls?head=${encodeURIComponent(`${owner}:${input.headBranch}`)}${baseFilter}&state=open&per_page=1`,
     {
       headers: {
         Authorization: `Bearer ${token}`,
@@ -119,7 +128,11 @@ export async function findGitHubOpenMr(
   if (!res.ok) return null;
   const data = prList(await res.json());
   if (data.length === 0) return null;
-  return { mrUrl: data[0].html_url, id: String(data[0].number) };
+  return {
+    mrUrl: data[0].html_url,
+    id: String(data[0].number),
+    baseBranch: data[0].baseBranch,
+  };
 }
 
 export async function updateGitHubMr(

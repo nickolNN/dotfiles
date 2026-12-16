@@ -12,7 +12,23 @@ This is a rule, not a preference:
 4. Never weaken, skip or delete an existing assertion to get green. A test bent
    to fit the code is how a defect is promoted to a feature.
 
-A ticket whose behaviour cannot be asserted — a rename, a docs edit, a
-dependency bump — says exactly that in `scenarios`; it does not invent a test.
-When the brief's scenario is wrong, fix the scenario in your report and say so,
-instead of testing around it.
+A ticket whose behaviour cannot be asserted says exactly that in `scenarios`;
+it does not invent a test. The escape belongs to the light classes — a docs
+edit (`docs`) or a task that needs no edit (`none`). When the brief's scenario
+is wrong, fix the scenario in your report and say so, instead of testing around
+it.
+
+## The actual change class
+
+Report `changeClass` in your result — what the change actually touched:
+
+- `none` — no edit was needed; the empty diff is the outcome.
+- `docs` — documentation or prose only.
+- `code` — source, configuration or dependencies changed.
+
+Resolve is ground truth: the class overrides refine's expectation upward only
+— refine expected `none` or `docs` but code changed → `code`, because the
+change now needs testing. Code that changed is `code` even when no new
+assertion is possible: a rename or a dependency bump leans on the existing
+suite as its net. The engine gates downstream verification by this class, so
+report what is true, not what the plan expected.

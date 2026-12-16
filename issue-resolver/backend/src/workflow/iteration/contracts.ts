@@ -83,6 +83,7 @@ export interface RunIterationInput {
     id: string;
     repository_url: string;
     base_branch: string;
+    default_branch?: string | null;
     create_mr?: boolean;
     bootstrap_enabled?: boolean;
   }[];

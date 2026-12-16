@@ -1,6 +1,7 @@
 import { StepAgentStatus } from '@issue-resolver/shared';
 import AutoScrollBox from './AutoScrollBox';
 import CollectionState from './CollectionState';
+import SessionStatsBar from './SessionStatsBar';
 import SessionView from './SessionView';
 import AgentTabList from './step-agent-tabs/AgentTabList';
 import AgentTotals from './step-agent-tabs/AgentTotals';
@@ -62,6 +63,8 @@ export default function StepAgentTabs({
     >
       {(agents) => {
         if (!selected) return null;
+        const selectedStats =
+          selected.stats ?? statsByAgent?.[selected.id] ?? null;
 
         return (
           <div data-testid="step-agents" className="mt-2">
@@ -83,18 +86,32 @@ export default function StepAgentTabs({
             )}
 
             <div data-testid="step-agent-session" data-agent-id={selected.id}>
-              <AutoScrollBox
-                scrollKey={events.length}
-                className="mt-2 h-[300px] overflow-auto border border-[#008F11] bg-[#000200] p-2"
-              >
-                <SessionView
-                  events={events}
-                  stats={selected.stats ?? statsByAgent?.[selected.id] ?? null}
-                  running={selected.status === StepAgentStatus.running}
-                  showFooter
-                  emptyMessage={emptyMessage}
-                />
-              </AutoScrollBox>
+              <div className="mt-2 border border-[#008F11] bg-[#000200]">
+                <AutoScrollBox
+                  scrollKey={events.length}
+                  className="h-[300px] overflow-auto p-2"
+                  footerClassName="border-t border-[#008F11] bg-[#000200] pr-16"
+                  footer={
+                    <SessionStatsBar
+                      events={events}
+                      stats={selectedStats}
+                      running={selected.status === StepAgentStatus.running}
+                      startedAt={selected.startedAt}
+                      showWorking
+                      className="px-2 py-1"
+                    />
+                  }
+                >
+                  <SessionView
+                    events={events}
+                    stats={selectedStats}
+                    running={selected.status === StepAgentStatus.running}
+                    showFooter={false}
+                    hideWorking
+                    emptyMessage={emptyMessage}
+                  />
+                </AutoScrollBox>
+              </div>
             </div>
           </div>
         );

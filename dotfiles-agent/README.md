@@ -26,7 +26,14 @@ disposable and safe to recreate on the fly.
 - `tini` as PID 1 (`ENTRYPOINT ["/usr/bin/tini", "--"]`) so orphaned
   MCP / chrome / esbuild children are reaped instead of accumulating as
   zombie processes
-- uid/gid aligned to the host user (`AGENT_UID`/`AGENT_GID` build args)
+- uid/gid aligned to the host user (`AGENT_UID`/`AGENT_GID` build args); the
+  image's `node` user is renamed to `agent` while its group is not, so
+  `id agent` prints whatever group already owns that gid (`node` at the default
+  1000, `dialout` at the macOS gid 20). A `RUN chown agent:agent` therefore
+  fails with "invalid group", and BuildKit accepts that string silently only in
+  `COPY --chown`, where it drops the group. Renaming the group too is queued in
+  the `Dockerfile` comment next to `groupmod`, deferred until a full rebuild is
+  intended — the gid is what makes ownership work
 
 See the `Dockerfile` for the full list and the reasoning behind each layer.
 

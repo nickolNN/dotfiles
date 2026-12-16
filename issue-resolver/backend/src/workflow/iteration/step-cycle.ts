@@ -3,6 +3,7 @@ import type {
   PipelineStep,
   StepReport,
   StepExecutionResult,
+  StepReportScenario,
   StepRun,
   ThinkingLevel,
 } from '@issue-resolver/shared';
@@ -22,6 +23,7 @@ export interface StepAttemptArgs {
   thinkingLevel?: ThinkingLevel;
   autonomous?: boolean;
   resumeWorkers?: boolean;
+  resolveScenarios?: StepReportScenario[];
 }
 
 export interface StepAttempt {
@@ -75,6 +77,7 @@ export async function runStepAttempt(
       thinkingLevel,
       autonomous: args.autonomous,
       resumeWorkers: args.resumeWorkers,
+      resolveScenarios: args.resolveScenarios,
     });
   } catch (error) {
     const message = await recordStepCrash({

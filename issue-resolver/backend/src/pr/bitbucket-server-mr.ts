@@ -85,7 +85,8 @@ export async function findBitbucketServerOpenMr(
   const match = values.find(
     (pr) =>
       pr.fromRef?.id === `refs/heads/${input.headBranch}` &&
-      pr.toRef?.id === `refs/heads/${input.baseBranch}`,
+      (input.baseBranch === undefined ||
+        pr.toRef?.id === `refs/heads/${input.baseBranch}`),
   );
   if (!match) return null;
   return {
@@ -97,6 +98,7 @@ export async function findBitbucketServerOpenMr(
       match.links,
     ),
     id: String(match.id),
+    baseBranch: match.toRef?.id?.replace(/^refs\/heads\//, ''),
   };
 }
 

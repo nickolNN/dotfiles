@@ -5,8 +5,10 @@
 Code here carries **no comments**; the doctrine and the directive-comment list
 live in [`CODING_STANDARDS.md`](CODING_STANDARDS.md) §Knowledge. Invariants a
 future reader could break without noticing live in
-[`docs/DESIGN-NOTES.md`](docs/DESIGN-NOTES.md) — read it before touching
-pipelines, pi sessions, the report path, SSE or the DB.
+[`docs/DESIGN-NOTES.md`](docs/DESIGN-NOTES.md) — read the section that owns what
+you are about to change (pipelines §1–2, pi sessions §3, DB §4, SSE §5, report §6,
+topology §7, frontend §8, workspace/security §9, children §11, devops guards §12,
+output contract §13, prompt hygiene §14–16, publishing §17), not the whole file.
 
 ## Repository layout
 
@@ -20,8 +22,8 @@ Which document answers which question:
   API table.
 - `docs/FEATURES.md` — what the system does, in the present tense.
 - `docs/DESIGN-NOTES.md` — why, and the invariants the code cannot express.
-- `docs/SUBAGENT-REVISION.md` — the subagent topology: what delegation replaces,
-  what stages are still for, and the measured child toolsets.
+- `docs/SUBAGENT-REVISION.md` — historical revision (pre pi 1.9.0); the live
+  subagent topology is `docs/DESIGN-NOTES.md` §11.
 - `CODING_STANDARDS.md` — the code doctrine; `docs/REVIEW-EXCEPTIONS.md` — the
   decisions a review must not reopen.
 

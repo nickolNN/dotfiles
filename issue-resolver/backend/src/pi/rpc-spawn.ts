@@ -76,6 +76,25 @@ function imageGuardExtensionArgs(): string[] {
   return ['--extension', path];
 }
 
+const PUSH_GUARD_EXTENSION_CANDIDATES = [
+  'push-guard-extension.ts',
+  'push-guard-extension.js',
+];
+
+export function pushGuardExtensionPath(): string | null {
+  return resolveExtensionPath(PUSH_GUARD_EXTENSION_CANDIDATES);
+}
+
+function pushGuardExtensionArgs(): string[] {
+  const path = pushGuardExtensionPath();
+  if (path === null) {
+    throw new Error(
+      'pi: step has no push guard extension — refusing to spawn an agent that could push',
+    );
+  }
+  return ['--extension', path];
+}
+
 const STEP_RESULT_EXTENSION_CANDIDATES = [
   'step-result-extension.ts',
   'step-result-extension.js',
@@ -100,7 +119,7 @@ function skillArgs(skills: string[] | undefined): string[] {
   return ['--no-skills', ...skills.flatMap((dir) => ['--skill', dir])];
 }
 
-const ISOLATION_FLAGS = ['--no-approve'];
+const PROJECT_TRUST_FLAGS = ['--approve'];
 
 /**
  * The `skill` extension reads this, so a step advertises exactly the set its
@@ -145,6 +164,9 @@ export function stepAgentEnv(
   );
   env.PI_OFFLINE = '1';
   env.PI_SKIP_VERSION_CHECK = '1';
+  const pushGuard = pushGuardExtensionPath();
+  if (pushGuard !== null) env.PI_PUSH_GUARD_PATH = pushGuard;
+  else delete env.PI_PUSH_GUARD_PATH;
   env.PATH = base.PATH ? `${guardsDir()}:${base.PATH}` : guardsDir();
   return env;
 }
@@ -180,8 +202,9 @@ export function sessionArgs(options: PiRunOptions): string[] {
     ...(options.excludeTools?.length
       ? ['--exclude-tools', options.excludeTools.join(',')]
       : []),
-    ...ISOLATION_FLAGS,
+    ...PROJECT_TRUST_FLAGS,
     ...imageGuardExtensionArgs(),
+    ...pushGuardExtensionArgs(),
     ...stepResultExtensionArgs(),
     ...(options.readOnly ? readOnlyExtensionArgs() : []),
     ...(options.round ? roundExtensionArgs() : []),
@@ -262,6 +285,9 @@ export function spawnRpcSession(launch: RpcLaunchOptions): ChildProcess {
         ? ['-e', `PI_SKILL_ALLOW=${skillAllow}`]
         : []),
       ...(options.autonomous ? ['-e', 'PI_REFINE_AUTONOMOUS=1'] : []),
+      ...(pushGuardExtensionPath() !== null
+        ? ['-e', `PI_PUSH_GUARD_PATH=${pushGuardExtensionPath()}`]
+        : []),
       launch.containerName,
       launch.piCommand,
       ...launch.piArgs,

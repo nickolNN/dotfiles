@@ -10,6 +10,8 @@ interface AutoScrollBoxProps {
   children: ReactNode;
   className?: string;
   scrollKey?: unknown;
+  footer?: ReactNode;
+  footerClassName?: string;
 }
 
 const AT_BOTTOM_PX = 16;
@@ -18,6 +20,8 @@ export default function AutoScrollBox({
   children,
   className,
   scrollKey,
+  footer,
+  footerClassName,
 }: AutoScrollBoxProps) {
   const ref = useRef<HTMLDivElement | null>(null);
   const liveRef = useRef(true);
@@ -95,6 +99,33 @@ export default function AutoScrollBox({
     };
   }, []);
 
+  const liveButton = (position: string) => (
+    <button
+      type="button"
+      data-testid="scroll-to-bottom"
+      data-live={live ? 'true' : 'false'}
+      aria-label={
+        live
+          ? 'Авто-прокрутка включена'
+          : 'Прокрутить вниз и включить авто-прокрутку'
+      }
+      aria-pressed={live}
+      title={
+        live
+          ? 'Авто-прокрутка включена — крутаните вверх чтобы поставить на паузу'
+          : 'Прокрутить вниз (новые события ниже)'
+      }
+      onClick={scrollToBottom}
+      className={`${position} z-10 border px-2 py-1 text-[10px] uppercase tracking-wider transition-base${
+        live
+          ? ' border-[#00FF41] bg-[#003B00] text-[#00FF41] shadow-[0_0_8px_rgba(0,255,65,0.5)]'
+          : ' border-[#008F11]/50 bg-[#000200]/70 text-[#00FF41]/40 hover:text-[#00FF41]'
+      }`}
+    >
+      {live ? '● live' : '▼ live'}
+    </button>
+  );
+
   return (
     <div className="relative">
       <div
@@ -108,30 +139,14 @@ export default function AutoScrollBox({
       >
         {children}
       </div>
-      <button
-        type="button"
-        data-testid="scroll-to-bottom"
-        data-live={live ? 'true' : 'false'}
-        aria-label={
-          live
-            ? 'Авто-прокрутка включена'
-            : 'Прокрутить вниз и включить авто-прокрутку'
-        }
-        aria-pressed={live}
-        title={
-          live
-            ? 'Авто-прокрутка включена — крутаните вверх чтобы поставить на паузу'
-            : 'Прокрутить вниз (новые события ниже)'
-        }
-        onClick={scrollToBottom}
-        className={`absolute bottom-2 right-2 z-10 border px-2 py-1 text-[10px] uppercase tracking-wider transition-base${
-          live
-            ? ' border-[#00FF41] bg-[#003B00] text-[#00FF41] shadow-[0_0_8px_rgba(0,255,65,0.5)]'
-            : ' border-[#008F11]/50 bg-[#000200]/70 text-[#00FF41]/40 hover:text-[#00FF41]'
-        }`}
-      >
-        {live ? '● live' : '▼ live'}
-      </button>
+      {footer != null ? (
+        <div className={`relative ${footerClassName ?? ''}`}>
+          {footer}
+          {liveButton('absolute right-2 top-1/2 -translate-y-1/2')}
+        </div>
+      ) : (
+        liveButton('absolute bottom-2 right-2')
+      )}
     </div>
   );
 }

@@ -38,8 +38,9 @@ other, and say in the narrative that the axes were not isolated this round.
    quotes the requirement it misses and says what the code does instead.
 2. **Standards.** Does it follow the rules this repository wrote for itself?
    They are files, and you read them before judging: `CODING_STANDARDS.md`,
-   `CONTRIBUTING.md`, `AGENTS.md`, the rule files under `docs/`, and
-   `docs/REVIEW-EXCEPTIONS.md` (below). Where the repository documents a rule,
+   `CONTRIBUTING.md`, `AGENTS.md`, `docs/REVIEW-EXCEPTIONS.md` (below), and the
+   `docs/DESIGN-NOTES.md` sections that own the area the change touches — not the
+   whole docs corpus. `docs/FEATURES.md` is a behaviour map, not a rule file. Where the repository documents a rule,
    that rule wins over your taste — and over the smell list below. A standards
    finding names the rule it breaks. This file also outranks any skill you have
    loaded: a skill's taste never raises a finding above the ceiling set here.

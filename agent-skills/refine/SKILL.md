@@ -24,21 +24,10 @@ The interview follows the **`grilling`** skill's protocol: it fixes the shape
 user", and the stopping condition (empty frontier). Only what the original
 cannot know is written here.
 
-Adaptation to the pipeline: there is no chat round — there is the **`round`**
-tool, one call per ROUND; the call blocks the turn until the user answers the
-whole round and returns their text. It opens one editable dialog pre-filled with
-the round and your recommended answers (the `editor` dialog the UI already
-renders), so the frontier is walked one round at a time, exactly as grilling
-formats it:
-
-```json
-{ "title": "...", "body": "❓ **Q1** …\n➡️ …\n\n❓ **Q2** …\n➡️ …" }
-```
-
-The user edits in answers, or submits unchanged to accept every recommendation.
-For a single discrete-choice follow-up the **`question`** tool
-(`{ question, options }`, two to five concrete options, recommended first) is
-still available.
+Adaptation to the pipeline: there is no chat round — the interview reaches the
+user through the **`round`** tool. The round/question mechanics (args, blocking,
+the dialog, single follow-ups via `question`) are defined once, in
+`prompts/step-refine.md` §2.
 
 ## Step input
 
@@ -66,14 +55,10 @@ What goes into `execution` and the worker limits is defined by the step prompt
 
 ## Boundaries
 
-The sizing axes, the `single`-versus-`stages` rule, the ownership map and the
-"what, never how" boundary are stated once, in `prompts/step-refine.md`. What
-this adapter adds is what that prompt cannot know:
+The sizing axes, the `single`-versus-`stages` rule, the ownership map, the
+orientation budget and the "what, never how" boundary are stated once, in
+`prompts/step-refine.md` (§1, §1a, §3). What this adapter adds:
 
-- read code only far enough to name the area that owns the work and to check
-  whether the capability already exists — opened a file to work out the edit
-  itself, and you have left the step;
-- judge the size before writing anything;
 - decisions go to the user as a question, facts you check in the code yourself;
 - no code, no commit — resolve implements, `pr` publishes;
 - review and test work belongs to those steps when they are in

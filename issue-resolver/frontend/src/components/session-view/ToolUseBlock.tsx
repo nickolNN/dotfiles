@@ -2,8 +2,8 @@ import { useMemo, useState } from 'react';
 import type { DelegationProgress } from '@issue-resolver/shared';
 import CollapsibleHead from './CollapsibleHead';
 import DelegationBlock from './DelegationBlock';
-import { prettyJsonValue } from '../../lib/json';
 import { formatToolDuration } from './format';
+import { toolCallBody, toolCallLabel } from './tool-summary';
 import { ToolStatus } from './types';
 
 export default function ToolUseBlock({
@@ -24,7 +24,8 @@ export default function ToolUseBlock({
   isError: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const argsText = useMemo(() => prettyJsonValue(args), [args]);
+  const argsText = useMemo(() => toolCallBody(toolName, args), [toolName, args]);
+  const label = useMemo(() => toolCallLabel(toolName, args), [toolName, args]);
   const duration = formatToolDuration(durationMs);
 
   return (
@@ -38,7 +39,7 @@ export default function ToolUseBlock({
         onToggle={() => setOpen((value) => !value)}
         icon="⚙"
         toolName={toolName}
-        label="arguments"
+        label={label}
       />
       <div
         data-testid={`tool-status-${toolName}`}

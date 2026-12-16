@@ -15,6 +15,7 @@ export interface MrCreateInput {
 export interface MrCreateResult {
   mrUrl: string;
   id: string;
+  baseBranch?: string;
 }
 
 export interface MrUpdateInput {
@@ -43,7 +44,7 @@ export interface MrFetchCommentsInput {
 export interface MrFindInput {
   repositoryUrl: string;
   headBranch: string;
-  baseBranch: string;
+  baseBranch?: string;
   token: string;
   source: MrSource;
 }

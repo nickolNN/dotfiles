@@ -8,7 +8,7 @@ import {
 } from '@issue-resolver/shared';
 import { ContentStream } from './rpc-content-stream';
 import { noticeEvent } from './agent-session';
-import { mapStatelessEvent, mapUiRequest } from './rpc-event-map';
+import { mapStatelessEvent, mapUiRequest, uiStateSlot } from './rpc-event-map';
 import {
   answerModelOf,
   normalizeCost,
@@ -34,6 +34,7 @@ export class RpcSessionParser {
   private readonly text: ContentStream;
   private readonly thinking: ContentStream;
   private readonly collected: SessionEvent[] = [];
+  private readonly uiStateSlots = new Map<string, number>();
   private statsValue: SessionStats | null = null;
   private modelValue: string | null = null;
   private assistantReplySeen = false;
@@ -269,7 +270,14 @@ export class RpcSessionParser {
   }
 
   private push(event: SessionEvent): void {
-    this.collected.push(event);
+    const slot = uiStateSlot(event);
+    const at = slot === null ? undefined : this.uiStateSlots.get(slot);
+    if (at === undefined) {
+      if (slot !== null) this.uiStateSlots.set(slot, this.collected.length);
+      this.collected.push(event);
+    } else {
+      this.collected[at] = event;
+    }
     this.handler.onEvent?.(event);
   }
 }

@@ -83,8 +83,11 @@ export async function publishPrResult(
     description: string;
   }[],
 ): Promise<PrPublishOutcome> {
-  const baseBranchByUrl = new Map(
-    input.repositories.map((repo) => [repo.repository_url, repo.base_branch]),
+  const defaultBranchByUrl = new Map(
+    input.repositories.map((repo) => [
+      repo.repository_url,
+      repo.default_branch ?? null,
+    ]),
   );
   const createMrByUrl = new Map(
     input.repositories.map((repo) => [
@@ -129,12 +132,21 @@ export async function publishPrResult(
       fileDescription || repoOverride?.description || description;
     let phase = 'commit/push';
     try {
+      const source = detectGitHost(workspace.repoUrl);
+      const taskBranch = workspace.branch;
+      const openByHead = await deps.mr.findOpenMr({
+        repositoryUrl: workspace.repoUrl,
+        headBranch: taskBranch,
+        token: input.mrToken ?? '',
+        source,
+      });
       const baseBranch =
-        baseBranchByUrl.get(workspace.repoUrl) ?? workspace.branch;
+        openByHead?.baseBranch ??
+        defaultBranchByUrl.get(workspace.repoUrl) ??
+        taskBranch;
       const featureBranch =
-        workspace.branch.startsWith('feature/') &&
-        workspace.branch !== baseBranch
-          ? workspace.branch
+        taskBranch !== baseBranch
+          ? taskBranch
           : featureBranchName(input.issue.title, input.issue.id);
       const commit = await deps.git.commitAndPush({
         repoPath: workspace.path,
@@ -153,16 +165,17 @@ export async function publishPrResult(
       );
 
       phase = 'MR';
-      const source = detectGitHost(workspace.repoUrl);
 
-      const existing = await deps.mr.findOpenMr({
-        repositoryUrl: workspace.repoUrl,
-        baseBranch:
-          baseBranchByUrl.get(workspace.repoUrl) ?? workspace.branch,
-        headBranch: featureBranch,
-        token: input.mrToken ?? '',
-        source,
-      });
+      const existing =
+        featureBranch === taskBranch
+          ? openByHead
+          : await deps.mr.findOpenMr({
+              repositoryUrl: workspace.repoUrl,
+              baseBranch,
+              headBranch: featureBranch,
+              token: input.mrToken ?? '',
+              source,
+            });
 
       let mrResult: { mrUrl: string; id: string };
       if (existing) {
@@ -209,8 +222,7 @@ export async function publishPrResult(
       } else {
         mrResult = await deps.mr.createMr({
           repositoryUrl: workspace.repoUrl,
-          baseBranch:
-            baseBranchByUrl.get(workspace.repoUrl) ?? workspace.branch,
+          baseBranch,
           headBranch: featureBranch,
           title: repoTitle,
           description: repoDescription,

@@ -4,6 +4,7 @@ import AgentMarkdown from "../../components/AgentMarkdown";
 import ModalShell, { ModalLayout } from "../../components/ModalShell";
 import SessionStatsBar from "../../components/SessionStatsBar";
 import SessionView from "../../components/SessionView";
+import { analyzeEvents } from "../../components/session-view/analyze";
 import StepReportView from "../../components/StepReportView";
 import AgentComposer from "./AgentComposer";
 import { stepStatusColor } from "../../theme";
@@ -129,6 +130,7 @@ export default function StepLogModal({
       <SessionStatsBar
         events={target.events}
         stats={target.stats}
+        statuses={analyzeEvents(target.events).info.statuses}
         className="shrink-0 border-t border-[#008F11] px-2 py-2 sm:px-4"
       />
     </ModalShell>

@@ -17,6 +17,13 @@ against the task, the brief and the reviewer context below. Your method is
 
 {{VERIFICATION_MODE}}
 
+## Match the review to the change class
+
+Resolve's report names the actual `changeClass`. `docs` — the change set is
+documentation: a targeted prose review against the task and the code it
+describes (accuracy, completeness, terminology, broken links), not a
+source-code audit. `code` or an absent class — the source review below.
+
 ## Every defect, one round
 
 Produce the COMPLETE list for this round's scope, not its first item. The list
@@ -88,9 +95,10 @@ say so plainly instead of demanding a suite the project does not have.
 
 `pass` when no `critical` or `major` finding remains; `fail` when one does —
 with every defect this round found in `findings`, each with `file:line` and what
-is wrong. Nothing to review (no change set, code inaccessible) or a goal this
-run cannot reach is a `fail` with a `critical` finding naming it. The ladder
-itself is in `Severity` below.
+is wrong. An empty change set is a legitimate outcome: `pass` with summary
+'no change needed'. Code inaccessible or a goal this run cannot reach is a
+`fail` with a `critical` finding naming it. The ladder itself is in `Severity`
+below.
 
 Report the verdict as the output contract below describes.
 

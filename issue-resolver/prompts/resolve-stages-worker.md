@@ -34,12 +34,14 @@ at the working-folder root.
 - Verify your OWN change in the order the tools fail: typecheck, lint with autofix
   on the files you touched, then the tests covering those files — named test files
   or the runner's related-test selection (the ladder is in the container toolchain
-  rules).
-  The full suite is the `test` step's: it runs it once, while N workers running it
-  at once is N× the wait on a shared machine. Add the running app when your part is
-  user-visible.
-- Leave your change uncommitted in the working copy. Commit/push are FORBIDDEN —
-  the backend publishes after the pipeline.
+  rules). How far you go is set by the downstream block below: with a `test` step
+  in the pipeline the full suite is its work, not yours (N workers running it at
+  once is N× the wait on a shared machine); without one, your check is part of the
+  final gate. Add the running app when your part is user-visible and no later step
+  drives it.
+- Leave your change in the working copy — the backend publishes after the
+  pipeline. Push is FORBIDDEN and blocked mechanically for every agent;
+  committing is allowed.
 
 {{DOWNSTREAM_AWARENESS}}
 

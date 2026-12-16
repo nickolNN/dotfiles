@@ -21,11 +21,9 @@ writes `.issue-step-result.json` at the working-folder root and ends the run
 `output-publishing.md`, `output-artifact-style.md`). It takes no path, so the verdict cannot be placed
 inside a clone, and the run stops at submission rather than drifting on afterwards.
 The engine reads the file after the step and maps
-`pass → success`, `fail → failed`. `blocked → needs_input` is **refine's alone**:
-only the planning step may stop for a user decision; every other step's
-`blocked` is normalized to `failed` (`resolveStepReport` in
-`backend/src/workflow/iteration/step-completion.ts`) so it routes back to
-development, never to a silent user park. The file counts only
+`pass → success`, `fail → failed`; `blocked → needs_input` is refine's alone —
+every other step's `blocked` becomes `failed` and routes back to development
+(see DESIGN-NOTES §10). The file counts only
 when it was written **during** the step — the engine snapshots the candidates'
 mtime before the run, so an untouched file is the previous step's verdict. A copy
 left inside a repository clone is read as a fallback and logged as a warning.
@@ -46,6 +44,14 @@ and the re-plan; when blockers remain after the budget the iteration ends
 terminal `failed` with a diagnosis — it never parks for a human.
 `{{ATTEMPT_LIMIT}}` and `{{VERIFICATION_MODE}}` carry the number and the round
 into the prompts, so no limit is written as a literal in markdown.
+
+**Change-class gating.** Which downstream steps run is decided by resolve's
+actual `changeClass`, not by the plan's expectation: a skipped step never
+spawns an agent, and an empty diff is a legitimate pass. The test step is the
+verification gate — the regression suite once, then the plan's acceptance
+criteria and resolve's reported scenarios in the running app. The invariant
+and its owning code (`changeClassSkips`, the runner skip loop,
+`StepReport.changeClass`): DESIGN-NOTES §2.
 
 **Autonomy after refine.** The human's only touchpoint is the interactive refine
 (grilling); after it the pipeline runs to a terminal state on its own. A
@@ -81,33 +87,18 @@ report — the verdict file itself is written by `step_result`; inspection comma
 (`git status|diff|log|show|blame`, `cat|grep|sed -n|find|ls|wc|jq`) pass. A
 blocked call comes back to the agent with the reason, so a round cannot
 "verify by running" a suite or a build: anything only running can show belongs
-to `test`. The ways around the first-word check are closed too: running a file
-(`./scripts/check.sh`), redirecting
-into anything but `/dev/null` or `/tmp`, and git config injection (`git -c`,
-`!` alias). Command substitution is judged by its inner command and its position, not
-banned outright: `FILES=$(git diff --name-only HEAD | grep -E '\.(ts|tsx)$') && npx eslint $FILES`
-is inspection in assignment position and passes, while `$(npm test)`, a nested
-substitution, process substitution (`<(…)`) and a substitution in command-head
-position stay blocked — head position would reopen the first-word bypass
-(`$(echo npm) test`). The blanket ban made a legal file list cost two turns. Segments are split on `;`/`|`/`&&` outside quotes only, so a grep
-alternation such as `grep -E "a|utils/words"` is read as one command instead of
-a script to run — quoting, not cosmetics: five of six blocks in the first two
-live reviews were that false positive.
+to `test`. The ways around the first-word check are closed, and allowance is by
+resolved target, not by runner — `npm run lint` is refused (see DESIGN-NOTES
+§9).
 The tree must come out of the step unchanged, so the mutating file commands
 (`rm`, `mv`, `cp`, `touch`, `tee`, `sed -i`) are blocked for the same reason as
 `--fix` — unless every target they name is in `/tmp` or `/dev/null`, which is
 scratch, not the tree.
-Static analysis is the one execution the step keeps: the linters (`eslint`,
-`stylelint`, `prettier --check`, `biome check`, `dprint check`, `ruff`, `mypy`,
-`shellcheck`, `tsc --noEmit`) run directly or through `npx` / `pnpm exec`, but
-never with a writing flag — `--fix`, `--write`, `fmt` are blocked, because a
-review that edits the code it judges destroys its own subject (`--fix-dry-run`
-passes: it writes nothing). Allowance is by resolved target, not by runner:
-`npx eslint` is fine, `npx vitest` is not, `tsc` only with `--noEmit`, and
-`npm run lint` is refused — a script name proves nothing about what the script
-runs. A missing extension file is a refusal, not a warning: the spawn throws
-rather than run an unguarded review. The prompt states the same ban list, but
-the gate is the extension — prose alone lost to an available `bash`.
+Static analysis is the one execution the step keeps: linters and `tsc --noEmit`,
+directly or through `npx` / `pnpm exec`, never with a writing flag. A missing
+extension file is a refusal, not a warning: the spawn throws rather than run an
+unguarded review. The prompt states the same ban list, but the gate is the
+extension.
 
 **Two axes, one verdict.** The review reads its own repository's rules before
 judging: `CODING_STANDARDS.md`, `CONTRIBUTING.md`, `AGENTS.md`, the rule files
@@ -118,18 +109,26 @@ second, and only feedback a machine does not already produce is filed. The
 smell vocabulary (the twelve Fowler heuristics) is a judgement call, capped at
 `minor`, so a standards pass never sends the change back on its own.
 
-**A step does not inherit the checkout's own pi.** Every spawn carries
-`--no-approve` (`sessionArgs` in `backend/src/pi/rpc-spawn.ts`): RPC mode has no
-trust prompt, so an unattended step would otherwise follow `defaultProjectTrust`
-or the saved decision for that folder, and a checkout the human once trusted in
-their own pi would load *that repository's* `.pi/extensions`,
-`.pi/settings.json` and `.pi/mcp.json` into the run, ahead of our guard. Global
-settings, our `-e` extensions and `AGENTS.md` context files are untouched —
-trust gates project-local resources only. MCP servers stay available to every
+**A step trusts its working folder, and the checkout's own pi stays out of
+reach.** Every spawn carries `--approve` (`sessionArgs` in
+`backend/src/pi/rpc-spawn.ts`). A step's cwd is the engine-owned issue workspace,
+never a repository checkout: pi reads project resources from `cwd/.pi/*` and
+`.agents/skills` of its ancestors only, and the repositories sit *inside* that
+folder as subdirectories, so their `.pi/extensions`, `.pi/settings.json` and
+`.pi/mcp.json` never load. RPC mode has no trust prompt, so the flag makes the
+decision explicit instead of inherited from `defaultProjectTrust` or a folder the
+human once trusted in their own pi. Trust is also what pi-lens reads: under
+`--no-approve` every step ran `untrusted` and pi-lens said so in the transcript
+("pi has not trusted this project"), refusing catalog LSP spawns, project PATH
+entries, project linters/formatters and tool installs. `--approve` restores them;
+the banner has no separate switch. Isolation is held by the guard extensions,
+`PI_SUBAGENT_SCOPE=user`, `PI_SKILL_ALLOW` and `PI_OFFLINE=1`. Global settings, our
+`-e` extensions and `AGENTS.md` context files are untouched either way — trust
+gates project-local resources only. MCP servers stay available to every
 step: the prompts promise `web-search`, and pi's `--tools` allowlist keeps MCP
 tools anyway, so a read-only step is held by the guard's tool-name patterns
 (`mcp__chrome_devtools__*` and friends), not by a spawn flag. The model probe
-refuses the same resources and additionally keeps MCP off — it only lists
+refuses project resources and additionally keeps MCP off — it only lists
 models, so nothing it answers depends on a server (`PROBE_ARGS` in
 `backend/src/pi/models-probe.ts`).
 
@@ -141,21 +140,16 @@ allowlist (`STEP_SKILLS`): refine gets `refine`, `grilling`, `codebase-design`,
 `verification-before-completion`, `diagnosing-bugs`; report `artifact-style`,
 `glyph`; devops `container-environment`; pr none, because its skill is injected
 verbatim. Refine, resolve, review and test also get the two `pi-lens-*` skills,
-but the habit comes from the injected `prompts/lens.md`, not from them: the tools
-were always present and went unused in every one of 263 pipeline sessions while
-`bash` ran 12,148 times. Two facts the fragment now states instead of assuming:
+but the habit comes from the injected `prompts/lens.md`, not from them. Two
+facts the fragment states:
 a cold index answers `available: false` and starts a background build (retry
 once, do not walk away to grep), and devops warms it with one `project_report`
 before the steps that navigate. The verification ladder the lenses sit beside —
 typecheck, lint with autofix, the tests covering your files — is container-wide
-context (`CONTAINER_AGENTS.md` → `/home/agent/AGENTS.md`), not a per-step copy. Anything else a step does not see, and `pr` shows what
-that saves: the full advertised set costs ~10.5 KB of system prompt in every
-session. Resolve's TDD obligation is not left to that allowlist — it is injected
+context (`CONTAINER_AGENTS.md` → `/home/agent/AGENTS.md`), not a per-step copy. Anything else a step does not see. Resolve's TDD obligation is not left to that allowlist — it is injected
 text (`prompts/resolve-tdd.md`). Staged resolve hands the same allowlist and the
 same `skillRouting` trigger block to every agent it spawns — workers, stage
-coordinators and the final lead (`staged-resolve/agents.ts`, `stage-prompt.ts`);
-before that they spawned with discovery unbounded and no triggers, and across
-75 recorded worker sessions the only skill ever called was `agent-browser`.
+coordinators and the final lead (`staged-resolve/agents.ts`, `stage-prompt.ts`).
 Staged agents also read the same `lens.md`, `resolve-tdd.md` and
 `browser-driving-brief.md` fragments as a single-mode resolve, and devops gets its
 own routing block in `loadDevOpsPrompt` plus the same brief driving fragment.
@@ -166,21 +160,16 @@ rules reach a child when its own tool selection allows a browser
 (`childDrivesBrowser`), not by role name.
 
 **Skills are called, not opened.** Pi ships skills as name + description + a
-file path and tells the model to `read` the file "when the task matches". Nobody
-does: across 451 recorded sessions a skill file was opened in 16 % of them, and
-in 61 % of those the skill had been named in the user's message. So the harness
-gets the missing piece as an extension — `~/.pi/agent/extensions/skill-tool.ts`
+file path and tells the model to `read` the file "when the task matches"; a step
+does not open it on its own. So the harness gets the missing piece as an
+extension — `~/.pi/agent/extensions/skill-tool.ts`
 registers a `skill({ id })` tool, the shape OpenCode/Kilo use and Claude Code has
 as `Skill`: its description enumerates the skills, an id the user named counts as
 valid, the returned text carries the skill directory, and a skill already loaded
 is not pasted twice. The pipeline bounds it the same way it bounds `--skill`:
-`PI_SKILL_ALLOW` (built by `skillAllowList` in `backend/src/pi/rpc-spawn.ts`
-from the step's own allowlist) makes a step advertise exactly its own set, and
-`pr`, with an empty set, sees no skills at all. The limit is enforced, not just
-advertised: while `PI_SKILL_ALLOW` is set the extension blocks a tool call whose
-arguments name `…/skills/<id>/` for an id off the list. The block exists
-because a resolve step once read a skill off the list by path; the clause is
-enforced, not hypothetical.
+`PI_SKILL_ALLOW` makes a step advertise exactly its own set, and `pr`, with an
+empty set, sees no skills at all. The limit is enforced, not just advertised
+(see DESIGN-NOTES §9).
 
 **Skills say when to call them.** Each allowlisted skill has a routing line
 (`backend/src/workflow/prompts/skill-routing.ts`), placed **before the step
@@ -271,11 +260,9 @@ start script is never cached, because it lives on the disk of one clone. Both
 files are infrastructure: `prepareIssueWorkspace` adds them to
 `.git/info/exclude` so the `pr` step cannot ship them.
 
-**Port contract.** `allocateDevPort` gives the issue one entry port from
-`5100–5299`, held by the process that allocates it: each process works inside a 25-port
-window of that range, chosen from its pid, and `ISSUE_RESOLVER_PORT_RANGE_START` /
-`_END` move the window when the default one collides with something already listening.
-An exhausted window says so with the numbers an operator needs — window, slot, managed
+**Port contract.** `allocateDevPort` gives the issue one entry port from the
+managed range, held by the process that allocates it (the range and the per-pid
+window: see DESIGN-NOTES §9). An exhausted window says so with the numbers an operator needs — window, slot, managed
 range, and how much of it belongs to live tasks — and the server logs the chosen window at
 startup. Stored on `issues.dev_server_port`, while `issues.dev_server_pid`
 records the process it started. The same number goes to every repository
@@ -333,8 +320,8 @@ limit.
 - A malformed plan (bad `index`, `executors < 1`, a `decomposition` count that
   differs from `executors`, top-level executors on a staged plan, an unknown
   mode) is not executed and not silently reshaped: `refine` re-runs with the
-  specific reason from `executionPlanProblem`, spending its own self-retry
-  budget; when that is gone the iteration fails and `resolve` never starts.
+  specific reason; when its retry budget is gone the iteration fails and
+  `resolve` never starts (see DESIGN-NOTES §7).
 - Stage outcomes live in `.issue-stage-<i>.json` (workers:
   `.issue-stage-<i>-worker-<w>.json`) and survive a restart only inside one
   iteration and one plan — `runStagedResolve` writes `.issue-stage-manifest.json`
@@ -587,13 +574,9 @@ with the answer as feedback, reloading `plan.md` and the refine execution plan.
 
 **Rounds.** The refine step asks a whole grilling round through the `round`
 extension tool (`backend/src/pi/round-extension.ts`, loaded for refine via
-`roundStep`), which rides the `editor` dialog: one pre-filled editable round, one
-answer. pi's own `question` tool is select-only and the `extension_ui_request`
-union has no batch method, so a round is carried as editor text rather than a new
-wire method. The frontend parses the grilling round (`round-format.ts`) into one
-reply textarea per question, each pre-filled with its recommendation; submitting
-unchanged accepts every recommendation and the answers return keyed by question
-(`Q1: …`). A non-round `editor` request still renders a single textarea.
+`roundStep`): one pre-filled editable round, one answer, returned keyed by
+question (`Q1: …`); a non-round `editor` request renders a single textarea (see
+DESIGN-NOTES §3).
 
 **Abort** always answers `ok`: it cancels the live step or, with no session,
 drives the iteration to terminal `cancelled`.
@@ -601,13 +584,26 @@ drives the iteration to terminal `cancelled`.
 ## Publishing
 
 For every repository marked `create MR`, a successful `pr` step commits the whole
-working copy as one squashed commit `feat: <task title>` on a feature branch
-(`feature/<slug>-<suffix>`, stable across iterations of the task), pushes it and
-opens the MR `head = feature → base = <base branch>` with the title and
-description from the step result — one `merge_requests[]` entry per repository,
-matched by `repository_url`. If an MR already exists for that branch, the engine
-pushes the updated commit and refreshes its text (best effort: a failure is
-logged, never fatal). The commit uses an explicit identity
+working copy as one squashed commit `feat: <task title>`, pushes it and opens or
+refreshes the MR with the title and description from the step result — one
+`merge_requests[]` entry per repository, matched by `repository_url`.
+
+The branch pushed is the task's own branch (`issue_repositories.branch_name` —
+the one the checkout works on). The target is the base of the MR already open for
+that branch: `findOpenMr` searches by head alone and returns the base it found.
+With no MR open yet the target is `repositories.default_branch`. Only when the
+task branch IS the target (nothing to merge) does the engine publish a generated
+`feature/<slug>-<suffix>` branch instead. The squash is taken against
+`origin/<target>`, so the MR carries the whole task, not one iteration. An
+existing MR is refreshed in place (best effort: a failure is logged, never
+fatal); a new one is opened `head = pushed branch → base = target`.
+
+Pushing is the engine's alone: a guard blocks `git push` for every step and
+every subagent child; committing, tagging, building, testing and MR reads are
+not blocked (see DESIGN-NOTES §17). A brief that orders a step to push is a plan
+defect the refine gate rejects (`engineOwnedPlanProblem`).
+
+The commit uses an explicit identity
 (`GIT_AUTHOR_NAME`/`GIT_AUTHOR_EMAIL`, default
 `issue-resolver <issue-resolver@localhost>`), because the container has no git
 config. Everything is published only when a `pr` step exists and passed; a
@@ -664,9 +660,8 @@ The artifacts modal (`components/ArtifactsModal.tsx`) is a tree, not a flat list
 folders collapse and each row carries the file count and byte total of its subtree,
 a search box filters by path substring (every word must appear somewhere in the
 path) and auto-expands what it matched, and the folder of the selected file stays
-open when the search is cleared. Root folders come before root files because a real
-workspace held 2531 files with 126 of them loose at the root. «развернуть всё»
-renders all 2531 rows without a perceptible stall.
+open when the search is cleared. Root folders come before root files, and
+«развернуть всё» renders every row without a perceptible stall.
 
 The inline attachment lists (`components/IssueFilesList.tsx`, under the task
 header and in every iteration card) carry the same idea in one line: a filter box
@@ -677,11 +672,9 @@ matches the file name and its path, case-insensitively, shows `N из M`, and sa
 
 A finished run is hydrated once per `(runId, updatedAt)`, not on every poll: the
 key lives in `hydrateLaggingRun`, is marked when the fetch starts and released if
-it fails, and is cleared when the panel resets. Measured on an open task page:
-~8.2 MB/min of run JSON became zero, with the 4 s status cadence unchanged and the
-expanded log identical. Workspace preparation repaints the task when it finishes
-(`ready` or `error`), because the transfer creates the task folder before the
-first byte and a single save-triggered refetch used to race it.
+it fails, and is cleared when the panel resets. Workspace preparation repaints
+the task when it finishes (`ready` or `error`), because the transfer creates the
+task folder before the first byte.
 
 The repositories editor is two files — `RepositoriesEditModal.tsx` (frame) and
 `RepositoriesEditor.tsx` (rows) — with pure helpers in `task-detail/format.ts` and

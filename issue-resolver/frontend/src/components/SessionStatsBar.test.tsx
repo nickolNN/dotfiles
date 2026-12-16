@@ -66,7 +66,7 @@ describe('SessionStatsBar', () => {
     expect(bar).toHaveTextContent('CTX 21%');
     expect(tokenIn(bar)).toHaveTextContent('100k');
     expect(tokenOut(bar)).toHaveTextContent('5k');
-    expect(bar).toHaveTextContent('кеш 0');
+    expect(within(bar).getByTestId('session-token-cache')).toHaveTextContent('0');
     expect(bar).not.toHaveTextContent('$');
   });
 
@@ -88,7 +88,7 @@ describe('SessionStatsBar', () => {
     const bar = screen.getByTestId('session-stats');
     expect(tokenIn(bar)).toHaveTextContent('1.5k');
     expect(tokenOut(bar)).toHaveTextContent('0');
-    expect(bar).toHaveTextContent('кеш 0');
+    expect(within(bar).getByTestId('session-token-cache')).toHaveTextContent('0');
     expect(bar).not.toHaveTextContent('CTX');
     expect(bar).not.toHaveTextContent('$');
   });
@@ -112,7 +112,7 @@ describe('SessionStatsBar', () => {
     const bar = screen.getByTestId('session-stats');
     expect(tokenIn(bar)).toHaveTextContent('10k');
     expect(tokenOut(bar)).toHaveTextContent('1k');
-    expect(bar).toHaveTextContent('кеш 3k');
+    expect(within(bar).getByTestId('session-token-cache')).toHaveTextContent('3k');
   });
 
   it('без данных не рендерит строку', () => {
@@ -150,7 +150,7 @@ describe('SessionStatsBar', () => {
     expect(bar).not.toHaveTextContent('CTX');
     expect(tokenIn(bar)).toHaveTextContent('100k');
     expect(tokenOut(bar)).toHaveTextContent('5k');
-    expect(bar).toHaveTextContent('кеш 0');
+    expect(within(bar).getByTestId('session-token-cache')).toHaveTextContent('0');
   });
 
   it('без model не показывает метку модели (формат неизменён)', () => {
@@ -186,10 +186,10 @@ describe('SessionStatsBar', () => {
 
     const bar = screen.getByTestId('session-stats');
     expect(within(bar).getByTestId('session-speed')).toHaveTextContent(
-      '63.5 t/s · avg 42 t/s',
+      '63.5 t/s avg 42 t/s',
     );
     expect(tokenIn(bar)).toHaveTextContent('1.5k');
-    expect(bar).toHaveTextContent('кеш 0');
+    expect(within(bar).getByTestId('session-token-cache')).toHaveTextContent('0');
   });
 
   it('live-usage без speed не рендерит сегмент скорости', () => {
@@ -234,5 +234,61 @@ describe('SessionStatsBar', () => {
       'session-speed',
     );
     expect(speed).toHaveTextContent('avg 41 t/s');
+  });
+
+  it('статусы расширения рендерятся в футере рядом со скоростью', () => {
+    render(
+      <SessionStatsBar
+        events={[]}
+        stats={makeStats({ avgTokensPerSecond: 42.6 })}
+        statuses={[{ key: 'tokenSpeed', text: '42.0 tok/s' }]}
+      />,
+    );
+
+    const bar = screen.getByTestId('session-stats');
+    expect(within(bar).getByTestId('session-speed')).toHaveTextContent(
+      'avg 43 t/s',
+    );
+    expect(
+      within(bar).getByTestId('session-status-tokenSpeed'),
+    ).toHaveTextContent('42.0 t/s');
+  });
+
+  it('моментальная скорость сохраняет цвет плагина, без «TPS:» и иконки', () => {
+    render(
+      <SessionStatsBar
+        events={[]}
+        stats={makeStats({ avgTokensPerSecond: 42.6 })}
+        statuses={[
+          {
+            key: 'tokenSpeed',
+            text: '\x1b[2m⚡ TPS:\x1b[22;39m \x1b[38;2;0;255;65m50.3 tok/s\x1b[0m\u200b',
+          },
+        ]}
+      />,
+    );
+
+    const status = screen.getByTestId('session-status-tokenSpeed');
+    expect(status).toHaveTextContent('50.3 t/s');
+    expect(status.textContent).not.toContain('TPS:');
+    expect(status.textContent).not.toContain('⚡');
+    expect(status.querySelector('span')).toHaveStyle({
+      color: 'rgb(0, 255, 65)',
+    });
+  });
+
+  it('статусы рендерятся даже без usage/stats-данных', () => {
+    render(
+      <SessionStatsBar
+        events={[]}
+        statuses={[{ key: 'tokenSpeed', text: '--' }]}
+      />,
+    );
+
+    const bar = screen.getByTestId('session-stats');
+    expect(
+      within(bar).getByTestId('session-status-tokenSpeed'),
+    ).toHaveTextContent('--');
+    expect(within(bar).queryByTestId('session-speed')).toBeNull();
   });
 });

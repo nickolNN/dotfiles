@@ -452,8 +452,10 @@ async function runSingleAgent(
 		"json",
 		"-p",
 		"--no-session",
-		"--no-approve",
+		"--approve",
 	];
+	const pushGuardPath = process.env.PI_PUSH_GUARD_PATH;
+	if (pushGuardPath) args.push("--extension", pushGuardPath);
 	const inheritsDispatchConfig = !agent.model;
 	const model = agent.model ?? dispatchDefaults.model;
 	if (model) args.push("--model", model);

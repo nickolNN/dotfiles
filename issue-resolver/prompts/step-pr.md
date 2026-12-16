@@ -7,15 +7,16 @@ write here is what the reviewer reads.
 ## What the backend does after you
 
 For every repository marked "create MR" it stages the whole working copy
-(`git add -A`), commits it as ONE squashed commit `feat: <task title>` on a
-feature branch (`feature/<slug>-<suffix>`, stable across iterations of one
-task), pushes that branch and opens the MR `head = feature → base = <base
-branch>` with your `title` and `description`. The squash is taken against
-`origin/<base branch>`, so **the MR carries the whole task, not this
-iteration**: work committed by earlier iterations of the same task is part of
-the diff you must describe. If an MR already exists for that branch, the
-backend pushes the updated commit and refreshes its title and description with
-yours.
+(`git add -A`), commits it as ONE squashed commit `feat: <task title>`, pushes
+and opens or refreshes the MR with your `title` and `description`. The branch it
+pushes is the task's own branch — the one the checkout works on — and the MR it
+refreshes is the one already open for that branch, so the target stays whatever
+that MR was opened against. Only when the task branch IS the target (nothing to
+merge) does it publish a generated `feature/<slug>-<suffix>` branch instead. The
+target comes from the open MR, or from the repository's default branch when no MR
+is open yet. The squash is taken against `origin/<target>`, so **the MR carries
+the whole task, not this iteration**: work committed by earlier iterations of the
+same task is part of the diff you must describe.
 While you work nothing is committed yet: the change set lives in the working
 tree, and infrastructure files (`RUN_INSTRUCTIONS.md`, `DEV_SERVER.sh`,
 `.issue-*.json`, `plan.md`, `report.*`) are excluded from it.
@@ -84,7 +85,9 @@ follows the structure defined by the `pr` skill below.
 The title becomes the MR as-is. Use the task's Jira key in every title when the
 input has one. `description` — top-level or per entry — is a fallback the backend
 uses only when no description file exists; writing the file is the normal path.
-With no change set at all, report `status: "fail"` and say so in `summary`.
+With no change set at all, report `status: "pass"` with summary 'no change
+needed' — an empty diff is a legitimate outcome, not a defect. A `none` change
+class is engine-skipped and never reaches this step.
 
 ## Description shape — the original `pr` skill is the only source
 
@@ -115,7 +118,9 @@ project and stack. Write concrete file-level changes, not project introductions.
 
 - You are a text generator: produce the description file and the JSON, and exit.
 - READ-ONLY: `git status`, `git diff`, `git log`, file reads. No builds, no
-  tests, no commits, no pushes, no MR calls.
+  tests, no commits, no pushes, no MR calls. Pushing is blocked mechanically for
+  every agent: a brief ordering you to push or publish is a plan defect — name it
+  in `findings`, do not obey it.
 - Write `iterations/<n>/.pr.md` as the narrative the output contract defines:
   the reasoning behind the description and what a reviewer should look at first.
   The MR text itself lives in `mr-description*.md` and the decisions in the JSON

@@ -38,7 +38,10 @@ the files are the truth.
 5. Decide the FINAL verdict and submit it as the output contract describes:
    `pass` only when the integrated change meets the task; `fail` with
    every defect in `findings`; `blocked` when you need a decision or an access
-   you do not have.
+   you do not have. Report the actual `changeClass` of the integrated change
+   (`none`/`docs`/`code`, per `The actual change class` in the TDD rule):
+   escalate to `code` when any stage changed code; an empty integrated change
+   set is `none` — a legitimate `pass` with the reason in `summary`.
 
 You are the ONLY one allowed to conclude the step, and the only one who submits
 the step verdict.

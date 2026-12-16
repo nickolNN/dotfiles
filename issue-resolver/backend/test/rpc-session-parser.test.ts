@@ -919,13 +919,40 @@ describe('RpcSessionParser', () => {
 
     expect(parser.events()).toEqual([
       { type: 'notice', level: 'warning', message: 'внимание' },
-      { type: 'status', key: 'ext', text: 'работаю' },
       { type: 'status', key: 'ext', text: null },
       { type: 'widget', key: 'w', lines: ['a', 'b'], placement: 'belowEditor' },
       { type: 'widget', key: 'w', lines: null, placement: 'aboveEditor' },
       { type: 'title', title: 'pi - demo' },
       { type: 'editor_text', text: 'заполнено' },
     ]);
+  });
+
+  it('повторный setStatus одного ключа → одна запись в логе, живой поток видит каждую', () => {
+    const live: SessionEvent[] = [];
+    const parser = new RpcSessionParser({ onEvent: (event) => live.push(event) });
+    const repaint = (statusText: string) =>
+      parser.handle({
+        type: 'extension_ui_request',
+        method: 'setStatus',
+        statusKey: 'tps',
+        statusText,
+      });
+
+    repaint('12 tok/s');
+    repaint('31 tok/s');
+    parser.handle({
+      type: 'extension_ui_request',
+      method: 'setStatus',
+      statusKey: 'goal',
+      statusText: 'шаг 2',
+    });
+    repaint('44 tok/s');
+
+    expect(parser.events()).toEqual([
+      { type: 'status', key: 'tps', text: '44 tok/s' },
+      { type: 'status', key: 'goal', text: 'шаг 2' },
+    ]);
+    expect(live.filter((event) => event.type === 'status')).toHaveLength(4);
   });
 
   it('пустые/неизвестные события игнорируются', () => {

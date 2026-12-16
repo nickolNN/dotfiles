@@ -192,12 +192,15 @@ later turn. Minimize what enters context, not just what you print.
   turns are not — maximize parallel calls, one edit burst per
   file.
 - One phase per session; boundary = intent change (design →
-  implementation → verification) or budget hit. Hand off via
-  structured summary (deliverable, decisions, constraints);
-  never drag a session past its turn budget into the next phase.
+  implementation → verification). Hand off via structured summary
+  (deliverable, decisions, constraints) at the boundary; never
+  drag a session into the next phase.
 - Turn = assistant message with tool calls or user-facing
-  decision; near-budget counts are approximate — bias toward
-  handing off earlier. Budgets: coding 40 (stop, re-plan); bug
-  diagnosis 60 (rank hypotheses with evidence); research 100
-  (interim findings, then ask). Budget hit = stop and hand off,
-  never continue in place.
+  decision; near-budget counts are approximate. Budgets: coding
+  40, bug diagnosis 60 (rank hypotheses with evidence), research
+  100 (interim findings, then ask). A budget hit is a signal to
+  compress output and delegate mechanical work, NOT to abandon
+  confirmed scope: an explicitly approved implementation is
+  finished in the same pass (code + tests + docs + verification).
+  Hand off at a phase boundary, never mid-phase; do not re-ask
+  what the user already answered.

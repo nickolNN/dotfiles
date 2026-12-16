@@ -1,4 +1,4 @@
-import type { NormalizedStage, PipelineStep } from '@issue-resolver/shared';
+import type { NormalizedStage, PipelineStep, StepReportScenario } from '@issue-resolver/shared';
 import { DEFAULT_MAX_EXECUTORS, MAX_PIPELINE_ATTEMPTS, REFINED_PLAN_CHAR_LIMIT } from '@issue-resolver/shared';
 import { describe, expect, it } from 'vitest';
 import { STEP_SYSTEM_APPEND, buildStageCoordinatorPrompt, buildStageSoloPrompt, buildStageWorkerPrompt, buildStagedFinalCoordinatorPrompt, buildStepPrompt, previousAttemptFeedback, type PrTarget, type StagePromptInput } from '../src/workflow/prompts';
@@ -23,6 +23,7 @@ const base = {
   workerCount: undefined as number | undefined,
   iterationCount: undefined as number | undefined,
   attempt: undefined as number | undefined,
+  resolveScenarios: undefined as StepReportScenario[] | undefined,
 };
 
 function flat(text: string): string {
@@ -740,11 +741,11 @@ describe('buildStepPrompt', () => {
     expect(text).toContain('Playwright');
   });
 
-  it('refine: resolve — FINAL gate, когда review/test не включены', () => {
+  it('refine: resolve — FINAL gate, когда test не включён', () => {
     const text = prompt('refine', { pipelineSteps: ['refine','resolve'] });
     expect(text).toContain('Enabled pipeline for this run');
-    expect(text).toContain('FINAL verification gate');
-    expect(text).toContain('full self-verification');
+    expect(text).toContain('FINAL');
+    expect(text).toContain('FULL test suite');
   });
 
   it('determinism: same input → same string', () => {
@@ -920,7 +921,7 @@ describe('staged prompts', () => {
     expect(text).toContain('.issue-stage-1-worker-2.json');
     expect(text).not.toContain('.issue-step-result.json');
     expect(text).toContain('the tests covering');
-    expect(text).toContain('Commit/push are FORBIDDEN');
+    expect(text).toContain('Push is FORBIDDEN');
     expect(text).toContain('stage coordinator');
     expect(text).toContain('read their outcome files');
     expect(text).toContain('`codemode` — prefer it over a pile of single calls');
@@ -1182,11 +1183,13 @@ describe('prompt hygiene — роль видит всё, что нужно им�
     expect(text).not.toContain('{{');
   });
 
-  it('test: первая попытка — полная матрица, повторная — сначала прошлые находки', () => {
+  it('test: первая попытка — регрессионный гейт (сюит ONCE), повторная — сначала прошлые находки', () => {
     const first = prompt('test');
 
     expect(first).toContain('verification attempt 1 of');
-    expect(first).toContain('FULL matrix');
+    expect(first).toContain('build and test suite ONCE');
+    expect(first).toContain('regression gate');
+    expect(first).not.toContain('FULL matrix');
     expect(first).not.toContain('re-verification round');
 
     const retry = prompt('test', { attempt: 3 });
@@ -1196,8 +1199,47 @@ describe('prompt hygiene — роль видит всё, что нужно им�
     );
     expect(retry).toContain('re-verification round');
     expect(retry).toContain('previous-step');
-    expect(retry).toContain('only when the round changed executable code');
+    expect(retry).toContain('Re-run the suite and re-check the named findings');
+    expect(flat(retry)).toContain(
+      'a round that touched only prose gets the prose re-check',
+    );
+    expect(retry).not.toContain('only when the round changed executable code');
     expect(retry).not.toContain('{{');
+
+    const reviewRetry = prompt('review', { attempt: 3 });
+
+    expect(reviewRetry).toContain('Re-check the named findings');
+    expect(reviewRetry).not.toContain('Re-run the suite');
+  });
+
+  it('test: гейт верификации и сценарии resolve в промпте', () => {
+    const text = prompt('test');
+
+    expect(text).toContain('build and test suite ONCE');
+    expect(text).toContain('regression gate');
+    expect(text).not.toContain('FULL matrix');
+    expect(text).not.toContain(
+      "Resolve's reported scenarios — claims to confirm in the running application:",
+    );
+
+    const withScenarios = prompt('test', {
+      resolveScenarios: [
+        {
+          name: 'Вход после сброса пароля',
+          expected: 'форма открывается',
+          actual: 'открылась',
+        },
+        { name: 'Сценарий без деталей' },
+      ],
+    });
+
+    expect(withScenarios).toContain(
+      "Resolve's reported scenarios — claims to confirm in the running application:",
+    );
+    expect(withScenarios).toContain(
+      '- Вход после сброса пароля: форма открывается — открылась',
+    );
+    expect(withScenarios).toContain('- Сценарий без деталей');
   });
 
   it('test/review: проход обязан отдать ВЕСЬ список дефектов', () => {
