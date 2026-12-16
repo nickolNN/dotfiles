@@ -217,7 +217,7 @@ describe('TaskDetail — секция «Отчёт»', () => {
     expect(screen.queryByTestId('report-ready')).toBeNull();
   });
 
-  it('клик «Обновить» → POST /report + «Генерируется» с SessionView', async () => {
+  it('клик «Полный отчёт» → POST /report + «Генерируется» с SessionView', async () => {
     const fetchMock = stubFetch({ reportStatus: runningStatus });
     render(<TaskDetail issueId="issue-1" />);
     await screen.findByText('Fix login bug');
@@ -258,7 +258,7 @@ describe('TaskDetail — секция «Отчёт»', () => {
     expect(session.closest('header')).not.toBeNull();
   });
 
-  it('идёт прогон → «Обновить» доступна, а не заблокирована статусом', async () => {
+  it('идёт прогон → «Полный отчёт» доступна, а не заблокирована статусом', async () => {
     stubFetch({ reportStatus: runningStatus });
     render(<TaskDetail issueId="issue-1" />);
     await screen.findByText('Fix login bug');

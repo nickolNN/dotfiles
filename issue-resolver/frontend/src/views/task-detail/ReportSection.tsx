@@ -219,11 +219,12 @@ export default function ReportSection({
           <button
             type="button"
             data-testid="refresh-report"
+            title="Краткая сводка после итерации строится движком автоматически. Эта кнопка запускает полного агента-отчётчика по запросу — подробнее, но дольше."
             disabled={reportStarting}
             onClick={() => void refresh(issue.id)}
             className="min-h-9 rounded-none border border-[#008F11] px-3 py-1 text-xs font-medium text-[#00FF41]/80 hover:border-[#00FF41] hover:text-[#00FF41] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-[#008F11] disabled:hover:text-[#00FF41]/80 transition-base"
           >
-            🔄 Обновить
+            🤖 Полный отчёт
           </button>
         </div>
 

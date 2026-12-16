@@ -34,8 +34,8 @@ export default function ResultModal({
         data-testid="result-missing"
         className="border border-[#008F11] p-4 text-sm text-[#00FF41]"
       >
-        Отчёт ещё не сгенерирован. Нажмите «🔄 Обновить», чтобы запустить
-        report-агента.
+        Отчёт ещё не сгенерирован. Нажмите «🤖 Полный отчёт», чтобы запустить
+        агента-отчётчика.
       </div>
     );
   } else if (
