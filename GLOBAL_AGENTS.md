@@ -140,7 +140,7 @@ later turn. Minimize what enters context, not just what you print.
 
 ### Output size
 
-- Tool and subagent results under ~2KB: summarize in-flight,
+- Keep tool and subagent results under ~2KB — summarize in-flight,
   prefer structured (JSON) extraction.
 - Tables over ~15 rows or ~2KB: write to a file, reference the
   path in chat. Never re-render unchanged large content — emit
@@ -191,9 +191,11 @@ later turn. Minimize what enters context, not just what you print.
   state; no narration; one summary. Tool calls are nearly free;
   turns are not — maximize parallel calls, one edit burst per
   file.
-- One phase per session; boundary = intent change (design →
-  implementation → verification). Hand off via structured summary
-  (deliverable, decisions, constraints) at the boundary; never
+- One phase per session; a phase boundary is a NEW user intent
+  (e.g. design → implementation), not a step within approved work.
+  Verification of approved scope belongs to the implementation
+  phase, not a separate one. Hand off via structured summary
+  (deliverable, decisions, constraints) at a real boundary; never
   drag a session into the next phase.
 - Turn = assistant message with tool calls or user-facing
   decision; near-budget counts are approximate. Budgets: coding

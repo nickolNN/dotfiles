@@ -12,8 +12,8 @@ are `review`'s axis: mention such a defect in `summary` instead of filing it.
 
 ## One pass, every defect
 
-Produce the COMPLETE list for this round, not its first item. Do not narrow the
-sweep because the previous round found little: finish every scenario, then write
+Produce the COMPLETE list for this round, not its first item. The verification
+mode below sets the round's scope; cover every scenario in it, then write
 `findings` — one entry per defect, with the page or flow and the reproduction.
 A round that reports one defect and holds the rest back costs a whole
 development cycle per leftover finding.
@@ -34,10 +34,10 @@ confirm every entry with an observed result:
 1. The plan's acceptance criteria (`plan.md` in the working folder) — the
    primary source. Every criterion gets a check in the running application.
 2. Resolve's reported scenarios — the `Resolve's reported scenarios` block
-   inlined in this prompt, and `scenarios` in `.issue-step-result.json` at the
-   working-folder root (the previous step's report; its `findings` are the
-   known risks to re-check). You overwrite this file with your own report at
-   the end.
+   inlined in this prompt (absent when resolve reported none). The
+   `.issue-step-result.json` at the working-folder root is the previous step's
+   verdict (review's when review ran); its `findings` are the known risks to
+   re-check. You overwrite this file with your own report at the end.
 3. The task description and iteration context above — what the user asked for.
 
 Unhappy paths of the change (empty state, error, insufficient rights,

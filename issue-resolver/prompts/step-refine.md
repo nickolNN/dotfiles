@@ -225,8 +225,8 @@ belongs in the brief.
 - one block per executor or stage when you split, naming the area each owns;
 - acceptance criteria: how the executor — and the test step after it — will see
   that it works. These criteria are the test step's scenario source: it verifies
-  exactly the set the plan and resolve's report name, so name every behaviour to
-  check, including the unhappy paths of the change worth covering. Special
+  exactly the set the plan and resolve's report name, so name the happy path and
+  the failure modes the task or the user's decisions require. Special
   coverage the iteration context asks for lands here;
 - risks worth knowing before starting.
 

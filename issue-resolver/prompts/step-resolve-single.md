@@ -31,7 +31,9 @@ HARD-RULES:
   this file will be read by the report agent to compile the full task report.
 
 Done when every criterion in the brief that belongs to your role is verified — a
-test that was red before your change and green after, or the explicit "cannot be
-asserted" note the TDD rule requires — the checks above are green for your scope,
+test that was red before your change and green after, or, for a `docs`/`none`
+change, the explicit "cannot be asserted" note the TDD rule requires (a `code`
+change is `code` even when no new assertion is possible and leans on the existing
+suite) — the checks above are green for your scope,
 the result carries the actual `changeClass`, and both `.issue-step-result.json`
 and `iterations/<n>/.resolve.md` are written.
