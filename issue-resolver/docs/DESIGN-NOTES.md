@@ -52,7 +52,7 @@ container/global rules file is pointed at, not restated.
   from the persisted `step_outputs`, never spawning an agent and never taking the
   iteration down (`workflow/iteration-report-engine.ts`): it archives the previous
   pair, writes a brief RU `report.md` + structured `report.json`, records a
-  `success` `report` step_runs row (trigger `post-iteration`), renders
+  `success` `report` step_runs row (context `post-iteration`), renders
   `report.html` and refreshes the result snapshot. The full report AGENT is
   opt-in only (`POST /issues/:id/report`, `workflow/report-spawn.ts` /
   `report-run`); because the engine row is already `success`,
@@ -166,9 +166,6 @@ container/global rules file is pointed at, not restated.
   (`pi/session-paths.ts`). Every step passes `--session-dir`, so the root only
   decides where the archive looks. Pi also reads `PI_CODING_AGENT_SESSION_DIR`,
   which nothing here sets — if it enters the image, this function must follow.
-- Rooms are removed entirely: the `pi-agents-talk-to-each-other` package is gone
-  from the image and no spawn sets `PI_AGENT_ROOM`. `stepAgentEnv` still strips an
-  inherited one, so a reinstalled package cannot auto-join a worker.
 - Tool policy is deny-by-default (`pi/tool-policy.ts`): an allowlist replaces the
   whole selection, so a forgotten entry is a lost capability. **An allowlist does
   not remove MCP tools** — `--tools` keeps every MCP tool unless an entry starts
@@ -176,10 +173,12 @@ container/global rules file is pointed at, not restated.
   therefore held by the guard's name patterns, not by the spawn: pi names an MCP
   tool `mcp__<server>__<tool>` with every non-alphanumeric character replaced by
   `_`, so a new mutating MCP server needs a pattern in `read-only-extension.ts`.
-- `room_*` is never offered to a step agent, in **every** topology.
-  `stepExcludeTools()` is the one policy and every engine spawn passes it as
-  `excludeTools` — single steps, staged workers/coordinators/final lead, devops,
-  report, retro. A spawn that builds its own options object must carry it.
+- `room_*` is never offered to a step agent, in **every** topology, and no spawn
+  sets `PI_AGENT_ROOM` — `stepAgentEnv` strips an inherited one, so a reinstalled
+  rooms package cannot auto-join a worker. `stepExcludeTools()` is the one policy
+  and every engine spawn passes it as `excludeTools` — single steps, staged
+  workers/coordinators/final lead, devops, report, retro. A spawn that builds its
+  own options object must carry it.
 - `sessionArgs` passes `--approve`. A step's cwd is the engine-owned issue
   workspace (`step-execution.ts` `agentWorkingDir`, devops `workspaceDir`, report
   `hostDir`), never a checkout: pi reads project resources from `cwd/.pi/*` and
@@ -479,17 +478,17 @@ URL afterwards.
 
 ## 6. Report artifacts
 
-- The agent authors **`report.md` + `report.json`**; the engine renders
-  `report.html` after it exits (`workflow/report-render/`). Never ask the agent
-  for HTML.
+- By default the ENGINE authors **`report.md` + `report.json`** (§2); the opt-in
+  report agent (`POST /issues/:id/report`) authors the same pair. HTML is always
+  engine-rendered (`workflow/report-render/`) — never ask the agent for HTML.
 - `report.md` is the brief human summary in Russian (verdict + итог + MR links +
   key findings + `changeClass`); full detail stays in `report.json` and the step
   JSON. The archived step JSON in `report-<n>.md` is the PRIMARY source;
   narratives fill only gaps the JSON leaves, and the change set is never
   re-derived with git. Brevity applies to artifacts (`artifact-style` is
-  brevity-first); diagrams are optional, screenshots stay as existing proof.
-  Quality gates are untouched: the test step's full-suite-once and review's
-  regression coverage of the change + callers stand.
+  brevity-first); diagrams are optional. The engine gallery carries only the
+  shots this iteration's step reports cite (`referencedScreenshots`), never the
+  whole screenshots directory.
 - `/report/status` answers from the newest `step_runs` row with
   `iteration_id IS NULL`, never from files (`statusFromRun`,
   `routes/issues/latest-run.ts`). File presence is a fallback for an issue that
@@ -518,8 +517,8 @@ URL afterwards.
   size gives a zero-height box the browser never loads.
 - Output is one self-contained file that opens from `file://`. No external
   fonts/CDN/scripts; the negative-test scan is `backend/test/report-render.test.ts`.
-- Before each run the previous pair is archived to `<task>/reports/<ISO-ts>/`, so
-  the agent can only write a fresh report.
+- Before each emit/run the previous pair is archived to `<task>/reports/<ISO-ts>/`,
+  so the next report is always written fresh.
 - `activeReportRuns` is an issue-keyed `Set`; check and `add` are synchronous, so
   a concurrent run is refused with `409`. A report run whose pi is gone is driven
   to `failed` by `failOrphanReportRun`.
@@ -846,9 +845,10 @@ URL afterwards.
   matches `merge_requests` entries by `repository_url` (`pr-publish.ts`), so the
   prompt's "use the exact URL from the Targets block" is satisfiable only if the
   block emits one. `runner.ts` holds `workspace.repoUrl` to look the row up.
-- **`review` must not execute anything, and the rule is a tool gate, not a prompt
-  sentence** — a model trusts the tool it has over a sentence in a long prompt.
-  `readOnlyStep` marks review and `sessionArgs` loads `read-only-extension.ts`,
+- **Read-only steps (`review`, `report`) must not execute anything, and the rule
+  is a tool gate, not a prompt sentence** — a model trusts the tool it has over a
+  sentence in a long prompt. `readOnlyStep` marks review and report, and
+  `sessionArgs` loads `read-only-extension.ts`,
   which blocks on `tool_call`: package managers, runtimes, build/lint/test
   runners, containers, network fetches, mutating `git`, `sed -i`, `find -exec`,
   `ast_grep_replace`, and every browser-driving tool.
@@ -898,8 +898,9 @@ URL afterwards.
   `prompts/resolve-tdd.md` as the obligation, because a lazily-read skill is
   obeyed rarely and "tests are the spec" cannot be optional.
 - A missing skill directory degrades a step; a missing guard refuses to spawn.
-- The pi-lens rules live in the always-injected `prompts/lens.md`, not only in the
-  skills: name → `symbol_search` → `read_symbol`; no name → `project_report` →
+- The pi-lens rules live in `prompts/lens.md`, injected into the four code-reading
+  steps (refine/resolve/review/test), not only in the skills: name →
+  `symbol_search` → `read_symbol`; no name → `project_report` →
   `module_report`; callers → `lsp_navigation`; after multi-file edits →
   `lens_diagnostics` on the touched batch before the build. The skills stay
   allowlisted as parameter tables. Their directories are in the pi package, so
@@ -981,10 +982,11 @@ URL afterwards.
   uncommitted and never switches branches, so no extra git call is needed.
 - **A step's JSON is durable, so nothing is duplicated into the narrative.**
   `writeIterationReport` renders every step run of the iteration from the DB into
-  `report-<n>.md`, which the report step reads; the live `.issue-step-result.json`
-  holds only the last step's verdict. `decisions`, `scenarios` and `findings`
-  therefore live in the JSON alone, while the narrative carries reasoning and the
-  provenance of measurements.
+  `report-<n>.md`; the opt-in report agent reads it and surfaces the decisions,
+  while the engine brief leaves them in the step JSON. The live
+  `.issue-step-result.json` holds only the last step's verdict. `decisions`,
+  `scenarios` and `findings` therefore live in the JSON alone, while the narrative
+  carries reasoning and the provenance of measurements.
 
 ## 11. Step children (subagents)
 

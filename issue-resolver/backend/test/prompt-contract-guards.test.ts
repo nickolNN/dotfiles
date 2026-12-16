@@ -124,10 +124,8 @@ describe('output contract: one durable record per fact', () => {
   const contract = buildStepPrompt({ ...base, step: PipelineStep.resolve });
 
   it('sends decisions to the archived JSON, not to a second copy in the narrative', () => {
-    expect(flat(contract)).toContain(
-      'the engine archives every step\'s JSON of the iteration into `report-<n>.md`',
-    );
-    expect(contract).toContain('Do not copy them into the');
+    expect(flat(contract)).toContain('the engine brief keeps them in the step JSON');
+    expect(flat(contract)).toContain('Do not copy them into the narrative');
     expect(contract).not.toContain(
       'a decision recorded only here never reaches the human',
     );

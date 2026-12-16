@@ -35,7 +35,8 @@ const SCOPED_VERIFICATION_LADDER =
   'typecheck, lint with autofix, and the tests covering those files — named test ' +
   "files or the runner's related-test selection";
 
-const FULL_SUITE_GATE = 'the FULL test suite and an end-to-end check of the change';
+const FULL_SUITE_GATE =
+  'the FULL test suite and — when the change is user-visible — an end-to-end check of it';
 
 export function refinePipelineAwareness(pipelineSteps?: PipelineStep[]): string[] {
   if (!pipelineSteps || pipelineSteps.length === 0) return [];
@@ -45,7 +46,8 @@ export function refinePipelineAwareness(pipelineSteps?: PipelineStep[]): string[
     lines.push(
       'The following verification steps run AFTER the execution (resolve) step:',
       ...gates.map((gate) => `  - ${gate.label}: ${gate.description}`),
-      'Coordinate your plan with these steps — do NOT duplicate their work.',
+      'Coordinate your plan with these steps — plan only the verification they',
+      'leave to resolve; do NOT duplicate their work.',
     );
   }
   if (pipelineSteps.includes(PipelineStep.test)) {

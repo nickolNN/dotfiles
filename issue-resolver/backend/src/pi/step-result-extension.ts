@@ -98,7 +98,6 @@ export function stepResultTool(workingDir: string): StepResultTool {
     promptGuidelines: [
       'Write your narrative first, then call step_result once as your final action.',
       'Do not write .issue-step-result.json with write or edit; step_result owns that file.',
-      'After step_result the run ends, so nothing you plan to do afterwards will happen.',
     ],
     parameters: STEP_RESULT_SCHEMA,
     async execute(_toolCallId, params) {

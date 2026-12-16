@@ -228,7 +228,9 @@ describe('buildStepPrompt', () => {
     );
 
     expect(text).toContain('When you are done');
-    expect(text).toContain('Stop when the acceptance criteria are covered');
+    expect(text).toContain(
+      'You are done when every acceptance criterion of the plan and every reported scenario has an observed result',
+    );
     expect(text).toContain('recorded ONCE');
     expect(text).toContain('Debugging your own harness is not verification');
     expect(text).toContain('ONE fix attempt');
@@ -1027,7 +1029,9 @@ describe('staged prompts', () => {
       outcomes: [{ stage, outcome: 'stage 1 done' }],
     });
     expect(final).toContain('your own verification is the FINAL gate');
-    expect(final).toContain('the FULL test suite and an end-to-end check');
+    expect(final).toContain(
+      'the FULL test suite and — when the change is user-visible — an end-to-end check of it',
+    );
 
     for (const text of [
       buildStageCoordinatorPrompt(noTest, stage, [{ index: 1, summary: 'done' }]),
@@ -1337,7 +1341,7 @@ describe('prompt hygiene — роль видит всё, что нужно им�
     const text = prompt('refine');
 
     expect(text).toContain(`at most ${DEFAULT_MAX_EXECUTORS} at the same moment`);
-    expect(text).toContain(`1..${DEFAULT_MAX_EXECUTORS} workers`);
+    expect(text).toContain('One stage with several executors is a single parallel wave');
     expect(text).not.toContain('MAX 3 AGENTS PARALLEL');
     expect(text).not.toContain('Prefer `single`');
     expect(text).not.toContain('Prefer room or stages');
@@ -1455,10 +1459,10 @@ describe('buildStepPrompt — report агент (E18–E21)', () => {
 
     expect(text).toContain('Write `report.md` in Russian, brief, no mixed English jargon');
     expect(text).toContain('Engine summaries — PRIMARY');
-    expect(f).toContain('do NOT re-run `git log`, `git status` or `git diff` to re-derive it');
-    expect(f).toContain('engine summaries first, a narrative only for a fact the JSON lacks');
-    expect(text).toContain('diagrams are OPTIONAL');
-    expect(f).toContain('do NOT generate new ones');
+    expect(f).toContain('The change set comes from the step JSON and the working-state digest');
+    expect(f).toContain('Iteration narratives — only for what the JSON lacks');
+    expect(text).toContain('`diagrams` are OPTIONAL');
+    expect(f).toContain('collect the existing proof shots from test/resolve');
     expect(text).not.toContain('Read every file');
     expect(text).not.toContain('Surface every one of them');
     expect(text).not.toContain('Cite every file in `screenshots/`');
@@ -1471,19 +1475,25 @@ describe('buildStepPrompt — report агент (E18–E21)', () => {
 
     expect(text).toContain('`glyph`');
     expect(text).toContain('verdict first');
-    expect(text).toMatch(/monospace ASCII art or\s+a Markdown table/);
-    expect(text).toMatch(/inline `<svg>`, never as an\s+ASCII block/);
+    expect(text).toMatch(/monospace ASCII or\s+a Markdown table/);
+    expect(text).toContain('the engine draws as inline `<svg>`');
+    expect(text).toContain('one carrier per shape');
     expect(text).toContain('`frontend-design`');
     expect(text).toContain('`theme-factory`');
     expect(text).toContain('`artifact-style`');
-    expect(text).toMatch(/caveman/);
-    expect(text.match(/caveman/g)).toHaveLength(1);
-    expect(text).toContain('ultracave');
-    expect(text).toContain('megacave');
-    expect(text).toContain('ponytail');
-    expect(text).toContain("The output contract's artifact-style rule holds here");
+    expect(text).toContain('The `artifact-style` skill owns the artifact contract');
     expect(text).toContain('machine-readable Markdown or');
-    expect(text).toContain('diagrams are OPTIONAL');
+    expect(text).toContain('`diagrams` are OPTIONAL');
+
+    const skill = readFileSync(
+      join(homedir(), '.agents', 'skills', 'artifact-style', 'SKILL.md'),
+      'utf-8',
+    );
+    expect(skill).toMatch(/caveman/);
+    expect(skill).toMatch(/ultracave/);
+    expect(skill).toMatch(/megacave/);
+    expect(skill).toMatch(/ponytail/);
+    expect(skill).toMatch(/monospace ASCII art or a Markdown table/);
   });
 
   it('модель/провайдер не называются ни в одном артефакте', () => {
@@ -1505,7 +1515,7 @@ describe('buildStepPrompt — report агент (E18–E21)', () => {
     const text = prompt('report');
 
     expect(text).toContain('`artifact-style`');
-    expect(text).toMatch(/any installed skill/i);
+    expect(text).toContain('the artifact contract outranks them and any example file a skill links to');
     expect(text).toMatch(/never authored/i);
     expect(text).toMatch(/self-contained/);
     expect(text).not.toMatch(/highlight\.js|chart\.js/);

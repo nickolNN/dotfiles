@@ -1,6 +1,6 @@
 ---
 name: devops-recipes
-description: Use when the devops step finds the repository is a shell / micro-frontend workspace or sits behind a proxy — recipes for nginx non-root, docker-compose translation, proxy config, recognising the micro-frontend shape.
+description: DevOps recipes for the issue-resolver devops step. Use when the repository is a micro-frontend shell workspace or behind a proxy.
 ---
 
 # DevOps recipes: micro-frontend workspaces

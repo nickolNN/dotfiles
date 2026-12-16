@@ -105,9 +105,14 @@ export function childDrivesBrowser(agent: ChildAgent): boolean {
     .some((tool) => BROWSER_TOOLS.includes(tool.trim()));
 }
 
+const REVIEW_AXIS_CHILDREN = new Set(['standards', 'spec']);
+
 async function renderChild(agent: ChildAgent): Promise<string> {
   const body = await readPromptAsync(`child-${agent.name}.md`);
   const rules = await readPromptAsync('child-return-rules.md');
+  const axis = REVIEW_AXIS_CHILDREN.has(agent.name)
+    ? `\n\n${await readPromptAsync('child-review-axis.md')}`
+    : '';
   const driving = childDrivesBrowser(agent)
     ? `\n\n${await readPromptAsync('browser-driving.md')}`
     : '';
@@ -119,7 +124,7 @@ async function renderChild(agent: ChildAgent): Promise<string> {
   if (agent.excludeTools !== undefined) {
     lines.push(`excludeTools: ${JSON.stringify(agent.excludeTools)}`);
   }
-  return `---\n${lines.join('\n')}\n---\n\n${body}${driving}\n\n${rules}\n`;
+  return `---\n${lines.join('\n')}\n---\n\n${body}${axis}${driving}\n\n${rules}\n`;
 }
 
 async function writeIfChanged(path: string, body: string): Promise<void> {

@@ -15,7 +15,7 @@ export const REPORT_MD_FILE = 'report.md';
 export const REPORT_JSON_FILE = 'report.json';
 export const REPORT_HTML_FILE = 'report.html';
 
-const SHOT_EXTENSIONS = /\.(png|jpe?g|webp|gif)$/i;
+export const SHOT_EXTENSIONS = /\.(png|jpe?g|webp|gif)$/i;
 
 export function readReportJson(hostDir: string): {
   raw: unknown;

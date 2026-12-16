@@ -16,10 +16,8 @@ answer goes, and what the step must not do.
 
 ## Method: grilling
 
-The interview follows the **`grilling`** skill's protocol: it fixes the shape
-(design tree → frontier → rounds), the rule "facts yourself, decisions to the
-user", and the stopping condition (empty frontier). Only what the original
-cannot know is written here.
+The interview follows the **`grilling`** skill's protocol. Only what the
+original cannot know is written here.
 
 Adaptation to the pipeline: there is no chat round — the interview reaches the
 user through the **`round`** tool. The round/question mechanics (args, blocking,
@@ -42,7 +40,7 @@ the dialog, single follow-ups via `question`) are defined once, in
   executors. What belongs in it, and what must stay out, is defined by
   `prompts/step-refine.md` §4;
 - `.issue-step-result.json` — `summary`, `scenarios`, `execution`;
-- `iterations/<n>/.refine.md` — this iteration's record for the report agent: a
+- `iterations/<n>/.refine.md` — this iteration's record for the iteration report: a
   delta (what the input added, what was asked, how you sized the work), never a
   copy of the decisions in `plan.md`; long-term memory gets only cross-task
   conventions and traps, not this task's decisions.

@@ -17,7 +17,7 @@ export const SKILL_TRIGGERS: Record<string, string> = {
   glyph: 'the answer needs a verdict first, or a shape instead of prose',
   'container-environment': 'the container, its ports or its persistence are in question',
   'devops-recipes':
-    'the repository is a shell / micro-frontend workspace or behind a proxy (devops Step 2)',
+    'the repository is a micro-frontend shell workspace or behind a proxy (devops Step 2)',
   'pi-lens-lsp-navigation': 'a name exists but you cannot say which file holds it',
   'pi-lens-ast-grep': 'the change is a shape or a rename, not one literal string',
 };

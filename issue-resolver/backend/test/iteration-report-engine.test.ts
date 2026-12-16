@@ -310,6 +310,46 @@ describe('терминальный хук Q9 — engine по умолчанию,
     ).toBe(true);
   });
 
+  it('цитируемые .webp/.jpg попадают в gallery, нецитируемый — нет', async () => {
+    const root = tempRoot();
+    const db = createDb(':memory:');
+    const { issueId, iteration } = seedIteration(db, ['resolve']);
+    const shotsDir = join(root, issueId, 'screenshots');
+    mkdirSync(shotsDir, { recursive: true });
+    writeFileSync(join(shotsDir, '01-board.png'), 'png');
+    writeFileSync(join(shotsDir, '02-flow.webp'), 'webp');
+    writeFileSync(join(shotsDir, '03-after.jpg'), 'jpg');
+    writeFileSync(join(shotsDir, '99-unreferenced.png'), 'png');
+    const pi = new FakePiRunner();
+    const deps = makeDeps(pi);
+    deps.workspaceRoot = root;
+    pi.enqueue({
+      step: 'resolve',
+      exitCode: 0,
+      report: {
+        status: StepReportStatus.pass,
+        summary:
+          'Борд готов. Доказательства: screenshots/01-board.png, screenshots/02-flow.webp, screenshots/03-after.jpg',
+      },
+      stdout: '',
+      stderr: '',
+    });
+
+    await runOnce(db, deps, issueId, iteration);
+
+    const wsDir = join(root, issueId);
+    const doc = JSON.parse(readFileSync(join(wsDir, 'report.json'), 'utf8'));
+    expect(doc.screenshots).toEqual([
+      '01-board.png',
+      '02-flow.webp',
+      '03-after.jpg',
+    ]);
+    const md = readFileSync(join(wsDir, 'report.md'), 'utf8');
+    expect(md).toContain('![02-flow.webp](screenshots/02-flow.webp)');
+    expect(md).toContain('![03-after.jpg](screenshots/03-after.jpg)');
+    expect(md).not.toContain('99-unreferenced.png');
+  });
+
   it('прошлый report.md/html архивируется перед engine-записью', async () => {
     const root = tempRoot();
     const db = createDb(':memory:');

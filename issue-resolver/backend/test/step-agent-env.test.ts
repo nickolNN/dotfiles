@@ -26,14 +26,13 @@ describe('stepAgentEnv', () => {
     expect(env.PI_AGENT_ROOM).toBeUndefined();
   });
 
-  it('не мутирует исходный env и не наследует комнату запускающего', () => {
-    const base = { PI_SESSION_FILE: '/tmp/s.jsonl', PI_AGENT_ROOM: 'dotfiles' };
+  it('не мутирует исходный env и не наследует launcher-ключи', () => {
+    const base = { PI_SESSION_FILE: '/tmp/s.jsonl' };
 
     const env = stepAgentEnv(base);
 
     expect(base.PI_SESSION_FILE).toBe('/tmp/s.jsonl');
     expect(env.PI_SESSION_FILE).toBeUndefined();
-    expect(env.PI_AGENT_ROOM).toBeUndefined();
   });
 
   it('не ходит в pi.dev: каталог и версия отключены', () => {

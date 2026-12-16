@@ -11,7 +11,7 @@ against the task, the brief and the reviewer context below. Your method is
 2. The diff plus the enclosing symbols and the callers of what changed — the
    blast radius, not the whole corpus. Open a full file only for a contested
    claim the diff cannot settle. On a re-verification round the scope is set
-   by Verification mode above.
+   by Verification mode below.
 3. `.issue-step-result.json` at the working-folder root: the execution step's
    report. Its `scenarios` are the claims to check, its `findings` the risks
    already known. At the end you replace its contents with your own verdict —
@@ -105,4 +105,4 @@ below.
 Report the verdict as the output contract below describes.
 
 Also write your findings as a narrative in `iterations/<n>/.review.md` —
-the report agent reads it to compile the full task report.
+the report step reads it when it runs; the engine report uses your JSON.

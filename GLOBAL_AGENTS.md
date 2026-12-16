@@ -28,8 +28,7 @@
 - `bash` (rg/grep/find) plus `read` directly when the target is
   known — you can name the file, symbol, or pattern. The concrete
   tool map for this machine lives in the container instructions
-  (`CONTAINER_AGENTS.md` → Navigation and execution); the per-question
-  triggers for the code lenses live in `issue-resolver/prompts/lens.md`.
+  (`CONTAINER_AGENTS.md` → Navigation and execution).
 - In pi: `codemode` — for a **local, mechanical batch**: 3+ reads/
   greps whose output you would filter anyway (session jsonl, logs,
   wide `rg`), or the same lookup across many files. One script
@@ -101,8 +100,8 @@
 
 Brevity wins for human-facing text. `caveman` (and its `ultracave`/`megacave`
 variants) and `ponytail` apply to reports as well as chat and code: a
-human-facing report is short, clear and to the point, in Russian. Verbosity
-does not outrank brevity. The artifact's structural invariants still hold —
+human-facing report is short, clear and to the point, in Russian. The
+artifact's structural invariants still hold —
 self-contained (renders from `file://`), no model or provider name — and the
 full contract, the `glyph` core and the skill-by-skill map live in the
 `artifact-style` skill: read it before shaping a human deliverable. When
@@ -115,8 +114,7 @@ later turn. Minimize what enters context, not just what you print.
 
 ### Session handoffs
 
-- Don't import prior transcripts via `@session` (importing a
-  prior session's transcript as context); pass a structured
+- Don't import prior transcripts via `@session`; pass a structured
   handoff instead — except only when the task requires searching
   conversation history that no handoff could capture. Handoff
   carries: final deliverable; eliminated options (one-line

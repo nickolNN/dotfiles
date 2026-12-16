@@ -146,11 +146,10 @@ Assess what the task will actually change, as the expected `changeClass` — the
 
 Declare the class in `plan.md` and emit it in `.issue-step-result.json`. It is
 an expectation, not a verdict: resolve reports the actual class and is ground
-truth, overriding yours upward only (expected `none`/`docs`, code changed →
-`code`). The engine gates review/test/pr by resolve's class, so an honest
-expectation keeps a no-change task from paying for verification it does not
-need. A `none`/`docs` expectation is confirmed with the user in the interview
-(section 2).
+truth, overriding yours upward only — the output contract (`changeClass`) owns
+that rule and the engine's gating by it. An honest expectation keeps a
+no-change task from paying for verification it does not need. A `none`/`docs`
+expectation goes to the user per section 2.
 
 {{PARALLELISM}}
 
@@ -171,12 +170,11 @@ follows it deterministically, so a wrong shape is a wrong run.
 ```
 
 - `single` — one agent holds the whole task; no decomposition.
-- `stages` — 1+ ordered stages; **the number of stages is not limited by
-  {{MAX_EXECUTORS}}**. Each stage has 1..{{MAX_EXECUTORS}} workers that run at the
-  same moment (1-based `index`, one `decomposition` entry per worker, naming the
-  files or area it owns so two workers never touch the same file); a final lead
-  integrates all stages. A single stage with 2+ workers is one parallel wave and
-  needs {{MAX_EXECUTORS}} >= 2. A stage with one executor is a normal stage: it
+- `stages` — 1+ ordered stages; each stage has one or more workers that run at
+  the same moment (1-based `index`, one `decomposition` entry per worker, naming
+  the files or area it owns so two workers never touch the same file); a final
+  lead integrates all stages. The parallelism block above owns the executor
+  ceiling and the wave shape. A stage with one executor is a normal stage: it
   is how a big change is handed to a sequence of agents, each staying inside its
   own working set.
 
@@ -189,7 +187,7 @@ or verify something concrete of its own.
 
 Split so that sub-tasks are file-disjoint (two agents in one file conflict) and
 each is verifiable on its own — the ownership map is the one place file paths
-belong. One stage with several executors is a wave: a self-retry or crash resume skips
+belong. Wave retry semantics: a self-retry or crash resume skips
 only the workers that already succeeded, while a feedback-driven re-run
 restarts every worker — so a wave is the right shape only when its parts are
 cheap to redo.
@@ -245,7 +243,8 @@ carries what an executor must not get wrong.
 (the expected class from step 3), `summary` (the gist of the brief) and
 `scenarios` (how the result will be checked).
 
-`iterations/<n>/.refine.md` is this iteration's record for the report agent, and
+`iterations/<n>/.refine.md` is this iteration's record (the report step reads
+it when it runs; the engine report uses your JSON), and
 `plan.md` is overwritten every iteration — so write the delta, not a copy of the
 brief: what the input added this time, which questions were asked and what they
 answered, how you sized the work, and what the executor is getting that the

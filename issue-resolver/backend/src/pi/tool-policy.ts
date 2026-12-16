@@ -1,8 +1,6 @@
 import { join } from 'node:path';
 import { PipelineStep } from '@issue-resolver/shared';
 
-export const ROOM_TOOL_PATTERNS: string[] = ['room_*'];
-
 export const MEMORY_TOOL_PATTERNS: string[] = ['memory_*'];
 
 export const SKILLS_ROOT = '/home/agent/.agents/skills';
@@ -48,7 +46,7 @@ const STEP_SKILLS: Partial<Record<PipelineStep, readonly string[]>> = {
 };
 
 export function stepExcludeTools(): string[] {
-  return [...ROOM_TOOL_PATTERNS, ...MEMORY_TOOL_PATTERNS];
+  return [...MEMORY_TOOL_PATTERNS];
 }
 
 export function readOnlyStep(step: PipelineStep): boolean {

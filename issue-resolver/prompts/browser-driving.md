@@ -66,9 +66,8 @@ When the check needs a browser stack:
 - The repository declares `playwright` or `@playwright/test` — use ITS copy,
   the version the project pins. When the launch fails with `Executable doesn't
   exist at /opt/ms-playwright/…`, run the helper the engine puts in your
-  working folder: `bash pw-browsers.sh <repo-dir>` (probes a launch, aliases an
-  installed build onto the missing revision first, downloads only when nothing
-  installed can launch).
+  working folder: `bash pw-browsers.sh <repo-dir>` (the probe→alias→download
+  algorithm lives in the `container-environment` skill).
 - The repository declares no browser stack at all — a CSS/token/docs package
   running `node:test` has none, and that is not a defect — use the Playwright
   the image already ships instead of adding a dependency to the repo:

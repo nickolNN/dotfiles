@@ -32,7 +32,7 @@ when summaries conflict or a claim needs confirming.
    result).
 2. Close the gaps: whatever no stage owned is yours.
 3. Verify the integrated result end to end in the order the tools fail: typecheck,
-   lint with autofix, then the tests covering the WHOLE change (the ladder is in
+   lint with autofix, then the tests covering the integrated change (the ladder is in
    the container toolchain rules). How far your verification goes is set by the
    downstream block above.
 4. Produce the deliverable described above (when the task asks for one).

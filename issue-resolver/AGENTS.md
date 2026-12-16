@@ -8,7 +8,8 @@ future reader could break without noticing live in
 [`docs/DESIGN-NOTES.md`](docs/DESIGN-NOTES.md) — read the section that owns what
 you are about to change (pipelines §1–2, pi sessions §3, DB §4, SSE §5, report §6,
 topology §7, frontend §8, workspace/security §9, routing/tooling §10, children §11,
-devops guards §12, output contract §13, prompt hygiene §14–16, publishing §17),
+devops guards §12, output contract §13, prompt hygiene §14, page driving §15,
+rule homes §16, publishing §17),
 not the whole file.
 
 ## Repository layout
@@ -27,6 +28,8 @@ Which document answers which question:
   subagent topology is `docs/DESIGN-NOTES.md` §11.
 - `CODING_STANDARDS.md` — the code doctrine; `docs/REVIEW-EXCEPTIONS.md` — the
   decisions a review must not reopen.
+- `CONTAINER_AGENTS.md` (workspace root) — the concrete tool map for this container:
+  the verification ladder, navigation and execution.
 
 ## Working rules
 

@@ -140,7 +140,6 @@ const LAUNCHER_ENV_KEYS = [
   'PI_SESSION_NAME',
   'PI_MODEL',
   'PI_PROVIDER',
-  'PI_AGENT_ROOM',
 ] as const;
 
 export function stepAgentEnv(

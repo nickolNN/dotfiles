@@ -24,6 +24,7 @@ import { rebuildReportPage } from './report-page';
 import {
   REPORT_JSON_FILE,
   REPORT_MD_FILE,
+  SHOT_EXTENSIONS,
 } from './report-render';
 import { recordReportOutcome } from './report-run/tracking';
 import { refreshLatestResultSnapshot } from './result-snapshot';
@@ -227,10 +228,13 @@ function referencedScreenshots(
   const found = new Set<string>();
   for (const run of runs) {
     if (!run.report) continue;
-    const refs = run.report.match(/[A-Za-z0-9_][A-Za-z0-9_./-]*\.png/g) ?? [];
+    const refs =
+      run.report.match(/[A-Za-z0-9_][A-Za-z0-9_./-]*\.[A-Za-z0-9]+/g) ?? [];
     for (const ref of refs) {
       const rel = ref.replace(/^screenshots\//, '');
-      if (existsSync(join(dir, rel))) found.add(rel);
+      if (SHOT_EXTENSIONS.test(rel) && existsSync(join(dir, rel))) {
+        found.add(rel);
+      }
     }
   }
   return [...found];

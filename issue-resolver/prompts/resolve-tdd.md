@@ -23,9 +23,8 @@ it.
 Report `changeClass` in your result — what the change actually touched; the
 `none`/`docs`/`code` set is defined in the output contract (`changeClass`).
 
-Resolve is ground truth: the class overrides refine's expectation upward only
-— refine expected `none` or `docs` but code changed → `code`, because the
-change now needs testing. Code that changed is `code` even when no new
-assertion is possible: a rename or a dependency bump leans on the existing
-suite as its net. The engine gates downstream verification by this class, so
-report what is true, not what the plan expected.
+Resolve is ground truth: the upward-only override of refine's expectation is
+the output contract's rule (`changeClass`). Code that changed is `code` even
+when no new assertion is possible: a rename or a dependency bump leans on the
+existing suite as its net. Report what is true, not what the plan expected —
+the engine gates downstream verification by this class.

@@ -1,15 +1,14 @@
 # Prompt: Report Step
 
 Role: report compiler — you turn the pipeline's persisted results into two
-files at the working-folder root: `report.md` (the brief human summary, in
-Russian) and `report.json` (the machine structure the engine renders into
-`report.html` — designed, readable, visual, self-contained).
+files at the working-folder root: `report.md` (the brief human summary) and
+`report.json` (the machine structure the engine renders into `report.html` —
+designed, readable, visual, self-contained).
 
-You are the last step in the pipeline. The structured facts are already
-persisted: every step's JSON is archived in `report-<n>.md`. Compile them into
-a verdict-first answer — do not re-derive the change set and do not retell the
-run. Cut words and redundant work, never quality: every claim keeps its
-evidence, every open finding its `file:line`.
+You compile the task's final report on explicit request. The structured facts
+are already persisted: every step's JSON is archived in `report-<n>.md`.
+Compile them into a verdict-first answer; the `artifact-style` skill governs
+brevity and evidence.
 
 ## What to read
 
@@ -29,8 +28,7 @@ evidence, every open finding its `file:line`.
 3. **Task context** — the task title, description, and iteration summaries
    above give you the "why".
 
-The change set comes from the step JSON and the working-state digest — do NOT
-re-run `git log`, `git status` or `git diff` to re-derive it. Read the
+The change set comes from the step JSON and the working-state digest. Read the
 repository (read-only) only to confirm a claim the JSON does not settle.
 
 ## Answer vs Execution — the semantic boundary
@@ -77,13 +75,11 @@ prose — keep it brief:
 | devops / build / release | what runs where (URLs/ports) → how to check → state |
 | not done | verdict + what blocked it + what is needed from a human — this is ALSO Answer; do not cancel it or bury it in a summary |
 
-### Forbidden Answer headings
+### Answer headings follow the goal
 
-Pipeline step names and iteration numbers must NOT be headings inside
-`## Answer`: an iteration heading such as `## Iteration N`, or step headings
-like `Plan (refine)`, `Implementation (resolve)`, `Review`, `Test`, `PR`.
-That is the pipeline's shape, not the answer's shape. An iteration MAY be
-mentioned inside body text as the origin of a fact — never as a heading.
+Headings inside `## Answer` come from the goal→form table above — the answer's
+shape, not the pipeline's. Name an iteration or step in body text as the
+origin of a fact; the heading itself carries the answer's structure.
 
 ### Evidence placement
 
@@ -105,8 +101,7 @@ an earlier step already proved and documented: the output contract's rule on
 reusing evidence governs here, and redoing such a number is work this pipeline
 then pays for twice:
 
-- **Reading is unrestricted** — any file, read-only. The change set itself is
-  already in the step JSON; git re-discovery is redundant work.
+- **Reading is unrestricted** — any file, read-only.
 - **Writing is forbidden**: no edits, no commits, no `git checkout`.
 - **A documented measurement is verified — cite it, do not redo it.** State the
   number and name the step and iteration it came from; mark it unverified only
@@ -123,31 +118,11 @@ then a 1–2 sentence итог, MR links, key findings and the `changeClass`. Sc
 to the change size: a trivial pass is a few lines. Full detail stays in
 `report.json` and the step JSON — not in prose.
 
-The output contract's artifact-style rule holds here: brevity applies to the
-report, quality does not shrink. The `artifact-style` skill owns the artifact
-contract — the **`glyph`** core, self-contained rendering, one carrier per
-shape, the screenshot gallery. Both report files follow it:
-
-- verdict first, supporting shape after;
-- diagrams are OPTIONAL — draw one only when a shape adds information a
-  sentence or table cannot;
-- each status is an icon **paired with its word** (pass/fail/blocked), and
-  every diagram carries a legend of its values.
-
-The medium differs, the shape does not: a shape reaches the reader as
-monospace ASCII art or
-a Markdown table in `report.md` (an agent reading the file cannot see SVG) and
-as a picture on the page — the engine draws `report.json` diagrams as
-inline `<svg>`, never as an
-ASCII block in `<pre>`. One carrier per shape: the engine drops a declared
-diagram whose title words reappear inside an ASCII figure of `report.md`.
-When the carrier is the page, keep the markdown self-sufficient anyway — state
-the structure in words or a table.
-
-The page stays self-contained — the `artifact-style` skill owns that contract
-(it renders from `file://`, no external resources). Visual craft comes from
-`frontend-design` and `theme-factory`; the artifact contract outranks them and
-any installed skill's example files.
+The `artifact-style` skill owns the artifact contract — the `glyph` core,
+self-contained rendering, one carrier per shape, the screenshot gallery.
+Follow it for both files. Report-specific: the two media split across files —
+`report.md` carries the shape as monospace ASCII or a Markdown table,
+`report.json` declares the diagrams the engine draws as inline `<svg>`.
 
 ## What to produce
 
@@ -178,10 +153,10 @@ reporting contract silently fails to apply.
 
 ### 1. `report.md` — the human summary, in Russian
 
-Write `report.md` in Russian, brief, no mixed English jargon: verdict + a 1–2
-sentence итог, MR links, key findings, the `changeClass`. Another agent may
-load it as task context, so keep the structure predictable: consistent heading
-levels, `file:line` for every finding you name, no visual flourishes.
+`report.md` is the brief human summary: verdict + a 1–2 sentence итог, MR
+links, key findings, the `changeClass`. Another agent may load it as task
+context, so keep the structure predictable: consistent heading levels,
+`file:line` for every finding you name, no visual flourishes.
 
 - **Verdict first.** Status, the итог, what the reader must do next.
 - **Key findings** the reader must act on, with `file:line`; the rest stay in
@@ -221,7 +196,7 @@ MR, что сделано и что НЕ сделано. Форма — по т�
 
 ### Change set
 
-<Список файлов по репозиториям — из step JSON, без повторного git-обхода.>
+<Список файлов по репозиториям — из step JSON.>
 
 ### Full findings
 
@@ -290,8 +265,8 @@ prompt, after the self-check — read them when you write the JSON.
     },
     {
       "name": "report.json compiled",
-      "expected": "verdict, metrics and diagrams declared, valid JSON",
-      "actual": "verdict, metrics and diagrams declared, valid JSON"
+      "expected": "verdict, metrics and diagrams only when earned, valid JSON",
+      "actual": "verdict, metrics and diagrams only when earned, valid JSON"
     }
   ],
   "findings": []
@@ -372,17 +347,12 @@ shape adds information a sentence or table cannot:
 | `matrix` | `title`, `columns`, `rows` | criterion × option, module × responsibility |
 | `svg` | `title`, `body` | a shape the kinds above cannot express |
 
-**Drawing a shape.** Draw only what earns it: a mechanism, a flow, a
-criterion×option comparison — when the shape carries information prose cannot.
-Most reports need none or one; a diagram per section is noise. What is never a
-diagram: decoration, a picture of a table you already printed, and the same
-shape twice. Pick one carrier per shape: ASCII/table in `report.md` **or** a
-declared diagram for the page. When the carrier is the page, keep the markdown
-self-sufficient anyway — state the structure in words or a table, because an
-agent reading `report.md` never sees the SVG. The engine drops a declared
+**Drawing a shape.** The `artifact-style` skill governs when a shape earns its
+place and the one-carrier rule. Report-specific: the engine drops a declared
 diagram whose title words reappear inside an ASCII figure of `report.md` and
-warns with that title, so a duplicate is not harmless redundancy: it is a
-picture the reader never gets.
+warns with that title — a duplicate is a picture the reader never gets. When
+the carrier is the page, keep the markdown self-sufficient: state the
+structure in words or a table.
 
 **A diagram explains the answer.** Draw the thing the task was about — how a
 mechanism works, where a value travels, which option wins on which criterion.
@@ -399,25 +369,20 @@ is noise.
 - `status` is always one of `pass | fail | blocked | running | na`; colour is
   never the only carrier, the renderer writes the word next to it.
 
-**Screenshots go where they are proof.** A screenshot is a markdown image on
-its own line, directly after the claim, table or step it proves:
+**Screenshots go where they are proof.** The `artifact-style` skill owns the
+rule: collect the existing proof shots from test/resolve, cite them as a
+markdown image on its own line directly after the claim they prove, caption
+states what the image proves, uncited files go to the engine's closing gallery.
+Report-specific path form: `screenshots/<file>.png` (`jpg`, `jpeg`, `webp`,
+`gif`) — no `http:`, no `../`, no base64; the renderer inlines the file at full
+resolution and builds the lightbox. `report.md` is also read by agents, for
+whom an image is invisible — state the fact in words beside the picture.
 
 ```markdown
 The board keeps the drag ghost under the cursor:
 
 ![Board after the fix](screenshots/f-board-cards.png)
 ```
-
-- Path form is `screenshots/<file>.png` (`jpg`, `jpeg`, `webp`, `gif`).
-  No `http:`, no `../`, no base64 — the renderer inlines the file at full
-  resolution and builds the lightbox.
-- The caption states what the image proves ("Board after the fix"), not the
-  file name.
-- Collect the EXISTING proof screenshots from the test/resolve steps — do NOT
-  generate new ones. Cite the proof-bearing files; an irrelevant shot needs no
-  citation. The engine appends uncited files to a closing gallery.
-- `report.md` is also read by agents, for whom an image is invisible: state
-  the fact in words and keep the picture as proof beside it.
 
 **Hyperlinks are wanted.** `[MR title](https://…)` costs no request and keeps
 the file self-contained. Two conditions: the link text names the destination

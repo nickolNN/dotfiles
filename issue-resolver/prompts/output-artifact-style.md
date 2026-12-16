@@ -2,11 +2,8 @@
 
 Everything another agent reads stays machine-readable Markdown or JSON:
 `.issue-step-result.json`, `iterations/<n>/.<step>.md`, `plan.md`. Brevity
-applies to artifacts too: `caveman` (and its `ultracave`/`megacave` variants)
-and `ponytail` govern reports as well as chat and code — cut words and
-redundant work, never quality. A finding keeps its `file:line` and reproduction
-condition; a measurement keeps the provenance a downstream step needs to
-re-verify it. Terse structured fields are welcome; padding is not.
+applies to artifacts too — the `artifact-style` skill governs what to cut and
+what evidence to keep. Terse structured fields are welcome; padding is not.
 
 The human-facing report is brief, clear and to the point, in Russian — verdict
 first, evidence as `file:line`. The `artifact-style` skill owns the artifact

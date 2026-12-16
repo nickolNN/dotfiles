@@ -147,7 +147,7 @@ there — not before. A standalone repo never needs it.
 ## Reference: templates and probes
 
 Verbatim bodies of the steps above — templates, probes and their operational
-rules. Nothing is reworded. Step 7's proxy recipe lives in
+rules. Step 7's proxy recipe lives in
 `skill("devops-recipes")`.
 
 ### Step 1 — Orient in the workspace
@@ -196,11 +196,9 @@ rules. Nothing is reworded. Step 7's proxy recipe lives in
    bash pw-browsers.sh <repo-dir>
    ```
 
-   It is idempotent: probes a real browser launch through the repo's Playwright
-   and, only if that fails, first aliases an already-installed browser build
-   onto the missing revision (instant, no download); it downloads with the
-   repo's own `playwright install` only when no installed build can launch.
-   If the helper is missing, run that install directly. Record the outcome (version + pass/fail) in `## Notes`,
+   It is idempotent — the probe→alias→download algorithm lives in the
+   `container-environment` skill.
+   If the helper is missing, run the repo's own `playwright install` directly. Record the outcome (version + pass/fail) in `## Notes`,
    and never substitute another copy of Playwright — that would verify a
    different version than the project pins.
 
