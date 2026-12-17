@@ -125,9 +125,16 @@ operational facts:
   the manager is relaunched once every iteration is terminal.
   `POST …/report/reembed` rebuilds the page from the existing markdown.
 
-Planned follow-up (not yet implemented): a chat modal to ask the manager
-questions, a propose-iteration tool, `TASK-NOTES.md` memory and a task-manager
-skill.
+Chat mode (implemented): `POST …/issues/:id/manager/ask` `{question}` →
+`202 {ok, askRunId, chatId}` spawns a fresh read-capable manager
+(`IssueRunKind.managerAsk`, tools `read`+`bash`, skill `task-manager`,
+`prompts/manager-chat.md`); the answer is its trailing assistant text, stored in
+`manager_chats` (`GET …/manager/chat` → `{chats, active}`). One ask per issue
+(`isManagerAskActive` → 409). `propose_iteration(context)` surfaces a confirm
+(`title 'Предложить итерацию'`) through the question→SSE→InlineQuestion path;
+`POST …/manager/ui-response` `{id, confirmed}` answers it and, on «Да», creates an
+iteration via `createNextIteration(context)`. `append_task_notes` appends to
+`<task>/TASK-NOTES.md`. Chat never flips the issue status or edits code.
 
 ## Did the prompt edit reach the agent?
 

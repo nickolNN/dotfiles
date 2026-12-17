@@ -57,6 +57,36 @@ function roundExtensionArgs(): string[] {
   return ['--extension', path];
 }
 
+const PROPOSE_ITERATION_EXTENSION_CANDIDATES = [
+  'propose-iteration-extension.ts',
+  'propose-iteration-extension.js',
+];
+
+const APPEND_TASK_NOTES_EXTENSION_CANDIDATES = [
+  'append-task-notes-extension.ts',
+  'append-task-notes-extension.js',
+];
+
+export function proposeIterationExtensionPath(): string | null {
+  return resolveExtensionPath(PROPOSE_ITERATION_EXTENSION_CANDIDATES);
+}
+
+export function appendTaskNotesExtensionPath(): string | null {
+  return resolveExtensionPath(APPEND_TASK_NOTES_EXTENSION_CANDIDATES);
+}
+
+function managerAskExtensionArgs(): string[] {
+  const propose = proposeIterationExtensionPath();
+  const notes = appendTaskNotesExtensionPath();
+  if (propose === null || notes === null) {
+    throw new Error(
+      'pi: manager ask has no chat extensions — refusing to spawn without ' +
+        'propose_iteration and append_task_notes',
+    );
+  }
+  return ['--extension', propose, '--extension', notes];
+}
+
 const IMAGE_GUARD_EXTENSION_CANDIDATES = [
   'image-guard-extension.ts',
   'image-guard-extension.js',
@@ -149,11 +179,13 @@ export function stepAgentEnv(
   childConcurrency?: number,
   childAllow?: string,
   childRosterDir?: string,
+  managerAsk?: boolean,
 ): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...base };
   for (const key of LAUNCHER_ENV_KEYS) delete env[key];
   if (skillAllow !== undefined) env.PI_SKILL_ALLOW = skillAllow;
   if (autonomous) env.PI_REFINE_AUTONOMOUS = '1';
+  if (managerAsk) env.PI_MANAGER_ASK = '1';
   env.PI_SUBAGENT_SCOPE = 'user';
   env.PI_SUBAGENT_ALLOW = childAllow ?? '';
   if (childRosterDir) env.PI_SUBAGENT_ROSTER_DIR = childRosterDir;
@@ -207,6 +239,7 @@ export function sessionArgs(options: PiRunOptions): string[] {
     ...stepResultExtensionArgs(),
     ...(options.readOnly ? readOnlyExtensionArgs() : []),
     ...(options.round ? roundExtensionArgs() : []),
+    ...(options.managerAsk ? managerAskExtensionArgs() : []),
     ...skillArgs(options.skills),
     ...verboseFlags,
   ];
@@ -260,6 +293,7 @@ export function spawnRpcSession(launch: RpcLaunchOptions): ChildProcess {
           options.childConcurrency,
           options.childAllow,
           options.childRosterDir,
+          options.managerAsk,
         ),
       },
     );
@@ -284,6 +318,7 @@ export function spawnRpcSession(launch: RpcLaunchOptions): ChildProcess {
         ? ['-e', `PI_SKILL_ALLOW=${skillAllow}`]
         : []),
       ...(options.autonomous ? ['-e', 'PI_REFINE_AUTONOMOUS=1'] : []),
+      ...(options.managerAsk ? ['-e', 'PI_MANAGER_ASK=1'] : []),
       ...(pushGuardExtensionPath() !== null
         ? ['-e', `PI_PUSH_GUARD_PATH=${pushGuardExtensionPath()}`]
         : []),

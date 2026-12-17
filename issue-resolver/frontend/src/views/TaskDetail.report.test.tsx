@@ -6,6 +6,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react';
 import type { Issue, Iteration } from '@issue-resolver/shared';
 import TaskDetail from './TaskDetail';
@@ -107,6 +108,7 @@ function stubFetch(options: {
   resultBody?: string;
   reportRun?: unknown;
   controlSnapshot?: unknown;
+  managerChat?: { chats: unknown[]; active: boolean };
 } = {}) {
   const issue = makeIssue();
   const iteration = makeIteration();
@@ -163,6 +165,23 @@ function stubFetch(options: {
       return Promise.resolve(
         textResponse(options.resultBody ?? '<html>report</html>'),
       );
+    }
+    if (url.endsWith('/manager/chat')) {
+      return Promise.resolve(
+        jsonResponse(options.managerChat ?? { chats: [], active: false }),
+      );
+    }
+    if (url.endsWith('/manager/ask') && init?.method === 'POST') {
+      return Promise.resolve(
+        jsonResponse({
+          ok: true,
+          askRunId: 'issue.issue-1.manager-ask',
+          chatId: 'chat-1',
+        }),
+      );
+    }
+    if (url.endsWith('/manager/ui-response') && init?.method === 'POST') {
+      return Promise.resolve(jsonResponse({ ok: true, responded: true }));
     }
     if (url.endsWith('/iterations')) {
       return Promise.resolve(jsonResponse([iteration]));
@@ -960,5 +979,68 @@ describe('TaskDetail — ручная пересборка страницы от
       'пересобирать нечего',
     );
     expect(await screen.findByTestId('reembed-report')).toBeEnabled();
+  });
+});
+
+describe('TaskDetail — чат менеджера', () => {
+  it('клик «Спросить менеджера» открывает модалку с историей, закрытие прячет её', async () => {
+    stubFetch({
+      managerChat: {
+        chats: [
+          {
+            id: 'chat-1',
+            issue_id: 'issue-1',
+            question: 'Что сделано?',
+            answer: 'Всё готово.',
+            status: 'success',
+            ask_run_id: 'issue.issue-1.manager-ask',
+            model: null,
+            created_at: '2026-10-09T00:00:00.000Z',
+            updated_at: '2026-10-09T00:00:00.000Z',
+          },
+        ],
+        active: false,
+      },
+    });
+    render(<TaskDetail issueId="issue-1" />);
+    await screen.findByText('Fix login bug');
+
+    fireEvent.click(await screen.findByTestId('manager-chat-open'));
+    const modal = await screen.findByTestId('manager-chat-modal');
+    await waitFor(() =>
+      expect(
+        within(modal).getByTestId('manager-chat-question'),
+      ).toHaveTextContent('Что сделано?'),
+    );
+    expect(within(modal).getByTestId('manager-chat-answer')).toHaveTextContent(
+      'Всё готово.',
+    );
+
+    fireEvent.click(screen.getByTestId('manager-chat-close'));
+    await waitFor(() =>
+      expect(screen.queryByTestId('manager-chat-modal')).toBeNull(),
+    );
+  });
+
+  it('вопрос из модалки уходит в POST /manager/ask', async () => {
+    const fetchMock = stubFetch();
+    render(<TaskDetail issueId="issue-1" />);
+    await screen.findByText('Fix login bug');
+
+    fireEvent.click(await screen.findByTestId('manager-chat-open'));
+    const input = await screen.findByTestId('manager-chat-input');
+    fireEvent.change(input, { target: { value: 'Как дела с тестами?' } });
+    fireEvent.click(screen.getByTestId('manager-chat-send'));
+
+    await waitFor(() => {
+      const call = fetchMock.mock.calls.find(
+        ([url, init]) =>
+          String(url).endsWith('/manager/ask') && init?.method === 'POST',
+      );
+      expect(call).toBeDefined();
+      expect(JSON.parse(String(call?.[1]?.body)).question).toBe(
+        'Как дела с тестами?',
+      );
+    });
   });
 });

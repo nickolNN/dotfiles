@@ -405,9 +405,8 @@ engine's mechanical log (step statuses and the raw step reports). The manager
 does not open it: the step texts it needs are already inlined into its prompt.
 The change set comes from the JSON — no git re-discovery.
 
-Planned follow-up (not yet implemented): a chat modal to ask the manager
-questions, a propose-iteration tool, `TASK-NOTES.md` memory and a task-manager
-skill.
+The same manager answers the user's questions in a chat modal and can propose
+the next iteration — see «Chat with the task manager» below.
 
 The page is single-file and opens from `file://`: inline CSS with light and dark
 themes, a `<dialog>` lightbox, markdown rendered through an escaping subset (raw
@@ -446,6 +445,24 @@ through `managerThinkingLevelFor` (no iteration-thinking fallback). The run
 card's summary is the manager's Russian `## Итог` section of `report.md`
 (capped by `briefSummary`), falling back to the engine summary when the section
 is absent.
+
+### Chat with the task manager
+
+A modal in the report section lets the user ask questions about the task. Each
+question spawns a fresh read-capable manager (`IssueRunKind.managerAsk`, tools
+`read`+`bash`, skill `task-manager`): the step texts, verdict, MR links and
+`TASK-NOTES.md` are inlined into its prompt, and it may read repository files
+to ground the answer. Answers are in Russian, brief and verdict-first; the
+manager reads and analyzes — code edits, builds and tests stay with iteration
+steps. Chat never changes the task status, and one ask per task runs at a time.
+
+The manager can propose a new iteration (`propose_iteration` with a context
+brief) — when the user asks for more work or the answer shows the task is not
+done. The proposal reaches the user as the usual inline confirm question
+(«Да»/«Нет»): «Да» creates the next iteration with the proposal as its context,
+«Нет» creates nothing. Durable facts learned in the conversation are appended
+to `TASK-NOTES.md` (`append_task_notes`) — the shared task memory the step
+agents read across iterations.
 
 ## Issue-level runs
 

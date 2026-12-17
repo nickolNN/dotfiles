@@ -37,6 +37,8 @@ interface TaskHeaderCardProps {
   models: ModelDescriptor[];
   deleteTimeoutError: string | null;
   setExpandedStepRunId: Dispatch<SetStateAction<string | null>>;
+  liveEventsByRun: ReportSectionProps["liveEventsByRun"];
+  onIterationCreated: ReportSectionProps["onIterationCreated"];
   repo: {
     rows: RepositoryPanelProps["rows"];
     mrItems: RepositoryPanelProps["mrItems"];
@@ -111,6 +113,8 @@ export default function TaskHeaderCard(props: TaskHeaderCardProps) {
     models,
     deleteTimeoutError,
     setExpandedStepRunId,
+    liveEventsByRun,
+    onIterationCreated,
     repo,
     devops,
     result,
@@ -355,6 +359,8 @@ export default function TaskHeaderCard(props: TaskHeaderCardProps) {
                     resultFiles={resultFiles}
                     resultReady={resultReady}
                     report={report}
+                    liveEventsByRun={liveEventsByRun}
+                    onIterationCreated={onIterationCreated}
                     actions={{
                       openResult: () => void openResult(),
                       setArtifactsOpen,

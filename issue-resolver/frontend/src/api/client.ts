@@ -8,6 +8,8 @@ export type { DevopsStatus } from './endpoints/devops';
 export { API_BASE } from './endpoints/http';
 export { createIssue, deleteIssue, deleteIssueFile, getIssue, getIssueFiles, getIssues, getJiraPreview, startIssue, validateJiraUrl } from './endpoints/issues';
 export { abortIteration, createIteration, getIterations, getStepRuns, queueIteration, repeatIteration, updateIteration } from './endpoints/iterations';
+export { askManager, getManagerChat, sendManagerUiResponse } from './endpoints/manager-chat';
+export type { AskManagerResponse, ManagerChat, ManagerChatResponse, ManagerUiResponse, ManagerUiResponsePayload } from './endpoints/manager-chat';
 export { getModels } from './endpoints/models';
 export { fetchReviewComments } from './endpoints/pr';
 export { getReportRun, getReportStatus, reembedReport, runManagerAgent } from './endpoints/report';

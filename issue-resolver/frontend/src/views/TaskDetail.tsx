@@ -296,6 +296,7 @@ function TaskDetailView({ issueId, autoOpenResult }: TaskDetailProps) {
         models={models}
         modelsLoading={modelsLoading}
         deleteTimeoutError={deleteTimeoutError}
+        onIterationCreated={() => setRefreshTick((tick) => tick + 1)}
         repo={{
           rows: repoRows,
           mrItems,

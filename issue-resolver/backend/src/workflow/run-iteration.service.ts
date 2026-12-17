@@ -46,6 +46,16 @@ export {
   type RunManagerAgentInput,
 } from './manager-run';
 export {
+  finalAssistantText,
+  isManagerAskActive,
+  markManagerAskActive,
+  runManagerAskAgent,
+  takePendingProposal,
+  unmarkManagerAskActive,
+  type ManagerAskDeps,
+  type RunManagerAskInput,
+} from './manager-ask';
+export {
   observedModelFor,
   reportWarningsFor,
 } from './report-warnings';

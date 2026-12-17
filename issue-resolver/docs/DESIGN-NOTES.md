@@ -498,9 +498,7 @@ URL afterwards.
   iteration (`emitIterationReport` → `spawnManagerAgent`) and on demand
   (`POST /issues/:id/report` → `runManagerAgent`). HTML is always engine-rendered
   (`workflow/report-render/`) — never ask the manager for HTML.
-  Planned follow-up (not yet implemented): a chat modal to ask the manager
-  questions, a propose-iteration tool, `TASK-NOTES.md` memory and a task-manager
-  skill.
+  The same manager answers chat questions (`IssueRunKind.managerAsk`, below).
 - `report.md` is the brief human summary in Russian (verdict first + итог + MR
   links + key findings + `changeClass`); full detail stays in `report.json` and
   the step JSON. The manager composes it in ONE fast pass from the step texts
@@ -566,6 +564,24 @@ URL afterwards.
   `step_models.manager`/`step_thinking_levels.manager`, then the iteration's
   merged `step_models.manager`/`step_thinking_levels.manager`, then (model only)
   the iteration model.
+- **Chat mode** (`IssueRunKind.managerAsk`): the user asks questions in a modal
+  in the report section; each question spawns a FRESH read-capable manager
+  (tools `read`+`bash`, extensions `propose_iteration`/`append_task_notes`,
+  skill `task-manager`, prompt `prompts/manager-chat.md`). The step texts,
+  verdict, MRs and `TASK-NOTES.md` are inlined; repo reads ground the answer,
+  while edits, builds and tests stay with iteration steps. The answer is the
+  run's trailing assistant text events, persisted in `manager_chats`
+  (question/answer/status/ask_run_id). Chat never flips the issue status; one
+  active ask per issue (the same guard shape as `activeManagerRuns`).
+- `propose_iteration(context)` surfaces a confirm question through the existing
+  question → `extension_ui_request` → SSE → `InlineQuestion` path;
+  `POST /issues/:id/manager/ui-response` handles the answer — «Да» creates an
+  iteration via `createNextIteration` with the proposal as `context`, «Нет»
+  creates nothing. The manager proposes; the engine starts.
+- `append_task_notes` appends durable facts to `TASK-NOTES.md` — the shared
+  task memory step agents already read and append to; a chat answer reads it
+  first. The manager's behaviour in both modes lives in the `task-manager`
+  skill (`agent-skills/task-manager/SKILL.md`).
 
 ## 7. Execution topology
 
