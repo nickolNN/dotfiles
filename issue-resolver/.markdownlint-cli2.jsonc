@@ -1,0 +1,23 @@
+{
+  // MD013: markdown carries no line-length limit (GLOBAL_AGENTS.md), prose is
+  //   never reflowed.
+  // MD041: docs legitimately open with an HTML-comment banner before the title.
+  // MD029: devops.md numbers each list item to match its "Step N" heading; the
+  //   step-aligned prefix is intentional, not a malformed ordered list.
+  // MD038: misfires on clean adjacent code spans ("fails `path`") and its fix
+  //   deletes the legitimate prose space before the backtick.
+  "config": {
+    "MD013": false,
+    "MD041": false,
+    "MD029": false,
+    "MD038": false
+  },
+  "ignores": [
+    "node_modules/**",
+    "**/node_modules/**",
+    "dist/**",
+    "build/**",
+    "backend/data/**",
+    ".issue-resolver/**"
+  ]
+}

@@ -187,7 +187,8 @@ export async function updateBitbucketServerMr(
   if (!current.ok) {
     throw new Error(`bitbucket pr read failed: ${current.status}`);
   }
-  const { version } = (await current.json()) as { version?: number };
+  const currentData = requireRecord(await current.json(), 'bitbucket pr read');
+  const version = numberOrNull(currentData.version) ?? undefined;
   const response = await fetch(apiBase, {
     method: 'PUT',
     headers: {

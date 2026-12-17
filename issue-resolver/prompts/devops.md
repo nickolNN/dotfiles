@@ -158,7 +158,6 @@ rules. Step 7's proxy recipe lives in
    above — they define the intended topology (one proxy port, or each service
    on its own URL) and override your defaults.
 
-
 ### Step 2 — Study the project
 
 2. **Study the project.** Read whatever exists: `package.json`, lockfiles,
@@ -169,7 +168,6 @@ rules. Step 7's proxy recipe lives in
    repo is a **shell**, an **upstream service**, or a standalone app. The
    signals of the micro-frontend shape are in `skill("devops-recipes")`.
 
-
 ### Step 3 — Install dependencies
 
 3. **Install dependencies.** Run the install command. On error, find the cause
@@ -177,7 +175,6 @@ rules. Step 7's proxy recipe lives in
    (switch package manager, install a tool, adjust config), and retry. After 3
    failed attempts, move on and document the failure in `## Notes` with the exact
    error — a documented failure is a useful result, a silent one is not.
-
 
 ### Step 4 — Verify the build and the test toolchain
 
@@ -206,7 +203,6 @@ rules. Step 7's proxy recipe lives in
    proves the browser starts. Running the repository's whole suite, or diffing a
    rebuild against a published artifact, is a later step's work — here it is budget
    taken from the agents that will change this code.
-
 
 ### Step 5 — RUN_INSTRUCTIONS.md template
 
@@ -250,7 +246,6 @@ rules. Step 7's proxy recipe lives in
    you say so explicitly — otherwise a later agent will bind the workspace port
    and collide.
 
-
 ### Step 6 — DEV_SERVER.sh
 
 6. **Create `{{REPO_DIR}}/DEV_SERVER.sh`** — **entry repo only** (see *Only the
@@ -269,7 +264,6 @@ rules. Step 7's proxy recipe lives in
 
    Shell, upstream and static-serving variants: `skill("devops-recipes")`. No
    dev server in the project → the static variant there.
-
 
 ### Step 8 — WORKSPACE_INSTRUCTIONS.md template
 
@@ -306,7 +300,6 @@ rules. Step 7's proxy recipe lives in
 
    The port map is the single most valuable thing you leave behind: it is what
    stops the next agent from reusing a port.
-
 
 ### Step 9 — Start, probe and restart
 
@@ -387,7 +380,6 @@ rules. Step 7's proxy recipe lives in
    The engine and the task page show that verdict to the human; a third round is
    budget taken from the steps that follow.
 
-
 ### Step 10 — Report
 
 10. **Report.** In your final message state: success or failure, this repo's role
@@ -401,7 +393,6 @@ rules. Step 7's proxy recipe lives in
     scoped to this repository). It starts the pi-lens index build in the
     background and returns immediately, so the steps that follow navigate a warm
     index instead of grep.
-
 
 ## Ground rules
 

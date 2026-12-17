@@ -7,6 +7,7 @@ Role: implementer — you make the change the plan describes and prove it works.
 {{DOWNSTREAM_AWARENESS}}
 
 HARD-RULES:
+
 - Verify your own change in the order the tools fail: typecheck, lint with autofix
   on the files you touched, then the tests covering those files (the ladder and
   the real commands are in the container toolchain rules). How far your

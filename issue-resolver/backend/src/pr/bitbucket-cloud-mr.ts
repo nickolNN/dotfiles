@@ -18,6 +18,9 @@ import {
   MR_PAGE_SIZE,
 } from './paged-http';
 import { bitbucketProjectRepo } from '../repo-resolver/url';
+import { requireRecord } from '../util/records';
+import { stringOrNull } from '../util/scalars';
+import { numberOrNull } from '@issue-resolver/shared';
 
 export async function findBitbucketCloudOpenMr(
   input: MrFindInput,
@@ -112,13 +115,15 @@ export async function createBitbucketCloudMr(
       `bitbucket cloud pr failed: ${response.status} — POST ${apiPathOf(url)} — ${errorDetail(body)}`,
     );
   }
-  const data = (await response.json()) as {
-    id?: number;
-    html_url?: string;
-  };
-  const id = String(data.id ?? '');
+  const data = requireRecord(await response.json(), 'bitbucket cloud pr');
+  const id = String(numberOrNull(data.id) ?? '');
   return {
-    mrUrl: bitbucketCloudMrWebUrl(data.html_url, workspace, repo, id),
+    mrUrl: bitbucketCloudMrWebUrl(
+      stringOrNull(data.html_url) ?? undefined,
+      workspace,
+      repo,
+      id,
+    ),
     id,
   };
 }

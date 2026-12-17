@@ -4,7 +4,7 @@ import {
   type RunStatusPayload,
   type StepRunWithLog,
 } from '@issue-resolver/shared';
-import { isRecord } from '../guards';
+import { isArrayWhere, isRecord, isString } from '../guards';
 import {
   API_BASE,
   readErrorDetails,
@@ -83,7 +83,18 @@ export async function reembedReport(issueId: string): Promise<{
       warnings.length > 0 ? `${reason}: ${warnings.join('; ')}` : reason,
     );
   }
-  return (await response.json()) as { warnings: string[]; embed: string };
+  const data: unknown = await response.json();
+  if (
+    !isRecord(data) ||
+    !isString(data.embed) ||
+    !isArrayWhere(data.warnings, isString)
+  ) {
+    throw new Error('Ответ пересборки отчёта не распознан');
+  }
+  return {
+    warnings: (data.warnings as unknown[]).filter(isString),
+    embed: data.embed,
+  };
 }
 
 export function getReportRun(issueId: string): Promise<StepRunWithLog> {

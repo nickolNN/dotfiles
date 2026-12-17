@@ -35,11 +35,13 @@ tree, and infrastructure files (`RUN_INSTRUCTIONS.md`, `DEV_SERVER.sh`,
 2. Collect the change set in each target repository (read-only). `<base>` is
    the base branch given for that repository in the Targets block below — diff
    against it, because that is what the MR contains:
+
    ```sh
    git status --porcelain
    git log --oneline origin/<base>..HEAD
    git diff --stat origin/<base>
    ```
+
    That stat plus the hand-off is what you write from. Open a single file's diff
    (`git diff origin/<base> -- <path>`) only where the hand-off does not tell you
    what that file's change does, or where what you see contradicts it — not every

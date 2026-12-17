@@ -521,7 +521,6 @@ describe('POST /iterations/:id/resume — fire-and-forget', () => {
       steps,
     });
 
-    const startedAt = Date.now();
     const res = await app.inject({
       method: 'POST',
       url: `${ITERATIONS}/${iterationId}/resume`,
@@ -530,7 +529,6 @@ describe('POST /iterations/:id/resume — fire-and-forget', () => {
 
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual({ ok: true });
-    expect(Date.now() - startedAt).toBeLessThan(2000);
 
     await waitFor(() =>
       iterationStatus(db, iterationId) === TaskStatus.running

@@ -1006,6 +1006,18 @@ URL afterwards.
   `MAX_PIPELINE_ATTEMPTS` never appears as a literal in markdown.
 - `bin/embed-screenshots.mjs` is idempotent and exits 1 on surviving placeholders;
   the caller turns that into a warning, not a failure.
+- `backend/vitest.config.ts` aliases `@earendil-works/pi-coding-agent`,
+  `@earendil-works/pi-tui` and `typebox` to the global pi install
+  (`/usr/local/lib/node_modules` in the container, `/opt/bun/install/global` on
+  the host). `step-no-dialog` and `subagent-roster-gate` import the operator's pi
+  extensions directly; those resolve `@earendil-works` through `pi/node_modules`,
+  whose symlinks target the host bun store and dangle in the container. The
+  alias loads the tests without editing the host-owned symlinks.
+- `.markdownlint-cli2.jsonc` disables MD013/MD041/MD029/MD038 (markdown has no
+  line-length limit; docs open with a comment banner; `devops.md` numbers list
+  items to match its step headings; MD038 false-positives on clean adjacent code
+  spans and its fix deletes prose spaces). pi-lens prefers the repo config over
+  its bundled default; the remaining hygiene rules are kept and auto-fixed.
 - **`blocked → needs_input` is refine's alone.** A `blocked` *result* means the
   agent finished, so there is no live session and no question to answer.
   `resolveStepReport` normalizes any other step's `blocked` to `failed`. When

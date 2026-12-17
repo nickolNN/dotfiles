@@ -84,20 +84,17 @@ export async function promptIteration(
       };
     }
 
-    const data = (await response.json()) as {
-      ok?: unknown;
-      disposition?: unknown;
-      error?: unknown;
-    };
+    const data: unknown = await response.json();
+    const record = isRecord(data) ? data : {};
     const disposition =
-      data?.disposition === PromptDisposition.queued ||
-      data?.disposition === PromptDisposition.handled
-        ? data.disposition
+      record.disposition === PromptDisposition.queued ||
+      record.disposition === PromptDisposition.handled
+        ? record.disposition
         : 'started';
-    const ok = data?.ok === false ? false : true;
+    const ok = record.ok === false ? false : true;
     const error =
-      typeof data?.error === 'string' && data.error.length > 0
-        ? data.error
+      typeof record.error === 'string' && record.error.length > 0
+        ? record.error
         : undefined;
     return error !== undefined
       ? { ok, disposition, error }

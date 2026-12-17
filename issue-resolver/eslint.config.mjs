@@ -199,7 +199,7 @@ export default tseslint.config(
     plugins: { 'issue-resolver': localPlugin },
     rules: {
       'issue-resolver/closed-set-literals': 'error',
-      'issue-resolver/untrusted-json-cast': 'warn',
+      'issue-resolver/untrusted-json-cast': 'error',
     },
   },
 );
