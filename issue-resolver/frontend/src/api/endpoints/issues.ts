@@ -28,6 +28,13 @@ export function createIssue(request: CreateIssueRequest): Promise<Issue> {
   });
 }
 
+export function renameIssue(id: string, title: string): Promise<Issue> {
+  return requestJson<Issue>(`${API_BASE}/issues/${id}`, {
+    method: 'PUT',
+    json: { title },
+  });
+}
+
 export function deleteIssue(id: string): Promise<void> {
   return requestVoid(`${API_BASE}/issues/${id}`, { method: 'DELETE' });
 }

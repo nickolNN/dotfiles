@@ -572,9 +572,23 @@ for it: the flag lives on `issue_repositories`, the partial unique index
 `issue_repositories_dev_server_unique` keeps at most one row per issue flagged, and
 every read of the entry point comes from the database. Migration seeds it from the
 first bootstrap row, so existing tasks keep behaving exactly as before. In
-`POST /issues` and in the draft `PUT /issues/:id` an explicit `dev_server` in the body
+`POST /issues` and in the draft edit path of `PUT /issues/:id` an explicit `dev_server` in the body
 wins: the first bootstrap row is picked only when no row sends the field, which also
 makes "a task with no dev server" expressible at creation time.
+
+`PUT /issues/:id` with a body whose only field is `title` renames the task at any
+status, even when iterations exist. Every other body keeps the draft-only gate:
+`409 'only draft issues can be edited'` for a non-draft task, and the
+`'issue already has iterations — not a draft'` conflict once an iteration exists.
+Title validation is shared with `POST /issues` (`issueTitleSchema` in
+`backend/src/validation.ts`): trim, non-empty after trim, at most 200 characters,
+`400` otherwise. A rename changes only `title` and `updated_at` — there is no rename
+journal, history or event. A running iteration keeps its launch-time title snapshot;
+a queued (`pending`) iteration reads the title live at dequeue, so it picks up the new
+name. Workspace paths are id-based, so nothing on disk moves. Already written reports,
+branch names, MR titles and jira markdown keep the old name — only subsequent
+iterations and prompts use the new one, and nothing is rewritten retroactively
+(the gate invariant: DESIGN-NOTES §4).
 
 `POST /issues/:id/devops` restarts the preparation for every repository with
 `bootstrap_enabled` (NULL counts as enabled) and an existing clone; it deletes
@@ -714,6 +728,16 @@ agent (worker 1..N, stage lead, final lead). Run output and transcripts live
 behind «Развернуть» in one shared modal frame (`components/ModalShell.tsx`), and
 every run kind renders through `components/RunOutcome.tsx` — a new kind is a
 `prefix`, not a fourth renderer.
+
+The task header's title carries a pencil button (`task-detail/TaskTitleEditor.tsx`)
+that opens an inline text input prefilled with the current name. Enter or ✓ saves,
+Esc or ✗ cancels, and blur cancels — it never saves. The input and both buttons are
+disabled while the save is in flight; on error the editor stays open with the user's
+text and the message. A client-side hint flags an empty-after-trim name or one over
+200 characters. Renaming is available at any task status and lives only in the detail
+header — the tasks list has no rename affordance. Saving sends a title-only
+`PUT /issues/:id`; on success the client invalidates the issue and issues-list queries
+(no optimistic update), and SSE carries no title (see DESIGN-NOTES §4, §8).
 
 The artifacts modal (`components/ArtifactsModal.tsx`) is a tree, not a flat list:
 folders collapse and each row carries the file count and byte total of its subtree,

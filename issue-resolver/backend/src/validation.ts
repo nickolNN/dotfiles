@@ -138,9 +138,15 @@ function requireSingleDevServer(
   }
 }
 
+const issueTitleSchema = z
+  .string()
+  .trim()
+  .min(1, 'title обязателен')
+  .max(200, 'title не длиннее 200 символов');
+
 export const createIssueRequestSchema = z
   .object({
-    title: z.string().optional(),
+    title: issueTitleSchema.optional(),
     jira_issue_url: z.string().url().optional(),
     repositories: z
       .array(withRepositoryRules(issueRepositoryInputSchema))
@@ -257,7 +263,7 @@ export const updateTagRequestSchema = z.object({
 });
 
 export const updateIssueRequestSchema = z.object({
-  title: z.string().optional(),
+  title: issueTitleSchema.optional(),
   jira_issue_url: z.string().url().optional().nullable(),
   description: z.string().optional(),
   desired_result: z

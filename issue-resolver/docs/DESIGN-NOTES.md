@@ -44,6 +44,15 @@ container/global rules file is pointed at, not restated.
   start.
 - `runIssueIteration` re-reads the row before preparing and returns a terminal row
   as is — otherwise abort during preparation resurrects a cancelled iteration.
+- **A running iteration holds its launch-time title snapshot; a queued one reads it
+  live.** `startIterationIssue` copies `issues.title` into the launch input
+  (`workflow/start-iteration.ts:92`, `:286`), and prompts, reports, branch names and
+  commit messages consume that snapshot — a rename never reaches a running iteration.
+  `startNextPendingIteration` re-reads the issue row at dequeue
+  (`workflow/iteration-queue.ts:80`, `:92`), so a `pending` iteration picks up the new
+  name. Workspace paths are id-based (`workspace/paths.ts:8`), so nothing on disk
+  moves; already written reports, branches, MR titles and jira markdown keep the old
+  name and nothing is rewritten retroactively.
 - Stage outcomes survive a restart only inside one iteration and one plan:
   `workflow/stage-run.ts` writes `.issue-stage-manifest.json` (iterationId +
   plan-shape signature) and deletes every `.issue-stage-*.json` when it disagrees.
@@ -400,6 +409,34 @@ explicit entry rows are refused with `409 multiple_dev_servers`.
 - The guard refuses instead of choosing for the operator; the index is the last
   line, not the first response.
 
+**The draft gate stays for every body except a title-only one.** The PUT is a
+whole-task editor, and several of its fields are read LIVE during a run, so editing
+them mid-run corrupts it:
+
+- `repositories` rows are deleted and re-inserted with new UUIDs
+  (`routes/issues/issue-crud.ts:137`, `:189`). A live prepare holds the old row ids, so
+  a `run_instructions` write targets a vanished row and no-ops with
+  `no issue repository` (`workflow/db-adapters.ts:44`). The dev-server entry is
+  re-read live at every run and resume (`workflow/iteration-dev-server.ts:117`, `:121`,
+  called from `workflow/run-issue-iteration.ts:55`), so a changed entry flag stops or
+  restarts the server mid-run. MR entries live on `issues.merge_requests` keyed by
+  their own URL and tagged with `repository_url` (`workflow/merge-requests.ts:52-57`),
+  so they survive a same-URL re-insertion; a PUT that swaps `repository_url` leaves the
+  stored entry pointing at a repository no longer in the list.
+- `tag_id` is read live at prepare (`workflow/prepare-issue-workspace.ts:307`) and in
+  the devops session (`workflow/devops-session.ts:62`).
+- `step_models.manager` / `step_thinking_levels.manager` are read live at manager spawn
+  (`workflow/manager-spawn.ts:37`, `:39` → `workflow/manager-settings.ts:13`, `:52`).
+- `pipeline_steps` is the crash-recovery fallback when an iteration's own steps are
+  empty (`workflow/iteration-queue.ts:170`).
+
+The title-only bypass (`routes/issues/issue-crud.ts:71`) is safe precisely because
+`title` is display/prompt-only and snapshotted at launch
+(`workflow/start-iteration.ts:92`, `:286`); a running iteration never re-reads it, and
+a title-only body touches only `title` and `updated_at`. Every other body still
+answers `409 'only draft issues can be edited'` plus the
+`'issue already has iterations — not a draft'` conflict (`routes/params.ts:29`).
+
 ### Run instructions belong to the issue's repository row
 
 `RUN_INSTRUCTIONS.md` is generated per task checkout, so it is cached in
@@ -648,6 +685,11 @@ URL afterwards.
 - `withDevServersStopped` (`tasks-list/format.ts`) nulls `dev_server_port` and
   `dev_server_pid` **together** in `localIssues` and the issues cache, and
   invalidates the detail. The badge is gated on the port alone.
+- The header rename editor (`task-detail/TaskTitleEditor.tsx`) cancels on blur — blur
+  never saves — and keeps the editor open with the user's text on error. There is no
+  optimistic update: `useRenameIssue` invalidates the issue and issues-list queries on
+  success (`stores/queries.ts:252-253`). SSE carries no title; the rename is REST-only,
+  so the list stays fresh through that invalidation, not an event.
 - `src/index.css` is hand-written, `src/animations.css` holds keyframes;
   `frontend/dist/assets/*.css` is generated — never edit it.
 - All HTTP goes through `api/client.ts`; `api/endpoints/*` is internal, not a

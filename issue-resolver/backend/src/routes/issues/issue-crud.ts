@@ -64,17 +64,21 @@ export function registerIssueCrud(ctx: IssuesContext): void {
       if (!issue) {
         return notFound(reply, 'issue not found');
       }
-      if (issue.status !== TaskStatus.draft) {
-        return conflict(reply, 'only draft issues can be edited');
-      }
-
-      const claimed = draftOnlyConflict(reply, db, id);
-      if (claimed) return claimed;
-
       const parsed = parseBody(reply, updateIssueRequestSchema, request.body);
       if (!parsed.ok) return parsed.reply;
 
       const body = parsed.data;
+      const titleOnly =
+        body.title !== undefined && Object.keys(body).length === 1;
+
+      if (!titleOnly) {
+        if (issue.status !== TaskStatus.draft) {
+          return conflict(reply, 'only draft issues can be edited');
+        }
+        const claimed = draftOnlyConflict(reply, db, id);
+        if (claimed) return claimed;
+      }
+
       const now = nowIso();
 
       const entryConflict = devServerEntryConflict(body.repositories ?? []);

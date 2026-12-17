@@ -6,7 +6,7 @@ export { devServerPortOf, stopDevServers } from './endpoints/dev-servers';
 export { getDevopsRun, getDevopsStatus, runDevopsAgent } from './endpoints/devops';
 export type { DevopsStatus } from './endpoints/devops';
 export { API_BASE } from './endpoints/http';
-export { createIssue, deleteIssue, deleteIssueFile, getIssue, getIssueFiles, getIssues, getJiraPreview, startIssue, validateJiraUrl } from './endpoints/issues';
+export { createIssue, deleteIssue, deleteIssueFile, getIssue, getIssueFiles, getIssues, getJiraPreview, renameIssue, startIssue, validateJiraUrl } from './endpoints/issues';
 export { abortIteration, createIteration, getIterations, getStepRuns, queueIteration, repeatIteration, updateIteration } from './endpoints/iterations';
 export { askManager, getManagerChat, sendManagerUiResponse } from './endpoints/manager-chat';
 export type { AskManagerResponse, ManagerChat, ManagerChatResponse, ManagerUiResponse, ManagerUiResponsePayload } from './endpoints/manager-chat';

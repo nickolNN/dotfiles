@@ -17,6 +17,7 @@ import RefreshIcon from "../../components/icons/RefreshIcon";
 import ReportSection from "./ReportSection";
 import RepositoryStatusPanel from "./RepositoryStatusPanel";
 import RepositoriesEditModal from "./RepositoriesEditModal";
+import TaskTitleEditor from "./TaskTitleEditor";
 import { useSavedRepos } from "../../stores/queries";
 import type { IterationActions } from "./useIterationActions";
 import type { useReportState } from "./useReportState";
@@ -241,9 +242,7 @@ export default function TaskHeaderCard(props: TaskHeaderCardProps) {
               )}
               <header>
                 <div className="flex flex-wrap items-center gap-3">
-                  <h2 className="glow min-w-0 break-words text-xl font-semibold text-[#00FF41]">
-                    {state.data.issue.title}
-                  </h2>
+                  <TaskTitleEditor issueId={state.data.issue.id} title={state.data.issue.title} />
                   <span
                     data-testid="issue-status"
                     data-status={state.data.issue.status}
