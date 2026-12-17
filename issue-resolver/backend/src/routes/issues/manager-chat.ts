@@ -17,6 +17,7 @@ import {
 } from '../../workflow/start-iteration';
 import {
   isManagerAskActive,
+  peekPendingProposalForIssue,
   runManagerAskAgent,
   takePendingProposal,
 } from '../../workflow/manager-ask';
@@ -131,9 +132,17 @@ export function registerIssueManagerChat(ctx: IssuesContext): void {
       if (!service.getIssue(db, config, id)) {
         return notFound(reply, 'issue not found');
       }
+      const pending = peekPendingProposalForIssue(id);
       return {
         chats: await listManagerChats(db, id),
         active: isManagerAskActive(id),
+        pending_proposal: pending
+          ? {
+              id: pending.id,
+              title: pending.proposal.title,
+              message: pending.proposal.context,
+            }
+          : null,
       };
     },
   );
@@ -180,9 +189,9 @@ export function registerIssueManagerChat(ctx: IssuesContext): void {
       IssueRunKind.managerAsk,
     ).toString();
     const responded = deps.control.respond(askRunId, payload);
-    const proposal = takePendingProposal(questionId);
+    const proposal = takePendingProposal(questionId, id);
     let iterationId: string | undefined;
-    if (proposal && proposal.issueId === id && confirmed === true) {
+    if (proposal && confirmed === true) {
       const iteration = await createProposedIteration(ctx, id, proposal.context);
       if (iteration) iterationId = iteration.id;
     }

@@ -215,6 +215,60 @@ describe('TaskTitleEditor', () => {
     expect(screen.getByLabelText('Название задачи')).toBeInTheDocument();
   });
 
+  it('Tab из поля оставляет редактор открытым и фокусирует кнопку ✓', () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    renderEditor();
+    const input = openEditor();
+    const saveButton = screen.getByRole('button', {
+      name: 'Сохранить название',
+    });
+    fireEvent.blur(input, { relatedTarget: saveButton });
+    saveButton.focus();
+    expect(screen.getByLabelText('Название задачи')).toBeInTheDocument();
+    expect(document.activeElement).toBe(saveButton);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('активация сфокусированной кнопки ✓ сохраняет название', async () => {
+    const fetchMock = vi.fn(() =>
+      Promise.resolve(jsonResponse({ id: 'issue-1', title: 'Новое название' })),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    renderEditor();
+    const input = openEditor();
+    fireEvent.change(input, { target: { value: ' Новое название ' } });
+    const saveButton = screen.getByRole('button', {
+      name: 'Сохранить название',
+    });
+    fireEvent.blur(input, { relatedTarget: saveButton });
+    saveButton.focus();
+    fireEvent.click(saveButton);
+    await waitFor(() => expect(putCalls(fetchMock)).toHaveLength(1));
+    const [, init] = putCalls(fetchMock)[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).toEqual({ title: 'Новое название' });
+    await waitFor(() =>
+      expect(screen.queryByLabelText('Название задачи')).toBeNull(),
+    );
+  });
+
+  it('blur на элемент вне редактора отменяет переименование', () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const outside = document.createElement('button');
+    document.body.appendChild(outside);
+    renderEditor();
+    const input = openEditor();
+    fireEvent.change(input, { target: { value: 'Черновик' } });
+    fireEvent.blur(input, { relatedTarget: outside });
+    expect(screen.queryByLabelText('Название задачи')).toBeNull();
+    expect(
+      screen.getByRole('heading', { name: 'Fix login bug' }),
+    ).toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalled();
+    outside.remove();
+  });
+
   it('поле и кнопки заблокированы, пока запрос выполняется; blur не отменяет', async () => {
     let resolveFetch: (value: Response) => void = () => {};
     const fetchMock = vi.fn(

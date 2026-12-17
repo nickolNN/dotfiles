@@ -91,7 +91,6 @@ export const ExecutionMode = Object.freeze({
 } as const);
 export type ExecutionMode = (typeof ExecutionMode)[keyof typeof ExecutionMode];
 
-/** What a resolve round actually changed; the engine gates downstream verification on it. */
 export const ChangeClass = Object.freeze({
   none: 'none',
   docs: 'docs',

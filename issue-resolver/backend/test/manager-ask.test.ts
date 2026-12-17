@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PipelineStep } from '@issue-resolver/shared';
 import type { SessionEvent, StepExecutionResult } from '@issue-resolver/shared';
 import { createDb } from '../src/db/client';
@@ -20,6 +20,8 @@ import {
   finalAssistantText,
   isManagerAskActive,
   markManagerAskActive,
+  PENDING_PROPOSAL_TTL_MS,
+  peekPendingProposalForIssue,
   runManagerAskAgent,
   takePendingProposal,
   unmarkManagerAskActive,
@@ -116,6 +118,27 @@ async function makeInput(
     question,
     chatId: chat.id,
   };
+}
+
+async function runAskWithProposal(
+  env: ReturnType<typeof makeEnv>,
+  questionId: string,
+  context: string,
+): Promise<RunManagerAskInput> {
+  const input = await makeInput(env);
+  env.pi.enqueue(
+    askResult([
+      {
+        type: 'question',
+        id: questionId,
+        method: 'confirm',
+        title: PROPOSE_ITERATION_TITLE,
+        message: context,
+      },
+    ]),
+  );
+  await runManagerAskAgent(env.deps, input);
+  return input;
 }
 
 describe('finalAssistantText', () => {
@@ -215,7 +238,7 @@ describe('runManagerAskAgent', () => {
     expect(isManagerAskActive(env.issueId)).toBe(false);
   });
 
-  it('skips the run while another ask is active', async () => {
+  it('skips the run while another ask is active and settles the chat failed', async () => {
     const env = makeEnv();
     const input = await makeInput(env);
     markManagerAskActive(env.issueId);
@@ -223,10 +246,31 @@ describe('runManagerAskAgent', () => {
       await runManagerAskAgent(env.deps, input);
       expect(env.pi.calls).toHaveLength(0);
       const chat = await getManagerChat(env.db, input.chatId);
-      expect(chat?.status).toBe('running');
+      expect(chat?.status).toBe('failed');
+      expect(chat?.answer).toBeNull();
     } finally {
       unmarkManagerAskActive(env.issueId);
     }
+  });
+
+  it('two concurrent asks: exactly one runs, the loser chat settles failed', async () => {
+    const env = makeEnv();
+    const input1 = await makeInput(env, 'Первый?');
+    const input2 = await makeInput(env, 'Второй?');
+    env.pi.enqueue(askResult([text('Итог: один')]));
+
+    const first = runManagerAskAgent(env.deps, input1);
+    const second = runManagerAskAgent(env.deps, input2);
+    await Promise.all([first, second]);
+
+    expect(env.pi.calls).toHaveLength(1);
+    const chat1 = await getManagerChat(env.db, input1.chatId);
+    const chat2 = await getManagerChat(env.db, input2.chatId);
+    expect(chat1?.status).toBe('success');
+    expect(chat1?.answer).toBe('Итог: один');
+    expect(chat2?.status).toBe('failed');
+    expect(chat2?.answer).toBeNull();
+    expect(isManagerAskActive(env.issueId)).toBe(false);
   });
 
   it('stores a pending proposal when the confirm question arrives', async () => {
@@ -248,11 +292,13 @@ describe('runManagerAskAgent', () => {
 
     await runManagerAskAgent(env.deps, input);
 
-    expect(takePendingProposal(questionId)).toEqual({
+    expect(takePendingProposal(questionId, env.issueId)).toEqual({
       issueId: env.issueId,
+      title: PROPOSE_ITERATION_TITLE,
       context: 'Доработать X',
+      createdAt: expect.any(Number),
     });
-    expect(takePendingProposal(questionId)).toBeUndefined();
+    expect(takePendingProposal(questionId, env.issueId)).toBeUndefined();
   });
 
   it('ignores confirm questions with a different title', async () => {
@@ -273,6 +319,49 @@ describe('runManagerAskAgent', () => {
 
     await runManagerAskAgent(env.deps, input);
 
-    expect(takePendingProposal(questionId)).toBeUndefined();
+    expect(takePendingProposal(questionId, env.issueId)).toBeUndefined();
+  });
+
+  it('a take for another issue leaves the proposal answerable', async () => {
+    const env = makeEnv();
+    const questionId = `q-${randomUUID()}`;
+    await runAskWithProposal(env, questionId, 'Доработать X');
+
+    expect(takePendingProposal(questionId, randomUUID())).toBeUndefined();
+    expect(takePendingProposal(questionId, env.issueId)).toMatchObject({
+      issueId: env.issueId,
+      context: 'Доработать X',
+    });
+  });
+
+  it('peek returns the current proposal without consuming it', async () => {
+    const env = makeEnv();
+    const questionId = `q-${randomUUID()}`;
+    await runAskWithProposal(env, questionId, 'Доработать X');
+
+    const peeked = peekPendingProposalForIssue(env.issueId);
+    expect(peeked?.id).toBe(questionId);
+    expect(peeked?.proposal).toMatchObject({
+      title: PROPOSE_ITERATION_TITLE,
+      context: 'Доработать X',
+    });
+    expect(peekPendingProposalForIssue(randomUUID())).toBeNull();
+    expect(takePendingProposal(questionId, env.issueId)).toBeDefined();
+  });
+
+  it('an unanswered proposal expires after the TTL', async () => {
+    const env = makeEnv();
+    const questionId = `q-${randomUUID()}`;
+    await runAskWithProposal(env, questionId, 'Доработать X');
+
+    try {
+      vi.setSystemTime(Date.now() + PENDING_PROPOSAL_TTL_MS - 1000);
+      expect(peekPendingProposalForIssue(env.issueId)?.id).toBe(questionId);
+      vi.setSystemTime(Date.now() + 2000);
+      expect(takePendingProposal(questionId, env.issueId)).toBeUndefined();
+      expect(peekPendingProposalForIssue(env.issueId)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

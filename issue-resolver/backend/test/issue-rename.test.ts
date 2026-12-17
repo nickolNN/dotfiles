@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
+import { TaskStatus } from '@issue-resolver/shared';
 import { buildApp } from '../src/app';
 import type { Db } from '../src/db/client';
 import { createDb } from '../src/db/client';
@@ -229,6 +230,59 @@ describe('PUT /issues/:id — переименование задачи', () => 
     expect(response.statusCode).toBe(200);
     expect(response.json().title).toBe('Обрезанное имя');
     expect(getIssue(db, issueId).title).toBe('Обрезанное имя');
+
+    await cleanup();
+  });
+
+  it('не-черновик: title + лишний ключ → 409', async () => {
+    const { app, cleanup } = makeEnv();
+    const issueId = await createIssue(app, CREATION_PAYLOAD);
+
+    const response = await app.inject({
+      method: 'PUT',
+      url: `${ROUTE_PATH}/${issueId}`,
+      payload: { title: 'Новое имя', anything: 1 },
+    });
+
+    expect(response.statusCode).toBe(409);
+    expect(response.json().error).toBe('only draft issues can be edited');
+
+    await cleanup();
+  });
+
+  it('не-черновик: лишний ключ с невалидным title → 400, а не 409', async () => {
+    const { app, cleanup } = makeEnv();
+    const issueId = await createIssue(app, CREATION_PAYLOAD);
+
+    const response = await app.inject({
+      method: 'PUT',
+      url: `${ROUTE_PATH}/${issueId}`,
+      payload: { title: '   ', anything: 1 },
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json().error).toBe('title: title обязателен');
+
+    await cleanup();
+  });
+
+  it('только title переименовывает задачу в любом статусе', async () => {
+    const { app, db, cleanup } = makeEnv();
+    const issueId = await createIssue(app, CREATION_PAYLOAD);
+    db.update(issues)
+      .set({ status: TaskStatus.failed })
+      .where(eq(issues.id, issueId))
+      .run();
+
+    const response = await app.inject({
+      method: 'PUT',
+      url: `${ROUTE_PATH}/${issueId}`,
+      payload: { title: 'Имя после падения' },
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json().title).toBe('Имя после падения');
+    expect(getIssue(db, issueId).title).toBe('Имя после падения');
 
     await cleanup();
   });

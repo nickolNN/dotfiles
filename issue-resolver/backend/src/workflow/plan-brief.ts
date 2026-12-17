@@ -32,11 +32,6 @@ const ENGINE_OWNED_ATTRIBUTION =
 const STEP_ASSIGNMENT =
   /\b(?:pr|resolve|review|test|report|refine|devops|step|agent|executor|worker)\b|шаг|исполнител|воркер|этап/i;
 
-/**
- * Pushing and publishing belong to the engine. A brief that orders a step to do
- * them is a plan defect: the step either refuses (role outranks the brief) or
- * obeys and publishes behind the engine's back.
- */
 export function engineOwnedPlanProblem(plan: string | null): string | null {
   if (plan === null) return null;
   let heading = '';

@@ -300,7 +300,13 @@ export const retroRuns = sqliteTable(
   }),
 );
 
-export type ManagerChatStatus = 'running' | 'success' | 'failed';
+export const ManagerChatStatus = Object.freeze({
+  running: 'running',
+  success: 'success',
+  failed: 'failed',
+} as const);
+export type ManagerChatStatus =
+  (typeof ManagerChatStatus)[keyof typeof ManagerChatStatus];
 
 export const managerChats = sqliteTable(
   'manager_chats',

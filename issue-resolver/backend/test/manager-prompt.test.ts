@@ -223,6 +223,7 @@ describe('buildManagerPrompt — всё inline, один проход', () => {
     const prompt = await buildManagerPrompt(db, { workspaceRoot: root }, inputFor(issueId));
 
     expect(prompt).toContain('[Fix board](https://git.example.com/a/b/-/merge_requests/7)');
+    expect(prompt).not.toContain('malformed');
     const jsonPath = join(root, issueId, 'report.json');
     expect(existsSync(jsonPath)).toBe(true);
     const doc = JSON.parse(readFileSync(jsonPath, 'utf8'));
@@ -263,5 +264,96 @@ describe('buildManagerPrompt — всё inline, один проход', () => {
       readFileSync(join(root, issueId, 'report.json'), 'utf8'),
     );
     expect(doc.verdict).toBe('fail');
+  });
+});
+
+describe('buildManagerPrompt — merge_requests: absent / malformed', () => {
+  const MALFORMED_NOTE =
+    '(result.json: merge_requests is malformed — unusable entries were skipped)';
+
+  function seedTask(root: string) {
+    const db = createDb(':memory:');
+    const issueId = seedIssue(db);
+    seedIteration(db, issueId, 1);
+    mkdirSync(join(root, issueId), { recursive: true });
+    return { db, issueId };
+  }
+
+  function writeResult(root: string, issueId: string, text: string): void {
+    writeFileSync(join(root, issueId, 'result.json'), text, 'utf8');
+  }
+
+  it('absent: нет result.json → секция MR молчит, маркера нет', async () => {
+    const root = tempRoot();
+    const { db, issueId } = seedTask(root);
+
+    const prompt = await buildManagerPrompt(db, { workspaceRoot: root }, inputFor(issueId));
+
+    expect(prompt).not.toContain('## Merge requests');
+    expect(prompt).not.toContain('malformed');
+  });
+
+  it('absent: пустой список / нет ключа → так же молчит', async () => {
+    const root = tempRoot();
+    const { db, issueId } = seedTask(root);
+    writeResult(root, issueId, '{"merge_requests":[]}');
+
+    const prompt = await buildManagerPrompt(db, { workspaceRoot: root }, inputFor(issueId));
+
+    expect(prompt).not.toContain('## Merge requests');
+    expect(prompt).not.toContain('malformed');
+  });
+
+  it('malformed: битый JSON → маркер в промпте, ссылок нет', async () => {
+    const root = tempRoot();
+    const { db, issueId } = seedTask(root);
+    writeResult(root, issueId, '{broken');
+
+    const prompt = await buildManagerPrompt(db, { workspaceRoot: root }, inputFor(issueId));
+
+    expect(prompt).toContain('## Merge requests');
+    expect(prompt).toContain(MALFORMED_NOTE);
+    const doc = JSON.parse(
+      readFileSync(join(root, issueId, 'report.json'), 'utf8'),
+    );
+    expect(doc.merge_requests).toHaveLength(0);
+  });
+
+  it('malformed: не-массив merge_requests → маркер в промпте', async () => {
+    const root = tempRoot();
+    const { db, issueId } = seedTask(root);
+    writeResult(root, issueId, '{"merge_requests":"nope"}');
+
+    const prompt = await buildManagerPrompt(db, { workspaceRoot: root }, inputFor(issueId));
+
+    expect(prompt).toContain(MALFORMED_NOTE);
+  });
+
+  it('malformed: запись без url → маркер + валидная ссылка сохранена в промпте и report.json', async () => {
+    const root = tempRoot();
+    const { db, issueId } = seedTask(root);
+    writeResult(
+      root,
+      issueId,
+      JSON.stringify({
+        merge_requests: [
+          { title: 'без url' },
+          { url: 'https://git.example.com/mr/1' },
+          'строка',
+        ],
+      }),
+    );
+
+    const prompt = await buildManagerPrompt(db, { workspaceRoot: root }, inputFor(issueId));
+
+    expect(prompt).toContain(MALFORMED_NOTE);
+    expect(prompt).toContain(
+      '[https://git.example.com/mr/1](https://git.example.com/mr/1)',
+    );
+    const doc = JSON.parse(
+      readFileSync(join(root, issueId, 'report.json'), 'utf8'),
+    );
+    expect(doc.merge_requests).toHaveLength(1);
+    expect(doc.merge_requests[0].url).toBe('https://git.example.com/mr/1');
   });
 });

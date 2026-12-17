@@ -37,6 +37,13 @@ disposable and safe to recreate on the fly.
 
 See the `Dockerfile` for the full list and the reasoning behind each layer.
 
+Downloads from GitHub releases (golangci-lint, lazygit, the pi-lens aux LSP
+binaries) are pinned to explicit tags — never `releases/latest` — and
+sha256-verified against the checksums the release published before anything
+is kept. A failed fetch or a hash mismatch is a warning + skip, never a
+build failure (best-effort). Bump the tag and its hashes together in the
+`Dockerfile`.
+
 ## Scripts
 
 | Script | Purpose |
@@ -349,9 +356,16 @@ Notes:
 
 - "Pi needs you" is a **persistent alert** (stays until you click OK);
   "Pi finished" is a banner that auto-dismisses.
-- Each notification is labelled with its source: the notification label
-  (folder basename) for containers, `host` for a host session; override with
-  `PI_NOTIFY_LABEL`.
+- Each notification is labelled with its source: the folder basename for
+  containers — `spawn-pi-agent.sh` / `attach.sh` pass it as `PI_NOTIFY_LABEL`
+  (at create time and on every exec), and `docker-compose.yml` sets it via
+  `environment:` (default `dotfiles-agent`; set it to the workspace folder
+  basename when `WORKSPACE` points elsewhere) — the same key as the
+  `~/.pi-notify/<label>.attach` file the bridge reads for focus detection (it
+  only judges whether the session is on screen; there is no Attach action) —
+  and `host` for a host session. A pi started inside the container without
+  that env falls back to the label `container`, which has no attach file, so
+  its alerts are always deferred. Override with `PI_NOTIFY_LABEL`.
 - The alert is **focus-aware**: the bridge shows it immediately only when the
   source session is *not* on screen (Alacritty not frontmost, or the labelled
   tmux session has no attached client). If you're looking right at that
@@ -365,7 +379,24 @@ Notes:
   working directory plus how long it has waited — rendered as separate lines
   (banners stay a single flattened line).
 - On the host, Pi records its own tmux session under `~/.pi-notify/` so focus
-  detection works there too; containers record it from `spawn-pi-agent.sh`.
+  detection works there too; containers record it from `spawn-pi-agent.sh`
+  (`record_tmux_session`, host-side, only inside tmux).
+- **Bare `docker compose up` cannot record the attach file.** That recording
+  is host-side tmux capture done by `spawn-pi-agent.sh`; compose has no hook
+  to run host commands, and the container cannot see the host's tmux. The
+  compose container still posts labelled notifications (`PI_NOTIFY_LABEL`),
+  but without `~/.pi-notify/<label>.attach` the bridge counts the session as
+  focused, so every alert waits out the grace period instead of showing
+  immediately.
+  Prefer `agent-spawn` / `agent-attach`. If you stay with compose, record the
+  session manually from the host tmux session you want to attach to — the
+  same file and format `record_tmux_session` writes:
+
+  ```bash
+  mkdir -p ~/.pi-notify
+  tmux display-message -p '#{session_name}' > ~/.pi-notify/dotfiles-agent.attach
+  ```
+
 - Message bodies are flattened from markdown to plain text and trimmed at a
   word boundary, so a cut never strands `**`/`]`/`)` fragments.
 - The extension is baked into the image from `pi/extensions/`, so **rebuild**

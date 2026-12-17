@@ -1,3 +1,12 @@
+import { RunState } from '@issue-resolver/shared';
+import {
+  isArrayWhere,
+  isBoolean,
+  isNullableString,
+  isOneOf,
+  isRecord,
+  isString,
+} from '../guards';
 import { API_BASE, requestJson } from './http';
 
 export interface ManagerChat {
@@ -11,9 +20,16 @@ export interface ManagerChat {
   updated_at: string;
 }
 
+export interface ManagerPendingProposal {
+  id: string;
+  title: string;
+  message: string;
+}
+
 export interface ManagerChatResponse {
   chats: ManagerChat[];
   active: boolean;
+  pending_proposal: ManagerPendingProposal | null;
 }
 
 export interface AskManagerResponse {
@@ -33,6 +49,35 @@ export interface ManagerUiResponsePayload {
   value?: string;
   confirmed?: boolean;
   cancelled?: boolean;
+}
+
+const CHAT_STATUSES = [RunState.running, RunState.success, RunState.failed];
+
+function isManagerChat(value: unknown): value is ManagerChat {
+  return (
+    isRecord(value) &&
+    isString(value.id) &&
+    isString(value.question) &&
+    isNullableString(value.answer) &&
+    isOneOf(CHAT_STATUSES, value.status) &&
+    isString(value.ask_run_id) &&
+    isNullableString(value.model) &&
+    isString(value.created_at) &&
+    isString(value.updated_at)
+  );
+}
+
+function isChatArray(value: unknown): value is ManagerChat[] {
+  return isArrayWhere(value, isManagerChat);
+}
+
+function isPendingProposal(value: unknown): value is ManagerPendingProposal {
+  return (
+    isRecord(value) &&
+    isString(value.id) &&
+    isString(value.title) &&
+    isString(value.message)
+  );
 }
 
 function managerUrl(issueId: string): string {
@@ -55,8 +100,32 @@ export function askManager(
   });
 }
 
-export function getManagerChat(issueId: string): Promise<ManagerChatResponse> {
-  return requestJson<ManagerChatResponse>(`${managerUrl(issueId)}/chat`);
+export async function getManagerChat(
+  issueId: string,
+): Promise<ManagerChatResponse> {
+  const data: unknown = await requestJson<unknown>(
+    `${managerUrl(issueId)}/chat`,
+  );
+  if (!isRecord(data)) {
+    throw new Error('Некорректный ответ чата менеджера: ожидался объект');
+  }
+  if (!isChatArray(data.chats)) {
+    throw new Error('Некорректный ответ чата менеджера: поле «chats»');
+  }
+  if (!isBoolean(data.active)) {
+    throw new Error('Некорректный ответ чата менеджера: поле «active»');
+  }
+  const proposal = data.pending_proposal;
+  if (proposal != null && !isPendingProposal(proposal)) {
+    throw new Error(
+      'Некорректный ответ чата менеджера: поле «pending_proposal»',
+    );
+  }
+  return {
+    chats: data.chats,
+    active: data.active,
+    pending_proposal: isPendingProposal(proposal) ? proposal : null,
+  };
 }
 
 export function sendManagerUiResponse(

@@ -66,7 +66,7 @@ function renderModal(
 }
 
 beforeEach(() => {
-  vi.mocked(getManagerChat).mockResolvedValue({ chats: [], active: false });
+  vi.mocked(getManagerChat).mockResolvedValue({ chats: [], active: false, pending_proposal: null });
   vi.mocked(askManager).mockResolvedValue({
     ok: true,
     askRunId: ASK_RUN_ID,
@@ -88,6 +88,7 @@ describe('ManagerChatModal', () => {
     vi.mocked(getManagerChat).mockResolvedValue({
       chats: [makeChat()],
       active: false,
+      pending_proposal: null,
     });
     renderModal();
 
@@ -118,6 +119,7 @@ describe('ManagerChatModal', () => {
     vi.mocked(getManagerChat).mockResolvedValue({
       chats: [makeChat({ status: 'running', answer: null })],
       active: true,
+      pending_proposal: null,
     });
     renderModal({
       liveEventsByRun: {
@@ -138,6 +140,7 @@ describe('ManagerChatModal', () => {
     vi.mocked(getManagerChat).mockResolvedValue({
       chats: [makeChat({ answer: 'Сохранённый ответ.' })],
       active: false,
+      pending_proposal: null,
     });
     renderModal({
       liveEventsByRun: { [ASK_RUN_ID]: [{ type: 'text', text: 'Живой кусок' }] },
@@ -154,6 +157,7 @@ describe('ManagerChatModal', () => {
     vi.mocked(getManagerChat).mockResolvedValue({
       chats: [makeChat({ status: 'running', answer: null })],
       active: true,
+      pending_proposal: null,
     });
     vi.mocked(sendManagerUiResponse).mockResolvedValue({
       ok: true,
@@ -186,6 +190,7 @@ describe('ManagerChatModal', () => {
     vi.mocked(getManagerChat).mockResolvedValue({
       chats: [makeChat({ status: 'running', answer: null })],
       active: true,
+      pending_proposal: null,
     });
     const { onIterationCreated } = renderModal({
       liveEventsByRun: { [ASK_RUN_ID]: [PROPOSE_EVENT] },
@@ -213,11 +218,31 @@ describe('ManagerChatModal', () => {
     vi.mocked(getManagerChat).mockResolvedValue({
       chats: [makeChat({ status: 'running', answer: null })],
       active: true,
+      pending_proposal: null,
     });
     renderModal();
 
     const input = await screen.findByTestId('manager-chat-input');
     await waitFor(() => expect(input).toBeDisabled());
     expect(screen.getByTestId('manager-chat-send')).toBeDisabled();
+  });
+
+  it('после перезагрузки propose виден из pending_proposal без SSE', async () => {
+    vi.mocked(getManagerChat).mockResolvedValue({
+      chats: [],
+      active: false,
+      pending_proposal: {
+        id: 'q-9',
+        title: 'Предложить итерацию',
+        message: 'Нужно доделать тесты.',
+      },
+    });
+    renderModal();
+
+    const propose = await screen.findByTestId('manager-chat-propose');
+    expect(propose).toHaveTextContent('Нужно доделать тесты.');
+    expect(
+      within(propose).getByRole('button', { name: 'Да' }),
+    ).toBeInTheDocument();
   });
 });

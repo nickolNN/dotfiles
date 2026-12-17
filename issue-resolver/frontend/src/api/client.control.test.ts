@@ -131,6 +131,36 @@ describe('api/client — управление живой pi-сессией', () 
     });
   });
 
+  it('promptIteration: пустое тело (null) → ok:false с ошибкой', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(jsonResponse(null))));
+
+    const result = await promptIteration('iter-1', 'hi');
+
+    expect(result.ok).toBe(false);
+    expect(result.error).toBe('Пустой ответ на prompt');
+  });
+
+  it('promptIteration: malformed тело → ok:false с ошибкой, не ok:true', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(jsonResponse('garbage'))),
+    );
+
+    const result = await promptIteration('iter-1', 'hi');
+
+    expect(result.ok).toBe(false);
+    expect(result.error).toBe('Некорректный ответ на prompt: ожидался объект');
+  });
+
+  it('promptIteration: тело-массив не считается валидным', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(jsonResponse([]))));
+
+    const result = await promptIteration('iter-1', 'hi');
+
+    expect(result.ok).toBe(false);
+    expect(result.error).toBe('Некорректный ответ на prompt: ожидался объект');
+  });
+
   it('getIterationControl: 200 со снимком', async () => {
     vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(jsonResponse(makeSnapshot()))));
 

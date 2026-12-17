@@ -3,14 +3,10 @@ import type { SessionStats } from '@issue-resolver/shared';
 import { parseStepReport, StepRunStatus } from '@issue-resolver/shared';
 import type { SessionEvent } from '../api/session-events';
 import { stepStatusColor } from '../theme';
-import AutoScrollBox from './AutoScrollBox';
-import SessionStatsBar from './SessionStatsBar';
+import LiveSessionCard from './LiveSessionCard';
 import { STATUS_META } from './step-report/meta';
-import SessionView from './SessionView';
 
 export type RunPrefix = 'step' | 'report' | 'devops' | 'retro';
-
-const LIVE_CLASS = 'h-[300px] overflow-auto p-2';
 
 interface RunOutcomeProps {
   prefix: RunPrefix;
@@ -44,34 +40,14 @@ export default function RunOutcome({
   if (live) {
     if (liveView !== undefined) return <>{liveView}</>;
     return (
-      <div className="mt-2 border border-[#008F11] bg-[#000200]">
-        <AutoScrollBox
-          scrollKey={events.length}
-          className={liveClassName ?? LIVE_CLASS}
-          footerClassName="border-t border-[#008F11] bg-[#000200] pr-16"
-          footer={
-            <SessionStatsBar
-              events={events}
-              stats={stats}
-              running
-              startedAt={startedAt}
-              showWorking
-              className="px-2 py-1"
-            />
-          }
-        >
-          <div data-testid={liveTestId ?? `${prefix}-session`}>
-            <SessionView
-              events={events}
-              stats={stats}
-              running
-              startedAt={startedAt}
-              showFooter={false}
-              hideWorking
-            />
-          </div>
-        </AutoScrollBox>
-      </div>
+      <LiveSessionCard
+        events={events}
+        stats={stats}
+        running
+        startedAt={startedAt}
+        className={liveClassName}
+        sessionTestId={liveTestId ?? `${prefix}-session`}
+      />
     );
   }
 

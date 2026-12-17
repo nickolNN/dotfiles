@@ -61,7 +61,7 @@ function renderChat(initialEvents: Record<string, SessionEvent[]> = {}) {
 }
 
 beforeEach(() => {
-  vi.mocked(getManagerChat).mockResolvedValue({ chats: [], active: false });
+  vi.mocked(getManagerChat).mockResolvedValue({ chats: [], active: false, pending_proposal: null });
   vi.mocked(askManager).mockResolvedValue({
     ok: true,
     askRunId: ASK_RUN_ID,
@@ -83,6 +83,7 @@ describe('useManagerChat', () => {
     vi.mocked(getManagerChat).mockResolvedValue({
       chats: [makeChat()],
       active: false,
+      pending_proposal: null,
     });
     const { result } = renderChat();
 
@@ -96,6 +97,7 @@ describe('useManagerChat', () => {
     vi.mocked(getManagerChat).mockResolvedValue({
       chats: [makeChat({ status: 'running', answer: null })],
       active: true,
+      pending_proposal: null,
     });
     const { result } = renderChat();
     await waitFor(() => expect(result.current.active).toBe(true));
@@ -114,6 +116,7 @@ describe('useManagerChat', () => {
     vi.mocked(getManagerChat).mockResolvedValue({
       chats: [makeChat({ status: 'running', answer: null })],
       active: true,
+      pending_proposal: null,
     });
 
     await act(async () => {
@@ -187,5 +190,72 @@ describe('useManagerChat', () => {
     expect(result.current.error).toBe('issue not found');
     expect(result.current.pendingPropose).not.toBeNull();
     expect(onIterationCreated).not.toHaveBeenCalled();
+  });
+
+  it('pending_proposal с сервера делает propose доступным без SSE', async () => {
+    vi.mocked(getManagerChat).mockResolvedValue({
+      chats: [],
+      active: false,
+      pending_proposal: {
+        id: 'q-9',
+        title: 'Предложить итерацию',
+        message: 'Нужно доделать тесты.',
+      },
+    });
+    const { result } = renderChat();
+
+    await waitFor(() => expect(result.current.pendingPropose).not.toBeNull());
+    expect(result.current.pendingPropose).toMatchObject({
+      type: 'question',
+      id: 'q-9',
+      method: 'confirm',
+      title: 'Предложить итерацию',
+      message: 'Нужно доделать тесты.',
+    });
+  });
+
+  it('отвеченный pending_proposal больше не показывается', async () => {
+    vi.mocked(getManagerChat).mockResolvedValue({
+      chats: [],
+      active: false,
+      pending_proposal: {
+        id: 'q-9',
+        title: 'Предложить итерацию',
+        message: 'Нужно доделать тесты.',
+      },
+    });
+    const { result } = renderChat();
+    await waitFor(() => expect(result.current.pendingPropose).not.toBeNull());
+
+    await act(async () => {
+      await result.current.respondPropose({ confirmed: true });
+    });
+    expect(sendManagerUiResponse).toHaveBeenCalledWith('issue-1', {
+      id: 'q-9',
+      confirmed: true,
+    });
+    await waitFor(() => expect(result.current.pendingPropose).toBeNull());
+  });
+
+  it('живое SSE-событие приоритетнее pending_proposal', async () => {
+    vi.mocked(getManagerChat).mockResolvedValue({
+      chats: [],
+      active: false,
+      pending_proposal: {
+        id: 'q-9',
+        title: 'Предложить итерацию',
+        message: 'Серверное предложение.',
+      },
+    });
+    const { result } = renderChat({ [ASK_RUN_ID]: [PROPOSE_EVENT] });
+
+    await waitFor(() => expect(result.current.pendingPropose?.id).toBe('q-1'));
+  });
+
+  it('pending_proposal null не создаёт propose', async () => {
+    const { result } = renderChat();
+    await waitFor(() => expect(getManagerChat).toHaveBeenCalled());
+
+    expect(result.current.pendingPropose).toBeNull();
   });
 });

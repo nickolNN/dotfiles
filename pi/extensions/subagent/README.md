@@ -87,7 +87,7 @@ pi's built-in extensions — `codemode` and the `skill` tool with them. Strippin
 
 ## Structure
 
-```
+```text
 subagent/
 ├── README.md            # This file
 ├── index.ts             # The extension (entry point)
@@ -162,22 +162,26 @@ without rewriting files, so concurrent runs sharing one roster cannot race.
 ## Usage
 
 ### Single agent
-```
+
+```text
 Use scout to find all authentication code
 ```
 
 ### Parallel execution
-```
+
+```text
 Run 2 scouts in parallel: one to find models, one to find providers
 ```
 
 ### Chained workflow
-```
+
+```text
 Use a chain: first have scout find the read tool, then have planner suggest improvements
 ```
 
 ### Workflow prompts
-```
+
+```text
 /implement add Redis caching to the session store
 /scout-and-plan refactor auth to support OAuth
 /implement-and-review add input validation to API endpoints
@@ -186,7 +190,7 @@ Use a chain: first have scout find the read tool, then have planner suggest impr
 ## Tool Modes
 
 | Mode | Parameter | Description |
-|------|-----------|-------------|
+| ------ | ----------- | ------------- |
 | Single | `{ agent, task }` | One agent, one task |
 | Parallel | `{ tasks: [...] }` | Multiple agents run concurrently (max 8, 4 concurrent) |
 | Chain | `{ chain: [...] }` | Sequential with `{previous}` placeholder |
@@ -194,17 +198,20 @@ Use a chain: first have scout find the read tool, then have planner suggest impr
 ## Output Display
 
 **Collapsed view** (default):
+
 - Status icon (✓/✗/⏳) and agent name
 - Last 5-10 items (tool calls and text)
 - Usage stats: `3 turns ↑input ↓output RcacheRead WcacheWrite $cost ctx:contextTokens model`
 
 **Expanded view** (Ctrl+O):
+
 - Full task text
 - All tool calls with formatted arguments
 - Final output rendered as Markdown
 - Per-task usage (for chain/parallel)
 
 **Parallel mode streaming**:
+
 - Shows all tasks with live status (⏳ running, ✓ done, ✗ failed)
 - Updates as each task makes progress
 - Distinguishes pending, running, completed, failed, and aborted tasks
@@ -212,6 +219,7 @@ Use a chain: first have scout find the read tool, then have planner suggest impr
 - Returns failure diagnostics from stderr/error messages when a child exits before producing output
 
 **Tool call formatting** (mimics built-in tools):
+
 - `$ command` for bash
 - `read ~/path:1-10` for read
 - `grep /pattern/ in ~/path` for grep
@@ -238,6 +246,7 @@ default selection); the two forms cannot be mixed. `excludeTools` accepts names 
 always applied last.
 
 **Locations:**
+
 - `~/.pi/agent/agents/*.md` - User-level (with `agentScope: "user"` or `"both"`)
 - `.pi/agents/*.md` - Project-level (only with `agentScope: "project"` or `"both"`)
 
@@ -246,7 +255,7 @@ Project agents override user agents with the same name when `agentScope: "both"`
 ## Sample Agents
 
 | Agent | Purpose | Model | Tools |
-|-------|---------|-------|-------|
+| ------- | --------- | ------- | ------- |
 | `scout` | Fast codebase recon | inherited | read, grep, find, ls, bash |
 | `planner` | Implementation plans | inherited | read, grep, find, ls |
 | `reviewer` | Code review | inherited | read, grep, find, ls, bash |
@@ -256,7 +265,7 @@ Project agents override user agents with the same name when `agentScope: "both"`
 ## Workflow Prompts
 
 | Prompt | Flow |
-|--------|------|
+| -------- | ------ |
 | `/implement <query>` | scout → planner → worker |
 | `/scout-and-plan <query>` | scout → planner |
 | `/implement-and-review <query>` | worker → reviewer → worker |

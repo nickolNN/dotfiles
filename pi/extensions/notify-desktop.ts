@@ -8,13 +8,16 @@
  *                posts to the host bridge via Docker Desktop's
  *                `host.docker.internal` (forwards to the host loopback).
  *
- * Every notification is labelled with its source: the room name (folder
- * basename) inside a container, or "host" for a host session. Override with
- * PI_NOTIFY_LABEL, PI_NOTIFY_URL, and PI_NOTIFY_PORT.
+ * Every notification is labelled with its source: PI_NOTIFY_LABEL when set
+ * (spawn-pi-agent.sh and attach.sh pass the workspace folder basename — the
+ * same key as the ~/.pi-notify/<label>.attach file the bridge matches for
+ * Attach and focus), otherwise "container" inside a container or "host" for
+ * a host session. PI_NOTIFY_URL and PI_NOTIFY_PORT override the bridge
+ * address.
  *
  * "Pi needs you" is a persistent alert (stays until dismissed). It is
  * sent with `deferIfFocused`, so the bridge shows it right away only when the
- * room is NOT on screen; a focused room gets a grace period
+ * labelled session is NOT on screen; a focused session gets a grace period
  * (PI_NOTIFY_ALERT_DELAY_MS, default 2 min) and is alerted only if the user
  * hasn't answered by then (`ui_prompt_end` cancels the pending alert).
  * "Pi finished" is an auto-dismissing banner with no buttons.
@@ -224,8 +227,8 @@ export default function (pi: ExtensionAPI): void {
         deferIfFocused: true,
       },
     );
-    // "deferred" means the room was on screen: retry after the grace period
-    // unless the user answers first (ui_prompt_end).
+    // "deferred" means the labelled session was on screen: retry after the
+    // grace period unless the user answers first (ui_prompt_end).
     if (outcome === "deferred") {
       alertTimer = setTimeout(() => {
         alertTimer = null;

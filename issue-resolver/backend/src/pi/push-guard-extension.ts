@@ -52,40 +52,70 @@ function shellScript(segment: string): string | null {
   return match === null ? null : unquote(match[1] ?? '');
 }
 
+function substitutionAt(
+  command: string,
+  index: number,
+): { body: string; end: number } | null {
+  const char = command[index];
+  if (char === '`') {
+    let cursor = index + 1;
+    while (cursor < command.length && command[cursor] !== '`') {
+      cursor += command[cursor] === '\\' ? 2 : 1;
+    }
+    if (cursor >= command.length) return null;
+    return { body: command.slice(index + 1, cursor), end: cursor };
+  }
+  if (char === '$' && command[index + 1] === '(') {
+    let depth = 1;
+    let cursor = index + 2;
+    let innerQuote: string | null = null;
+    while (cursor < command.length && depth > 0) {
+      const current = command[cursor] ?? '';
+      if (current === '\\' && innerQuote !== "'") {
+        cursor += 2;
+        continue;
+      }
+      if (innerQuote !== null) {
+        if (current === innerQuote) innerQuote = null;
+      } else if (current === "'" || current === '"') {
+        innerQuote = current;
+      } else if (current === '(') {
+        depth += 1;
+      } else if (current === ')') {
+        depth -= 1;
+      }
+      cursor += 1;
+    }
+    return { body: command.slice(index + 2, cursor - 1), end: cursor - 1 };
+  }
+  return null;
+}
+
 function substitutionBodies(command: string): string[] {
   const bodies: string[] = [];
   let quote: string | null = null;
   for (let index = 0; index < command.length; index += 1) {
     const char = command[index] ?? '';
-    if (quote !== null) {
-      if (char === quote) quote = null;
+    if (char === '\\' && quote !== "'") {
+      index += 1;
       continue;
     }
-    if (char === "'") {
+    if (quote === "'") {
+      if (char === "'") quote = null;
+      continue;
+    }
+    if (char === quote) {
+      quote = null;
+      continue;
+    }
+    if (quote === null && (char === "'" || char === '"')) {
       quote = char;
       continue;
     }
-    if (char === '"') {
-      quote = char;
-      continue;
-    }
-    if (char === '`') {
-      const end = command.indexOf('`', index + 1);
-      if (end === -1) break;
-      bodies.push(command.slice(index + 1, end));
-      index = end;
-      continue;
-    }
-    if (char === '$' && command[index + 1] === '(') {
-      let depth = 1;
-      let cursor = index + 2;
-      while (cursor < command.length && depth > 0) {
-        if (command[cursor] === '(') depth += 1;
-        else if (command[cursor] === ')') depth -= 1;
-        cursor += 1;
-      }
-      bodies.push(command.slice(index + 2, cursor - 1));
-      index = cursor - 1;
+    const substitution = substitutionAt(command, index);
+    if (substitution !== null) {
+      bodies.push(substitution.body);
+      index = substitution.end;
     }
   }
   return bodies;

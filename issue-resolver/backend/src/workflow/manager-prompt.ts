@@ -15,7 +15,7 @@ import {
 import {
   VERDICT_TEXT,
   buildEngineReport,
-  readMergeRequests,
+  readMergeRequestsChecked,
   referencedScreenshots,
 } from './iteration-report-engine';
 import { REPORT_JSON_FILE } from './report-render';
@@ -76,12 +76,14 @@ export async function buildManagerPrompt(
   const number = input.iterationNumber ?? iteration?.number ?? 0;
   const status = input.iterationStatus ?? iteration?.status ?? TaskStatus.failed;
   const runs = iteration ? await listStepRunsWithLog(db, iteration.id) : [];
+  const { links: mergeRequests, malformed: mergeRequestsMalformed } =
+    readMergeRequestsChecked(hostDir);
   const { doc } = buildEngineReport({
     title: input.issueTitle,
     number,
     status,
     runs,
-    mergeRequests: readMergeRequests(hostDir),
+    mergeRequests,
     screenshots: referencedScreenshots(runs, hostDir),
     generatedAt: nowIso(),
   });
@@ -157,16 +159,18 @@ export async function buildManagerPrompt(
   if (taskNotes !== null && taskNotes.trim() !== '') {
     sections.push(`## TASK-NOTES.md\n\n${taskNotes.trim()}`);
   }
-  if (doc.merge_requests.length > 0) {
-    sections.push(
-      [
-        '## Merge requests',
-        '',
-        ...doc.merge_requests.map(
-          (mr) => `- [${mr.title || mr.url}](${mr.url})`,
-        ),
-      ].join('\n'),
+  if (doc.merge_requests.length > 0 || mergeRequestsMalformed) {
+    const mrLines = ['## Merge requests', ''];
+    if (mergeRequestsMalformed) {
+      mrLines.push(
+        '(result.json: merge_requests is malformed — unusable entries were skipped)',
+      );
+      if (doc.merge_requests.length > 0) mrLines.push('');
+    }
+    mrLines.push(
+      ...doc.merge_requests.map((mr) => `- [${mr.title || mr.url}](${mr.url})`),
     );
+    sections.push(mrLines.join('\n'));
   }
   if (doc.screenshots.length > 0) {
     sections.push(

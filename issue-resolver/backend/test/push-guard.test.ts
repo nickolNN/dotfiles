@@ -32,6 +32,13 @@ const BLOCKED = [
   'git-push origin dev',
   'echo origin | xargs git push',
   'eval "git push"',
+  'echo "$(git push origin dev)"',
+  'echo "`git push`"',
+  'echo "ok $(git push) ok"',
+  'echo "$(echo "$(git push)")"',
+  "echo \"it's $(git push) here\"",
+  "echo 'literal' \"$(git push)\"",
+  'echo "$(echo \')\' ; git push)"',
 ];
 
 const ALLOWED = [
@@ -47,6 +54,13 @@ const ALLOWED = [
   'yarn test',
   'git pusher',
   'git remote -v',
+  "echo '$(git push)'",
+  "echo '`git push`'",
+  'echo \\$(git push)',
+  'echo "\\$(git push)"',
+  'echo \\`git push\\`',
+  'echo \'ok "$(git push)"\'',
+  'echo "push $(git status)"',
 ];
 
 describe('pushViolation', () => {

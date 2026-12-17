@@ -94,7 +94,26 @@ describe('toolCallLabel — заголовок вызова как в TUI', () =
     ).toBe('worker: первая строка');
     expect(
       toolCallLabel('subagent', { tasks: [{ agent: 'a' }, { agent: 'b' }] }),
-    ).toBe('2 задач');
+    ).toBe('2 задачи');
+  });
+
+  it('subagent склоняет число задач по-русски', () => {
+    const label = (count: number) =>
+      toolCallLabel('subagent', {
+        tasks: Array.from({ length: count }, () => ({})),
+      });
+    expect(label(1)).toBe('1 задача');
+    expect(label(3)).toBe('3 задачи');
+    expect(label(4)).toBe('4 задачи');
+    expect(label(5)).toBe('5 задач');
+    expect(label(11)).toBe('11 задач');
+    expect(label(12)).toBe('12 задач');
+    expect(label(14)).toBe('14 задач');
+    expect(label(21)).toBe('21 задача');
+    expect(label(22)).toBe('22 задачи');
+    expect(label(25)).toBe('25 задач');
+    expect(label(111)).toBe('111 задач');
+    expect(label(112)).toBe('112 задач');
   });
 
   it('неизвестный инструмент берёт первое осмысленное поле', () => {

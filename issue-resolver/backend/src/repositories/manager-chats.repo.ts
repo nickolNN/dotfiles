@@ -1,8 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { asc, eq } from 'drizzle-orm';
 import type { Db } from '../db/client';
-import { managerChats } from '../db/schema';
-import type { ManagerChatStatus } from '../db/schema';
+import { managerChats, ManagerChatStatus } from '../db/schema';
 import { nowIso } from '../db/rows';
 
 export type ManagerChatRow = typeof managerChats.$inferSelect;
@@ -29,7 +28,7 @@ export async function createManagerChat(
     issue_id: input.issueId,
     question: input.question,
     answer: null,
-    status: 'running',
+    status: ManagerChatStatus.running,
     ask_run_id: input.askRunId,
     model: input.model ?? null,
     created_at: now,

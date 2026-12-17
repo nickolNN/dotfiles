@@ -11,6 +11,13 @@ services:
     image: dotfiles-agent
     container_name: dotfiles-agent
     command: sleep infinity
+    environment:
+      # Same label contract as spawn-pi-agent.sh/attach.sh: the bridge matches
+      # notifications against ~/.pi-notify/<label>.attach. Compose cannot
+      # record that file itself (host-side tmux capture) — see README
+      # "Desktop notifications". When WORKSPACE points outside dotfiles-agent/,
+      # set PI_NOTIFY_LABEL to that folder's basename to match.
+      PI_NOTIFY_LABEL: "${PI_NOTIFY_LABEL:-dotfiles-agent}"
     volumes:
       - "${WORKSPACE:-.}:/home/agent/workspace"
       # .ssh is dir->dir and safe even if missing (Docker auto-creates it).

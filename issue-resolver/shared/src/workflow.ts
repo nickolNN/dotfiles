@@ -67,11 +67,6 @@ function advanceFrom(
   };
 }
 
-/**
- * Downstream steps a resolve change class makes unnecessary. `none` skips
- * review/test/pr; `docs` skips only test (review checks the doc change, pr opens
- * the MR); `code` skips nothing. Absent class skips nothing.
- */
 export function changeClassSkips(
   step: PipelineStep,
   changeClass: ChangeClass | null | undefined,

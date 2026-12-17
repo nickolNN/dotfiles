@@ -5,6 +5,7 @@ import {
   StepRunStatus,
 } from '@issue-resolver/shared';
 import type { SessionEvent, ThinkingLevel } from '@issue-resolver/shared';
+import { ManagerChatStatus } from '../db/schema';
 import { startAgentSession } from '../pi/agent-session';
 import { PROPOSE_ITERATION_TITLE } from '../pi/propose-iteration-extension';
 import { runTarget } from '../pi/session-registry';
@@ -42,7 +43,9 @@ export interface RunManagerAskInput {
 
 export interface PendingProposal {
   issueId: string;
+  title: string;
   context: string;
+  createdAt: number;
 }
 
 const activeManagerAsks = createActiveRuns();
@@ -61,10 +64,36 @@ export function unmarkManagerAskActive(issueId: string): void {
 
 const pendingProposals = new Map<string, PendingProposal>();
 
-export function takePendingProposal(questionId: string): PendingProposal | undefined {
+export const PENDING_PROPOSAL_TTL_MS = 60 * 60_000;
+
+function pruneExpiredProposals(now: number): void {
+  for (const [id, proposal] of pendingProposals) {
+    if (now - proposal.createdAt >= PENDING_PROPOSAL_TTL_MS) {
+      pendingProposals.delete(id);
+    }
+  }
+}
+
+export function takePendingProposal(
+  questionId: string,
+  issueId: string,
+): PendingProposal | undefined {
+  pruneExpiredProposals(Date.now());
   const proposal = pendingProposals.get(questionId);
+  if (!proposal || proposal.issueId !== issueId) return undefined;
   pendingProposals.delete(questionId);
   return proposal;
+}
+
+export function peekPendingProposalForIssue(
+  issueId: string,
+): { id: string; proposal: PendingProposal } | null {
+  pruneExpiredProposals(Date.now());
+  let found: { id: string; proposal: PendingProposal } | null = null;
+  for (const [id, proposal] of pendingProposals) {
+    if (proposal.issueId === issueId) found = { id, proposal };
+  }
+  return found;
 }
 
 export function finalAssistantText(events: SessionEvent[]): string {
@@ -90,6 +119,10 @@ export async function runManagerAskAgent(
   ).toString();
 
   if (skipIfActive(isManagerAskActive, IssueRunKind.managerAsk, input.issueId)) {
+    await finishManagerChat(deps.db, input.chatId, {
+      answer: null,
+      status: ManagerChatStatus.failed,
+    });
     return;
   }
   markManagerAskActive(input.issueId);
@@ -106,9 +139,12 @@ export async function runManagerAskAgent(
           event.method === 'confirm' &&
           event.title === PROPOSE_ITERATION_TITLE
         ) {
+          pruneExpiredProposals(Date.now());
           pendingProposals.set(event.id, {
             issueId: input.issueId,
+            title: event.title,
             context: event.message ?? '',
+            createdAt: Date.now(),
           });
         }
       },
@@ -175,7 +211,10 @@ export async function runManagerAskAgent(
     unmarkManagerAskActive(input.issueId);
     await finishManagerChat(deps.db, input.chatId, {
       answer,
-      status: status === StepRunStatus.success ? 'success' : 'failed',
+      status:
+        status === StepRunStatus.success
+          ? ManagerChatStatus.success
+          : ManagerChatStatus.failed,
     });
   }
 

@@ -26,7 +26,7 @@ export default function ManagerModelField({
   onChangeThinking,
 }: ManagerModelFieldProps) {
   return (
-    <fieldset data-testid="report-section">
+    <fieldset data-testid="manager-section">
       <legend className="mb-2 text-sm font-medium text-[#00FF41]/80">
         Менеджер задачи
       </legend>
@@ -41,8 +41,8 @@ export default function ManagerModelField({
         thinkingDisabled={!stepModels.manager}
         modelLabel="Модель менеджера"
         thinkingLabel="Thinking effort менеджера"
-        modelTestId="report-model-input"
-        thinkingTestId="report-thinking-input"
+        modelTestId="manager-model-input"
+        thinkingTestId="manager-thinking-input"
         modelAriaLabel="Модель менеджера задачи"
         thinkingAriaLabel="Thinking effort менеджера задачи"
         modelSelectClassName={`${inputClass} sm:w-64`}

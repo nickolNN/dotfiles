@@ -85,13 +85,19 @@ export async function promptIteration(
     }
 
     const data: unknown = await response.json();
-    const record = isRecord(data) ? data : {};
+    if (data == null) {
+      throw new Error('Пустой ответ на prompt');
+    }
+    if (!isRecord(data) || Array.isArray(data)) {
+      throw new Error('Некорректный ответ на prompt: ожидался объект');
+    }
+    const record = data;
     const disposition =
       record.disposition === PromptDisposition.queued ||
       record.disposition === PromptDisposition.handled
         ? record.disposition
-        : 'started';
-    const ok = record.ok === false ? false : true;
+        : PromptDisposition.started;
+    const ok = record.ok !== false;
     const error =
       typeof record.error === 'string' && record.error.length > 0
         ? record.error
@@ -99,8 +105,12 @@ export async function promptIteration(
     return error !== undefined
       ? { ok, disposition, error }
       : { ok, disposition };
-  } catch {
-    return { ok: false, disposition: 'started' };
+  } catch (error) {
+    return {
+      ok: false,
+      disposition: PromptDisposition.started,
+      error: messageOf(error),
+    };
   }
 }
 

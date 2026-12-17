@@ -6,7 +6,8 @@ usage() {
   cat <<EOF
 Usage: attach.sh [-p HOST:GUEST]... [--network-host] [--build] [--recreate] [FOLDER] [-- CMD...]
 
-  FOLDER      Path to mount as /home/agent/workspace (default: \$PWD)
+  FOLDER      Path to mount as /home/agent/workspace (default: \$PWD); its
+              basename becomes the notification label, as in spawn.
   -p HOST:GUEST  Publish host:container port (bare PORT ≡ PORT:PORT). Repeatable.
   --network-host  Use host network (all container ports exposed, no -p needed).
   --build     Force rebuild the image even if it exists.
@@ -76,6 +77,8 @@ if [ "${NETWORK_HOST}" = true ] && [ ${#USER_PORTS[@]} -gt 0 ]; then
 fi
 
 FOLDER="$(realpath "${FOLDER:-$PWD}")"
+# Notification label — the same ~/.pi-notify/<label>.attach key spawn uses.
+LABEL="$(basename "$FOLDER")"
 CMD=("${@:-bash}")
 # Per-directory container name — never steals/kills another folder's container.
 CONTAINER="$(bash "${SCRIPT_DIR}/container-name.sh" "${FOLDER}")"
@@ -313,8 +316,11 @@ if [ "${NEED_CREATE}" = true ]; then
   NET_ARGS+=(--label "agent.docker-args-hash=$(docker_args_hash)")
   NET_ARGS+=(--label "agent.node-modules=volume")
 
+  # Same label contract as spawn-pi-agent.sh: the bridge matches posted
+  # notifications against ~/.pi-notify/<label>.attach by this exact key.
   docker run -d --name "${CONTAINER}" \
     --init \
+    -e PI_NOTIFY_LABEL="${LABEL}" \
     ${PORT_ARGS[@]+"${PORT_ARGS[@]}"} \
     ${NET_ARGS[@]+"${NET_ARGS[@]}"} \
     ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"} \
@@ -385,5 +391,6 @@ docker exec "${CONTAINER}" bash -c '
 "${SCRIPT_DIR}/check-remote-skills.sh" "${CONTAINER}" || true
 
 # ── Attach ───────────────────────────────────────────────────────
+# -e covers containers created before PI_NOTIFY_LABEL existed (no recreate).
 echo "→ Attaching to ${CONTAINER}..."
-exec docker exec -it -w /home/agent/workspace "${CONTAINER}" "${CMD[@]}"
+exec docker exec -it -e PI_NOTIFY_LABEL="${LABEL}" -w /home/agent/workspace "${CONTAINER}" "${CMD[@]}"

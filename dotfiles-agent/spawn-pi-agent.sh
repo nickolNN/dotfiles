@@ -260,8 +260,12 @@ create_container() {
   NET_ARGS+=(--label "agent.docker-args-hash=$(docker_args_hash)")
   NET_ARGS+=(--label "agent.node-modules=volume")
 
+  # The notification label is fixed for this container's folder: it is the
+  # key of the ~/.pi-notify/<label>.attach file record_tmux_session writes,
+  # so the bridge can match posted notifications back to this tmux session.
   docker run -d --name "${CONTAINER}" \
     --init \
+    -e PI_NOTIFY_LABEL="${LABEL}" \
     ${PORT_ARGS[@]+"${PORT_ARGS[@]}"} \
     ${NET_ARGS[@]+"${NET_ARGS[@]}"} \
     ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"} \
@@ -397,6 +401,8 @@ record_tmux_session
 # Extensions are installed/updated at build time (Dockerfile). Don't re-run
 # `pi update --extensions` here: it was a full network npm install on every
 # launch. Skip the startup pi.dev version check too.
+# -e repeats the create-time label so containers created before it existed
+# still post the folder basename without a recreate.
 echo "→ Launching pi agent (label «${LABEL}»)..."
-exec docker exec -it -w /home/agent/workspace "${CONTAINER}" \
+exec docker exec -it -e PI_NOTIFY_LABEL="${LABEL}" -w /home/agent/workspace "${CONTAINER}" \
   bash -c 'export PI_SKIP_VERSION_CHECK=1; exec pi'

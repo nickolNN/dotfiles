@@ -27,6 +27,9 @@ export function useManagerChat({
 }: UseManagerChatInput) {
   const [chats, setChats] = useState<ManagerChat[]>([]);
   const [active, setActive] = useState(false);
+  const [pendingProposal, setPendingProposal] = useState<
+    ManagerChatResponse["pending_proposal"]
+  >(null);
   const [asking, setAsking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeAskRunId, setActiveAskRunId] = useState<string | null>(null);
@@ -45,6 +48,7 @@ export function useManagerChat({
     apply: (next) => {
       setChats(next.chats);
       setActive(next.active);
+      setPendingProposal(next.pending_proposal);
       if (!next.active) setActiveAskRunId(null);
     },
     onError: () => {
@@ -72,8 +76,17 @@ export function useManagerChat({
         return event;
       }
     }
+    if (pendingProposal !== null && !answeredIds.has(pendingProposal.id)) {
+      return {
+        type: "question",
+        id: pendingProposal.id,
+        method: "confirm",
+        title: pendingProposal.title,
+        message: pendingProposal.message,
+      };
+    }
     return null;
-  }, [askEvents, answeredIds]);
+  }, [askEvents, answeredIds, pendingProposal]);
 
   async function ask(question: string): Promise<boolean> {
     const trimmed = question.trim();
@@ -134,7 +147,6 @@ export function useManagerChat({
     proposeSubmitting,
     ask,
     respondPropose,
-    refresh: () => pollRef.current(),
   };
 }
 

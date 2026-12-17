@@ -68,8 +68,8 @@ export function registerIssueCrud(ctx: IssuesContext): void {
       if (!parsed.ok) return parsed.reply;
 
       const body = parsed.data;
-      const titleOnly =
-        body.title !== undefined && Object.keys(body).length === 1;
+      const rawKeys = Object.keys(request.body);
+      const titleOnly = rawKeys.length === 1 && rawKeys[0] === 'title';
 
       if (!titleOnly) {
         if (issue.status !== TaskStatus.draft) {

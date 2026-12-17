@@ -83,7 +83,22 @@ the code behind it changes, rather than amending it.
 
 - **`getStepRun` and `listStepRunsByIteration` stay exported and tested.** Production reaches step runs through `listStepRunsWithLog`/`getLatestStepRunForIssue`, but the ordering contract (`created_at`, `rowid` tiebreak) is only observable through the plain list functions; deleting them would delete the tests that pin the tiebreak. They stay as the repository seam, reviewed 2026-11-05.
 
-- **`TaskHeaderCard`, `AgentComposer` and `ReportSection` sit above the target and below the ceiling.** Each is one card: a header with actions, a composer with its own toolbar, a report block with its own action row and a transcript. Splitting them would cut through a single piece of state (`expanded`, `draft`, `report view`) and hand the parent a prop bag, which the size rule explicitly calls worse than a long file, reviewed 2026-11-05.
+- **`AgentComposer` and `ReportSection` sit above the target and below the
+  ceiling.** Re-measured 2026-12-17: 316 and 341 lines, unchanged. Each is one
+  card: a composer with its own toolbar, a report block with its own action row
+  and a transcript. Splitting them would cut through a single piece of state
+  (`draft`, `report view`) and hand the parent a prop bag, which the size rule
+  explicitly calls worse than a long file, reviewed 2026-11-05.
+
+- `frontend/src/views/task-detail/TaskHeaderCard.tsx` — **entry retired
+  2026-12-17, the code behind it changed.** The self-contained workspace-missing
+  a11y notice is now `WorkspaceMissingBadge.tsx` (29 lines, no props, owns its
+  `useId`) — the one seam that did not cut through shared state — leaving the
+  header at 390 lines. The old bullet claimed "below the ceiling" for a file that
+  measured 407 at `origin/main` (`81416a2c`) and 412 after the rename wave, both
+  above the 400 ceiling: the claim was false when written, and the measured
+  truth replaces it. Kept as a one-line record per this
+  file's exit rule.
 
 - **`views/tasks-list/constants.ts` stays one file.** It holds the table lookups for one screen — labels, icons, colors and the readiness order — plus the delete-timeout copy and the status sets. Splitting each table into its own file would scatter four lookups that are read together, reviewed 2026-11-05.
 

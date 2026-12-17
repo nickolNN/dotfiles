@@ -69,6 +69,16 @@ function genericLabel(record: Record<string, unknown> | null): string {
   return json && json !== '{}' ? oneLine(json) : 'arguments';
 }
 
+function taskCountLabel(count: number): string {
+  const mod10 = count % 10;
+  const mod100 = count % 100;
+  if (mod10 === 1 && mod100 !== 11) return `${count} задача`;
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) {
+    return `${count} задачи`;
+  }
+  return `${count} задач`;
+}
+
 export function toolCallLabel(toolName: string, args: unknown): string {
   const record = asRecord(args);
   switch (toolName) {
@@ -124,7 +134,7 @@ export function toolCallLabel(toolName: string, args: unknown): string {
       }
       const tasks = record?.tasks ?? record?.chain;
       if (Array.isArray(tasks) && tasks.length > 0) {
-        return `${tasks.length} задач`;
+        return taskCountLabel(tasks.length);
       }
       return 'arguments';
     }

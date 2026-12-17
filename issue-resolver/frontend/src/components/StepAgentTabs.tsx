@@ -1,8 +1,6 @@
 import { StepAgentStatus } from '@issue-resolver/shared';
-import AutoScrollBox from './AutoScrollBox';
 import CollectionState from './CollectionState';
-import SessionStatsBar from './SessionStatsBar';
-import SessionView from './SessionView';
+import LiveSessionCard from './LiveSessionCard';
 import AgentTabList from './step-agent-tabs/AgentTabList';
 import AgentTotals from './step-agent-tabs/AgentTotals';
 import { tabLabel } from './step-agent-tabs/agents';
@@ -86,32 +84,13 @@ export default function StepAgentTabs({
             )}
 
             <div data-testid="step-agent-session" data-agent-id={selected.id}>
-              <div className="mt-2 border border-[#008F11] bg-[#000200]">
-                <AutoScrollBox
-                  scrollKey={events.length}
-                  className="h-[300px] overflow-auto p-2"
-                  footerClassName="border-t border-[#008F11] bg-[#000200] pr-16"
-                  footer={
-                    <SessionStatsBar
-                      events={events}
-                      stats={selectedStats}
-                      running={selected.status === StepAgentStatus.running}
-                      startedAt={selected.startedAt}
-                      showWorking
-                      className="px-2 py-1"
-                    />
-                  }
-                >
-                  <SessionView
-                    events={events}
-                    stats={selectedStats}
-                    running={selected.status === StepAgentStatus.running}
-                    showFooter={false}
-                    hideWorking
-                    emptyMessage={emptyMessage}
-                  />
-                </AutoScrollBox>
-              </div>
+              <LiveSessionCard
+                events={events}
+                stats={selectedStats}
+                running={selected.status === StepAgentStatus.running}
+                startedAt={selected.startedAt}
+                emptyMessage={emptyMessage}
+              />
             </div>
           </div>
         );

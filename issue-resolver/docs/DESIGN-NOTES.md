@@ -297,6 +297,17 @@ container/global rules file is pointed at, not restated.
   call site narrows itself. Neither is a `utils.ts` grab bag.
 - Tag run instructions are not invalidated by `updateTagRunInstructions`: the file
   holds ports and volatile output, so analysis would rerun every iteration.
+- `ManagerChatStatus` is a frozen object in `db/schema.ts` next to the
+  `manager_chats` table it types; the wire strings (`running|success|failed`) are
+  unchanged. The frontend counterpart keeps a type-position union and compares
+  through shared `RunState` (§8).
+- Migration order has one owner: `db/migrations.ts` is the runner. The split into
+  `column-migrations.ts` (declarative column tables) and
+  `report-manager-migration.ts` (the `report`→`manager` key rename, idempotent —
+  a no-op once no `report` key remains) preserved both the order and the
+  idempotency. The load-bearing sequence — dev-server seed before its partial
+  index, the `step_runs` rebuild with `foreign_keys = OFF`, the key rename last —
+  lives in `runMigrations` alone; a table file must not grow its own ordering.
 
 ### DDL vs drizzle schema
 
@@ -378,8 +389,9 @@ dependencies". Cardinality 0 or 1 per issue, held by the partial unique index
   and `routes/issues/report.ts` still derive a directory from the URL name. All
   read inside the entry checkout, which is always cloned canonically, so none is
   reachable today; a hand-moved entry checkout would expose them.
-- The chip «Файлы задачи отсутствуют» (`task-detail/TaskHeaderCard.tsx`) is a
-  `span` with `role="note"`: the accessible name is the visible label, the
+- The chip «Файлы задачи отсутствуют» (`task-detail/WorkspaceMissingBadge.tsx`,
+  extracted from `TaskHeaderCard.tsx`; the badge takes no props and owns its
+  `useId`) is a `span` with `role="note"`: the accessible name is the visible label, the
   diagnosis reaches assistive technology through `aria-describedby` on an
   `sr-only` node, `title` is the mouse tooltip. `aria-label` on a role-less span
   is prohibited and replaces the visible name — deleting the attribute alone is
@@ -430,7 +442,10 @@ them mid-run corrupts it:
 - `pipeline_steps` is the crash-recovery fallback when an iteration's own steps are
   empty (`workflow/iteration-queue.ts:170`).
 
-The title-only bypass (`routes/issues/issue-crud.ts:71`) is safe precisely because
+The title-only bypass (`routes/issues/issue-crud.ts:71-72`) keys off the **raw**
+request body (`Object.keys(request.body)`), not the zod-parsed one: zod strips
+unknown keys, so a junk extra key would otherwise evade the gate — `PUT {title,
+anything}` on a non-draft answers `409` again. The bypass is safe precisely because
 `title` is display/prompt-only and snapshotted at launch
 (`workflow/start-iteration.ts:92`, `:286`); a running iteration never re-reads it, and
 a title-only body touches only `title` and `updated_at`. Every other body still
@@ -546,7 +561,8 @@ URL afterwards.
   re-derived with git. Brevity applies to artifacts (`artifact-style` is
   brevity-first); diagrams are optional. The engine gallery carries only the
   shots this iteration's step reports cite (`referencedScreenshots`), never the
-  whole screenshots directory.
+  whole screenshots directory. The refs come from model-written text, so each is
+  containment-checked against the screenshots directory before collection (§9).
 - `/report/status` answers from the newest `step_runs` row with
   `iteration_id IS NULL`, never from files (`statusFromRun`,
   `routes/issues/latest-run.ts`). File presence is a fallback for an issue that
@@ -554,6 +570,13 @@ URL afterwards.
   `abortStaleRun` — the DB row survives a restart, a live badge does not.
 - `report.json` is optional: a broken companion degrades to a warning, never a
   lost page.
+- `readMergeRequestsChecked` (`iteration-report-engine.ts`) keeps three states
+  for `result.json`'s `merge_requests`: absent stays silent, valid yields links,
+  malformed sets the marker — never folded into absent. The manager prompt
+  surfaces `(result.json: merge_requests is malformed — unusable entries were
+  skipped)` in `## Merge requests` (`manager-prompt.ts`), mirroring the
+  `report-render/schema.ts` warning vocabulary; a partially malformed list keeps
+  the valid links AND shows the marker.
 - The renderer is split by job: `schema.ts` validates, `markdown.ts` renders and
   remembers citations, `diagrams.ts` draws SVG, `layout.ts` is the single pass
   deciding hero/answer/collapsed, `page.ts` assembles.
@@ -609,12 +632,24 @@ URL afterwards.
   while edits, builds and tests stay with iteration steps. The answer is the
   run's trailing assistant text events, persisted in `manager_chats`
   (question/answer/status/ask_run_id). Chat never flips the issue status; one
-  active ask per issue (the same guard shape as `activeManagerRuns`).
+  active ask per issue. The route's `isManagerAskActive` pre-check is advisory —
+  the binding claim is the synchronous check+mark inside `runManagerAskAgent`
+  (`skipIfActive` → `markManagerAskActive`, the same guard shape as
+  `activeManagerRuns`); the loser of a concurrent ask settles its own
+  `manager_chats` row `failed` exactly once and never spawns.
 - `propose_iteration(context)` surfaces a confirm question through the existing
   question → `extension_ui_request` → SSE → `InlineQuestion` path;
   `POST /issues/:id/manager/ui-response` handles the answer — «Да» creates an
   iteration via `createNextIteration` with the proposal as `context`, «Нет»
-  creates nothing. The manager proposes; the engine starts.
+  creates nothing. The manager proposes; the engine starts. The pending proposal
+  is also kept in memory: `GET /issues/:id/manager/chat` returns
+  `pending_proposal` — a NON-CONSUMING peek (`peekPendingProposalForIssue`) of the
+  latest unanswered proposal for that issue, so a reload re-renders the same
+  confirm question (§8). Unanswered proposals expire after
+  `PENDING_PROPOSAL_TTL_MS` = 60 min, beyond the worst-case default stall + grace
+  (15 + 15 min), so a live run's proposal is never pruned mid-flight.
+  `takePendingProposal(questionId, issueId)` checks ownership BEFORE deleting — a
+  cross-issue `ui-response` POST never destroys another issue's proposal.
 - `append_task_notes` appends durable facts to `TASK-NOTES.md` — the shared
   task memory step agents already read and append to; a chat answer reads it
   first. The manager's behaviour in both modes lives in the `task-manager`
@@ -685,8 +720,11 @@ URL afterwards.
 - `withDevServersStopped` (`tasks-list/format.ts`) nulls `dev_server_port` and
   `dev_server_pid` **together** in `localIssues` and the issues cache, and
   invalidates the detail. The badge is gated on the port alone.
-- The header rename editor (`task-detail/TaskTitleEditor.tsx`) cancels on blur — blur
-  never saves — and keeps the editor open with the user's text on error. There is no
+- The header rename editor (`task-detail/TaskTitleEditor.tsx`) cancels on blur
+  **outside the editor** — blur never saves. The `onBlur` handler checks
+  `relatedTarget` against the editor container, so Tab into the ✓/✗ buttons keeps
+  the editor open and both buttons stay keyboard-activatable (no `onMouseDown`
+  preventDefault). It keeps the editor open with the user's text on error. There is no
   optimistic update: `useRenameIssue` invalidates the issue and issues-list queries on
   success (`stores/queries.ts:252-253`). SSE carries no title; the rename is REST-only,
   so the list stays fresh through that invalidation, not an event.
@@ -733,7 +771,8 @@ URL afterwards.
   colored measurement segment (`parseAnsi`) rather than plain text. The `--`
   placeholder stays `--`. This is the one status keyed by name; all others are
   generic line-2 chips.
-- The live session card (`RunOutcome`, and the agent card `StepAgentTabs`) pins
+- The live session card is one shared component, `components/LiveSessionCard.tsx`,
+  rendered by both `RunOutcome` and the agent card `StepAgentTabs`; it pins
   this footer below the scroll area via `AutoScrollBox`'s `footer` slot: one
   bordered card whose footer carries the working phase + timer (`SessionStatsBar`
   `showWorking`), the stats, the statuses, and the LIVE toggle (absolute right).
@@ -756,6 +795,19 @@ URL afterwards.
   `iteration-snapshot` (`x-artifact-source`). A stale snapshot must never be
   presented as current, and markdown must not go into an iframe.
 - Server answers are authoritative for questions after a reload.
+- The manager-chat confirm question survives a reload: `useManagerChat`
+  synthesizes the same question event (id/title/message) from the
+  `pending_proposal` peek when no live SSE question is present — the live event
+  wins, and `answeredIds` suppresses both, so an answered proposal never re-opens.
+- `getManagerChat` guards every field it reads (`chats` array, `active` boolean,
+  `pending_proposal` shape) and throws naming the field on a malformed body;
+  `sessions.ts` `promptIteration` likewise refuses a non-object body instead of
+  folding it into `ok: true` / `'started'` — a malformed answer settles
+  `ok: false` with the error.
+- The manager-chat endpoint types keep a literal union in TYPE position
+  (`ManagerChat.status`) and compare through shared `RunState` in value positions
+  (`CHAT_STATUSES`, `chatAnswerText`). CODING_STANDARDS exempts type positions —
+  the union is not a frozen-object violation.
 - `report.md` presence is not readiness: readiness is "at least one completed
   iteration".
 - Deep links fire once per mount; a ref suppresses re-renders.
@@ -768,6 +820,12 @@ URL afterwards.
 
 - Attachment reads are confined to the task's `attachments/` folder (traversal
   guard, also in `bin/embed-screenshots.mjs`).
+- Model-written report text is untrusted input: screenshot refs collected from it
+  (`referencedScreenshots`) are containment-checked (`shotWithinDir` rejects
+  absolute paths and `..` segments, then `path.resolve` + `base + sep` prefix),
+  and `report-archive.ts` guards BOTH the copy source and the delete target
+  (`staysInside` on the session dir and the archive dir) — a hostile file name can
+  neither read nor delete outside files.
 - The workspace root lives on the host bind mount so artifacts survive container
   re-creation; `/home/agent/.issue-resolver` sits on the ephemeral overlay.
 - Archive order is deterministic (by `relPath`).
@@ -1468,7 +1526,11 @@ a second copy.
   guards) and every subagent child (`PI_PUSH_GUARD_PATH` → `--extension`). Commit,
   tag, builds, tests, MR calls and fetch stay allowed. The guard reuses
   `segments()`/`commandOf()` from the read-only guard and additionally walks
-  `$(…)`, backticks, `sh -c`, `xargs` and `eval`. A push inside a script file is out
+  `$(…)`, backticks, `sh -c`, `xargs` and `eval`. The substitution walk is
+  quote-aware: `$(…)` and backticks inside DOUBLE quotes are shell-active and
+  inspected, single-quoted text stays literal, and escaped ``\$`` / `` \` `` stay
+  literal.
+  A push inside a script file is out
   of reach of a `tool_call` hook: there the plan gate and the role text are the
   layers.
 - **The role outranks the brief.** `refinedPlanBlock` carries the precedence rule

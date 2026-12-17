@@ -136,7 +136,7 @@ describe('NewIssue — селектор модели (per-step)', () => {
     expect(
       screen.getByLabelText('Уровень размышления для шага Исполнение'),
     ).toBeInTheDocument();
-    expect(screen.getByTestId('report-model-input')).toBeInTheDocument();
+    expect(screen.getByTestId('manager-model-input')).toBeInTheDocument();
 
     fireEvent.click(screen.getByLabelText('Планирование'));
     fireEvent.click(screen.getByLabelText('Код-ревью'));
@@ -168,7 +168,7 @@ describe('NewIssue — селектор модели (per-step)', () => {
     render(<NewIssue />);
     await screen.findAllByRole('option', { name: 'Model One' });
 
-    fireEvent.change(screen.getByTestId('report-model-input'), {
+    fireEvent.change(screen.getByTestId('manager-model-input'), {
       target: { value: 'p1/m2' },
     });
     await fillRequired();
@@ -235,7 +235,7 @@ describe('NewIssue — предзаполнение из сохранённог�
         screen.getByLabelText('Модель для шага Исполнение'),
       ).toHaveValue('p1/m1');
     });
-    expect(screen.getByTestId('report-model-input')).toHaveValue('p1/m2');
+    expect(screen.getByTestId('manager-model-input')).toHaveValue('p1/m2');
 
     await fillRequired();
     fireEvent.click(screen.getByRole('button', { name: 'Запустить' }));

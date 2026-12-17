@@ -1,15 +1,18 @@
 import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { isAbsolute, join, resolve, sep } from 'node:path';
 import {
   PipelineStep,
   StepReportStatus,
   TaskStatus,
+  isBlockingFinding,
   parseStepReport,
 } from '@issue-resolver/shared';
 import type {
+  ChangeClass,
   StepReport,
   StepReportFinding,
   StepRunWithLog,
+  StepRunStatus,
 } from '@issue-resolver/shared';
 import type { Db } from '../db/client';
 import { SHOT_EXTENSIONS } from './report-render';
@@ -27,10 +30,10 @@ export interface EngineMrLink {
 }
 
 export interface EngineReportStep {
-  step: string;
-  status: string;
+  step: PipelineStep;
+  status: StepRunStatus;
   summary: string;
-  changeClass?: string;
+  changeClass?: ChangeClass;
   findings?: StepReportFinding[];
 }
 
@@ -40,7 +43,7 @@ export interface EngineReportDoc {
   generatedAt: string;
   status: string;
   summary: string;
-  changeClass: string | null;
+  changeClass: ChangeClass | null;
   steps: EngineReportStep[];
   merge_requests: EngineMrLink[];
   findings: StepReportFinding[];
@@ -58,14 +61,14 @@ export interface EngineReportInput {
 }
 
 export const VERDICT_TEXT: Record<EngineReportDoc['verdict'], string> = {
-  pass: '✅ Выполнено',
-  fail: '❌ Не выполнено',
+  [StepReportStatus.pass]: '✅ Выполнено',
+  [StepReportStatus.fail]: '❌ Не выполнено',
 };
 
-const KEY_SEVERITIES = new Set<string>(['critical', 'major']);
-
 function verdictOf(status: string): EngineReportDoc['verdict'] {
-  return status === TaskStatus.completed ? 'pass' : 'fail';
+  return status === TaskStatus.completed
+    ? StepReportStatus.pass
+    : StepReportStatus.fail;
 }
 
 export function briefSummary(text: string): string {
@@ -97,7 +100,7 @@ export function buildEngineReport(input: EngineReportInput): {
   const verdict = verdictOf(status);
   const steps: EngineReportStep[] = [];
   const findings: StepReportFinding[] = [];
-  let changeClass: string | null = null;
+  let changeClass: ChangeClass | null = null;
   let resolveSummary = '';
   let prSummary = '';
 
@@ -130,9 +133,7 @@ export function buildEngineReport(input: EngineReportInput): {
     (verdict === StepReportStatus.pass
       ? 'Изменений не потребовалось.'
       : 'Итерация завершилась без итогового описания.');
-  const keyFindings = findings.filter((finding) =>
-    KEY_SEVERITIES.has(finding.severity),
-  );
+  const keyFindings = findings.filter(isBlockingFinding);
 
   const lines: string[] = [
     `# ${title}`,
@@ -181,16 +182,26 @@ export function buildEngineReport(input: EngineReportInput): {
   return { md: `${lines.join('\n')}\n`, doc };
 }
 
-export function readMergeRequests(hostDir: string): EngineMrLink[] {
-  const parsed = tryParseJson(readTextFileOrNull(join(hostDir, 'result.json')));
-  if (parsed === JSON_PARSE_FAILED) return [];
+export function readMergeRequestsChecked(hostDir: string): {
+  links: EngineMrLink[];
+  malformed: boolean;
+} {
+  const text = readTextFileOrNull(join(hostDir, 'result.json'));
+  if (text === null) return { links: [], malformed: false };
+  const parsed = tryParseJson(text);
+  if (parsed === JSON_PARSE_FAILED) return { links: [], malformed: true };
   const list = asRecord(parsed)?.merge_requests;
-  if (!Array.isArray(list)) return [];
+  if (list == null) return { links: [], malformed: false };
+  if (!Array.isArray(list)) return { links: [], malformed: true };
   const links: EngineMrLink[] = [];
+  let malformed = false;
   for (const item of list) {
     const mr = asRecord(item);
     const url = typeof mr?.url === 'string' ? mr.url.trim() : '';
-    if (url === '') continue;
+    if (url === '') {
+      malformed = true;
+      continue;
+    }
     links.push({
       repository_url:
         typeof mr?.repository_url === 'string' ? mr.repository_url : '',
@@ -198,7 +209,13 @@ export function readMergeRequests(hostDir: string): EngineMrLink[] {
       title: typeof mr?.title === 'string' ? mr.title : '',
     });
   }
-  return links;
+  return { links, malformed };
+}
+
+function shotWithinDir(dir: string, rel: string): boolean {
+  if (isAbsolute(rel) || rel.split('/').includes('..')) return false;
+  const base = resolve(dir);
+  return resolve(base, rel).startsWith(base + sep);
 }
 
 export function referencedScreenshots(
@@ -213,6 +230,7 @@ export function referencedScreenshots(
       run.report.match(/[A-Za-z0-9_][A-Za-z0-9_./-]*\.[A-Za-z0-9]+/g) ?? [];
     for (const ref of refs) {
       const rel = ref.replace(/^screenshots\//, '');
+      if (!shotWithinDir(dir, rel)) continue;
       if (SHOT_EXTENSIONS.test(rel) && existsSync(join(dir, rel))) {
         found.add(rel);
       }

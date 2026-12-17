@@ -33,6 +33,10 @@ import {
   runIssueIteration,
   type IterationRunDeps,
 } from '../src/workflow/run-iteration.service';
+import {
+  readMergeRequestsChecked,
+  referencedScreenshots,
+} from '../src/workflow/iteration-report-engine';
 
 const NOW = '2026-06-01T00:00:00.000Z';
 
@@ -408,5 +412,157 @@ describe('терминальный хук Q9 — engine собирает json, �
     expect(
       readFileSync(join(wsDir, 'reports', stamps[0], 'report.md'), 'utf8'),
     ).toBe('# СТАРЫЙ\n');
+  });
+});
+
+describe('referencedScreenshots — только файлы внутри screenshots/', () => {
+  function shotsRoot(): { root: string; hostDir: string; dir: string } {
+    const root = tempRoot();
+    const hostDir = join(root, 'issue-x');
+    const dir = join(hostDir, 'screenshots');
+    mkdirSync(dir, { recursive: true });
+    return { root, hostDir, dir };
+  }
+
+  it('легитимные плоские и вложенные имена остаются в gallery', () => {
+    const { hostDir, dir } = shotsRoot();
+    writeFileSync(join(dir, 'foo.png'), 'png');
+    mkdirSync(join(dir, 'sub'), { recursive: true });
+    writeFileSync(join(dir, 'sub', 'bar.png'), 'png');
+    const runs = [
+      runRow('resolve', {
+        status: 'pass',
+        summary: 'Доказательства: screenshots/foo.png и screenshots/sub/bar.png',
+      }),
+    ];
+    expect(referencedScreenshots(runs, hostDir)).toEqual([
+      'foo.png',
+      'sub/bar.png',
+    ]);
+  });
+
+  it('ссылка ../../ игнорируется, внешний файл не трогается', () => {
+    const { root, hostDir, dir } = shotsRoot();
+    writeFileSync(join(root, 'victim.png'), 'secret');
+    writeFileSync(join(dir, 'ok.png'), 'png');
+    const runs = [
+      runRow('resolve', {
+        status: 'pass',
+        summary: 'screenshots/../../victim.png screenshots/ok.png',
+      }),
+    ];
+    expect(referencedScreenshots(runs, hostDir)).toEqual(['ok.png']);
+    expect(readFileSync(join(root, 'victim.png'), 'utf8')).toBe('secret');
+  });
+
+  it('абсолютный путь и ..-сегмент отклоняются даже когда файл существует', () => {
+    const { root, hostDir, dir } = shotsRoot();
+    const outside = join(root, 'outside.png');
+    writeFileSync(outside, 'secret');
+    writeFileSync(join(dir, 'b.png'), 'png');
+    const runs = [
+      runRow('resolve', {
+        status: 'pass',
+        summary: `screenshots/${outside} screenshots/a/../b.png`,
+      }),
+    ];
+    expect(referencedScreenshots(runs, hostDir)).toEqual([]);
+    expect(readFileSync(outside, 'utf8')).toBe('secret');
+  });
+});
+
+describe('readMergeRequestsChecked — valid / absent / malformed', () => {
+  function hostWith(result: string | null): string {
+    const root = tempRoot();
+    if (result !== null) writeFileSync(join(root, 'result.json'), result);
+    return root;
+  }
+
+  it('valid: ссылки читаются, url обрезается, malformed=false', () => {
+    const host = hostWith(
+      JSON.stringify({
+        merge_requests: [
+          {
+            repository_url: 'https://git.example.com/a/b.git',
+            url: ' https://git.example.com/a/b/-/merge_requests/7 ',
+            title: 'Fix',
+          },
+        ],
+      }),
+    );
+    const links = [
+      {
+        repository_url: 'https://git.example.com/a/b.git',
+        url: 'https://git.example.com/a/b/-/merge_requests/7',
+        title: 'Fix',
+      },
+    ];
+    expect(readMergeRequestsChecked(host)).toEqual({ links, malformed: false });
+  });
+
+  it('absent: нет файла, нет ключа, null, пустой список — malformed=false', () => {
+    const absent = { links: [], malformed: false };
+    expect(readMergeRequestsChecked(hostWith(null))).toEqual(absent);
+    expect(readMergeRequestsChecked(hostWith('{}'))).toEqual(absent);
+    expect(
+      readMergeRequestsChecked(hostWith('{"merge_requests":null}')),
+    ).toEqual(absent);
+    expect(
+      readMergeRequestsChecked(hostWith('{"merge_requests":[]}')),
+    ).toEqual(absent);
+  });
+
+  it('malformed: битый JSON, не-массив, запись без url — маркер true, валидное сохраняется', () => {
+    const broken = { links: [], malformed: true };
+    expect(readMergeRequestsChecked(hostWith('{broken'))).toEqual(broken);
+    expect(
+      readMergeRequestsChecked(hostWith('{"merge_requests":"nope"}')),
+    ).toEqual(broken);
+    const host = hostWith(
+      JSON.stringify({
+        merge_requests: [
+          { title: 'без url' },
+          { url: 'https://git.example.com/mr/1' },
+          'строка',
+        ],
+      }),
+    );
+    const read = readMergeRequestsChecked(host);
+    expect(read.malformed).toBe(true);
+    expect(read.links).toEqual([
+      { repository_url: '', url: 'https://git.example.com/mr/1', title: '' },
+    ]);
+  });
+});
+
+describe('buildEngineReport — key findings только major/critical', () => {
+  it('info/low/minor не попадают в «Замечания», major/critical попадают', () => {
+    const runs = [
+      runRow('resolve', {
+        status: 'fail',
+        summary: 'Есть замечания.',
+        findings: [
+          { severity: 'info', description: 'Инфо' },
+          { severity: 'low', description: 'Низкий' },
+          { severity: 'minor', description: 'Мелкий' },
+          { severity: 'major', description: 'Важный' },
+          { severity: 'critical', description: 'Критичный' },
+        ],
+      }),
+    ];
+    const { md } = buildEngineReport({
+      title: 'Задача',
+      number: 1,
+      status: 'completed',
+      generatedAt: NOW,
+      runs,
+      mergeRequests: [],
+      screenshots: [],
+    });
+    expect(md).toContain('**major**: Важный');
+    expect(md).toContain('**critical**: Критичный');
+    expect(md).not.toContain('Инфо');
+    expect(md).not.toContain('Низкий');
+    expect(md).not.toContain('Мелкий');
   });
 });

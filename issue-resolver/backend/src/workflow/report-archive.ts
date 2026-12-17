@@ -7,7 +7,7 @@ import {
   rmSync,
   statSync,
 } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve, sep } from 'node:path';
 import {
   DEFAULT_WORKSPACE_ROOT,
   workspaceHostDirFor,
@@ -23,6 +23,11 @@ export interface ReportArchiveResult {
   files: string[];
 }
 
+function staysInside(root: string, name: string): boolean {
+  const base = resolve(root);
+  return resolve(base, name).startsWith(base + sep);
+}
+
 export function archiveReportSession(
   issueId: string,
   sessionId: string,
@@ -30,7 +35,12 @@ export function archiveReportSession(
 ): string[] {
   const dir = issueSessionDir(issueId);
   if (!dir || !existsSync(dir)) return [];
-  const files = readdirSync(dir).filter((name) => name.includes(sessionId));
+  const files = readdirSync(dir).filter(
+    (name) =>
+      name.includes(sessionId) &&
+      staysInside(dir, name) &&
+      staysInside(targetDir, name),
+  );
   if (files.length === 0) return [];
   mkdirSync(targetDir, { recursive: true });
   for (const name of files) {

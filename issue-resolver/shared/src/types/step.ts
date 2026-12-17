@@ -116,7 +116,6 @@ export interface StepReport {
   findingsMalformed?: boolean;
   execution?: ExecutionPlan;
   executionMalformed?: boolean;
-  /** Resolve's verdict on what it changed; the engine skips review/test/pr by it. */
   changeClass?: ChangeClass;
   title?: string;
   description?: string;

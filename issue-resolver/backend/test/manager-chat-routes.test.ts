@@ -246,7 +246,11 @@ describe('GET /issues/:id/manager/chat', () => {
         url: `${ISSUES}/${issueId}/manager/chat`,
       });
       expect(response.statusCode).toBe(200);
-      expect(response.json()).toEqual({ chats: [], active: false });
+      expect(response.json()).toEqual({
+        chats: [],
+        active: false,
+        pending_proposal: null,
+      });
     } finally {
       await cleanup();
     }
@@ -260,6 +264,54 @@ describe('GET /issues/:id/manager/chat', () => {
         url: `${ISSUES}/${randomUUID()}/manager/chat`,
       });
       expect(response.statusCode).toBe(404);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('отдаёт pending_proposal текущего предложения, не потребляя его', async () => {
+    const env = makeEnv();
+    const { db, app, cleanup } = env;
+    try {
+      const issueId = seedIssue(db);
+      const questionId = `q-${randomUUID()}`;
+      await askWithProposal(env, issueId, questionId, 'Доработать X');
+
+      const expected = {
+        id: questionId,
+        title: PROPOSE_ITERATION_TITLE,
+        message: 'Доработать X',
+      };
+      const first = await app.inject({
+        method: 'GET',
+        url: `${ISSUES}/${issueId}/manager/chat`,
+      });
+      expect(first.json().pending_proposal).toEqual(expected);
+      const second = await app.inject({
+        method: 'GET',
+        url: `${ISSUES}/${issueId}/manager/chat`,
+      });
+      expect(second.json().pending_proposal).toEqual(expected);
+
+      const otherIssueId = seedIssue(db);
+      const other = await app.inject({
+        method: 'GET',
+        url: `${ISSUES}/${otherIssueId}/manager/chat`,
+      });
+      expect(other.json().pending_proposal).toBeNull();
+
+      const answer = await app.inject({
+        method: 'POST',
+        url: `${ISSUES}/${issueId}/manager/ui-response`,
+        payload: { id: questionId, confirmed: true },
+      });
+      expect(typeof answer.json().iterationId).toBe('string');
+      const after = await app.inject({
+        method: 'GET',
+        url: `${ISSUES}/${issueId}/manager/chat`,
+      });
+      expect(after.json().pending_proposal).toBeNull();
+      await waitForTerminalIteration(db, answer.json().iterationId);
     } finally {
       await cleanup();
     }
@@ -385,6 +437,61 @@ describe('POST /issues/:id/manager/ui-response', () => {
       expect(body.ok).toBe(true);
       expect(body.responded).toBe(false);
       expect(body.iterationId).toBeUndefined();
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('чужой issue не уничтожает предложение: оно остаётся отвечаемым', async () => {
+    const env = makeEnv();
+    const { db, app, cleanup } = env;
+    try {
+      const issueA = seedIssue(db);
+      const issueB = seedIssue(db);
+      const questionId = `q-${randomUUID()}`;
+      await askWithProposal(env, issueA, questionId, 'Доработать Z');
+
+      const cross = await app.inject({
+        method: 'POST',
+        url: `${ISSUES}/${issueB}/manager/ui-response`,
+        payload: { id: questionId, confirmed: true },
+      });
+      expect(cross.statusCode).toBe(200);
+      expect(cross.json().responded).toBe(false);
+      expect(cross.json().iterationId).toBeUndefined();
+      expect(
+        db
+          .select()
+          .from(iterations)
+          .where(eq(iterations.issue_id, issueB))
+          .all(),
+      ).toHaveLength(0);
+
+      const stillPending = await app.inject({
+        method: 'GET',
+        url: `${ISSUES}/${issueA}/manager/chat`,
+      });
+      expect(stillPending.json().pending_proposal).toEqual({
+        id: questionId,
+        title: PROPOSE_ITERATION_TITLE,
+        message: 'Доработать Z',
+      });
+
+      const own = await app.inject({
+        method: 'POST',
+        url: `${ISSUES}/${issueA}/manager/ui-response`,
+        payload: { id: questionId, confirmed: true },
+      });
+      expect(own.statusCode).toBe(200);
+      const iterationId = own.json().iterationId;
+      expect(typeof iterationId).toBe('string');
+      const row = db
+        .select()
+        .from(iterations)
+        .where(eq(iterations.id, iterationId))
+        .get();
+      expect(row?.context).toBe('Доработать Z');
+      await waitForTerminalIteration(db, iterationId);
     } finally {
       await cleanup();
     }

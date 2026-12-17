@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRenameIssue } from "../../stores/queries";
 import FormError from "../../components/FormError";
 import PencilIcon from "../../components/icons/PencilIcon";
@@ -24,6 +24,7 @@ export default function TaskTitleEditor({
   title,
 }: TaskTitleEditorProps) {
   const rename = useRenameIssue();
+  const editorRef = useRef<HTMLDivElement>(null);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(title);
   const trimmed = draft.trim();
@@ -70,6 +71,7 @@ export default function TaskTitleEditor({
 
   return (
     <div
+      ref={editorRef}
       data-testid="rename-editor"
       className="flex min-w-0 flex-1 flex-col gap-1"
     >
@@ -90,8 +92,11 @@ export default function TaskTitleEditor({
             }
             if (event.key === "Escape" && !rename.isPending) cancel();
           }}
-          onBlur={() => {
-            if (!rename.isPending) cancel();
+          onBlur={(event) => {
+            if (rename.isPending) return;
+            const next = event.relatedTarget;
+            if (next !== null && editorRef.current?.contains(next)) return;
+            cancel();
           }}
         />
         <button
@@ -100,7 +105,6 @@ export default function TaskTitleEditor({
           aria-label="Сохранить название"
           title="Сохранить название"
           disabled={rename.isPending}
-          onMouseDown={(event) => event.preventDefault()}
           onClick={save}
           className="shrink-0 rounded-none border border-[#008F11] px-2 py-1 text-sm text-[#00FF41] hover:border-[#00FF41] disabled:opacity-50 transition-base"
         >
@@ -112,7 +116,6 @@ export default function TaskTitleEditor({
           aria-label="Отменить переименование"
           title="Отменить переименование"
           disabled={rename.isPending}
-          onMouseDown={(event) => event.preventDefault()}
           onClick={cancel}
           className="shrink-0 rounded-none border border-[#008F11] px-2 py-1 text-sm text-[#00FF41]/70 hover:border-[#00FF41] hover:text-[#00FF41] disabled:opacity-50 transition-base"
         >
