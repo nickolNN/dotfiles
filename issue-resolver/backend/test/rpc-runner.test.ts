@@ -489,8 +489,8 @@ describe('RpcPiRunner — command bridge', () => {
   });
 });
 
-describe('RpcPiRunner — комната агента per-task (PI_AGENT_ROOM)', () => {
-  it('local + issueId → PI_AGENT_ROOM в env, cwd/stdio сохранены', async () => {
+describe('RpcPiRunner — окружение агента без room (PI_AGENT_ROOM снят)', () => {
+  it('local + issueId → env без PI_AGENT_ROOM, cwd/stdio сохранены', async () => {
     const child = makeFakeChild();
     spawnMock.mockReturnValue(child as unknown as ChildProcess);
 
@@ -505,7 +505,7 @@ describe('RpcPiRunner — комната агента per-task (PI_AGENT_ROOM)',
       stdio?: unknown;
       env?: NodeJS.ProcessEnv;
     };
-    expect(options.env?.PI_AGENT_ROOM).toBe('issue-abc-123');
+    expect(options.env?.PI_AGENT_ROOM).toBeUndefined();
     expect(options.cwd).toBe('/workspace/issue-1');
     expect(options.stdio).toEqual(['pipe', 'pipe', 'pipe']);
 
@@ -530,7 +530,7 @@ describe('RpcPiRunner — комната агента per-task (PI_AGENT_ROOM)',
     await promise;
   });
 
-  it('docker + issueId → -e PI_AGENT_ROOM перед именем контейнера', async () => {
+  it('docker + issueId → room-флага нет, -e scope перед именем контейнера', async () => {
     const child = makeFakeChild();
     spawnMock.mockReturnValue(child as unknown as ChildProcess);
 
@@ -538,7 +538,7 @@ describe('RpcPiRunner — комната агента per-task (PI_AGENT_ROOM)',
     const promise = runner.run('container-1', 'prompt', { issueId: 'abc-123' });
 
     const args = spawnMock.mock.calls[0][1] as string[];
-    expect(args[args.indexOf('-e') + 1]).toBe('PI_AGENT_ROOM=issue-abc-123');
+    expect(args.filter((arg) => arg.startsWith('PI_AGENT_ROOM='))).toHaveLength(0);
     expect(args.indexOf('-e')).toBeLessThan(args.indexOf('container-1'));
 
     settle(child);

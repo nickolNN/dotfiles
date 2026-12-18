@@ -2,6 +2,7 @@ import {
   MAX_PIPELINE_ATTEMPTS,
   maxExecutorsFor,
   type DesiredResult,
+  type StepReportScenario,
   PipelineStep,
 } from '@issue-resolver/shared';
 import type { RepoChangeDigest } from '../../git/service';
@@ -45,11 +46,10 @@ export interface StepPromptInput {
   prTargets?: PrTarget[];
   workerCount?: number;
   stateDigest?: RepoChangeDigest[];
-  iterationCount?: number;
-  iterationNarrativesDir?: string;
   workingDir?: string;
   attempt?: number;
   autonomous?: boolean;
+  resolveScenarios?: StepReportScenario[];
 }
 
 function attemptLimitBlock(): string {
@@ -71,14 +71,29 @@ function verificationModeBlock(attempt?: number, execution = true): string {
     ? "3. Run the repository's own build and tests."
     : '3. Name what only execution can settle in `summary` for the `test` step — this step cannot run builds or tests.';
   if (current <= 1) {
+    const gate = execution
+      ? [
+          "Run the repository's own build and test suite ONCE — a regression gate",
+          'that includes the tests resolve added. Then verify the plan\'s acceptance',
+          "criteria and resolve's reported scenarios in the running application.",
+        ]
+      : [
+          "Verify the plan's acceptance criteria and resolve's reported scenarios",
+          'against the change itself — this step cannot run builds or tests; name',
+          'what only execution can settle in `summary` for the `test` step.',
+        ];
     return [
       '## Verification mode',
       '',
-      `This is verification attempt 1 of ${MAX_PIPELINE_ATTEMPTS}: run the FULL matrix`,
-      'in one pass — every scenario, the responsive extremes, the unhappy paths — and',
-      'put every defect it produces into the `findings` of this same report.',
+      `This is verification attempt 1 of ${MAX_PIPELINE_ATTEMPTS}:`,
+      ...gate,
+      "Scenarios come from the plan and resolve's report; confirm them. Put",
+      'every defect into `findings`.',
     ].join('\n');
   }
+  const recheck = execution
+    ? 'Re-run the suite and re-check the named findings; a round that touched only'
+    : 'Re-check the named findings; a round that touched only';
   return [
     '## Verification mode',
     '',
@@ -94,11 +109,9 @@ function verificationModeBlock(attempt?: number, execution = true): string {
     '',
     'Anything you notice outside that surface goes into `findings` as `info`/`low`/',
     '`minor`; it is recorded but does not start another development round.',
-    'Re-run the full matrix (responsive extremes, JS off, clean clone, guard',
-    'mutations) only when the round changed executable code; a round that touched',
-    'only prose gets the prose re-check plus the third item above. When the',
-    'feedback lists no findings, treat this as the first round and run the full',
-    'matrix. Say in `summary` what you re-ran and what came from the earlier pass.',
+    `${recheck} prose gets the prose re-check. When the feedback lists no`,
+    'findings, treat this as the first round. Say in `summary` what you re-ran',
+    'and what came from the earlier pass.',
     '',
     'If every finding of the previous round is closed and no blocker remains,',
     'report `pass` — even if an improvement can be imagined. Finding nothing is a',
@@ -107,6 +120,21 @@ function verificationModeBlock(attempt?: number, execution = true): string {
     'name it in `summary` for the `test` step, or as a risk left untested when',
     'this pipeline has no `test` step.',
   ].join('\n');
+}
+
+function resolveScenariosBlock(scenarios?: StepReportScenario[]): string {
+  if (!scenarios || scenarios.length === 0) return '';
+  const lines = [
+    "Resolve's reported scenarios — claims to confirm in the running application:",
+    '',
+  ];
+  for (const scenario of scenarios) {
+    const detail = [scenario.expected, scenario.actual, scenario.details]
+      .filter((part): part is string => Boolean(part?.trim()))
+      .join(' — ');
+    lines.push(detail ? `- ${scenario.name}: ${detail}` : `- ${scenario.name}`);
+  }
+  return lines.join('\n');
 }
 
 function prTargetsBlock(targets?: PrTarget[]): string {
@@ -121,27 +149,6 @@ function prTargetsBlock(targets?: PrTarget[]): string {
       return `- ${target.path} — repository_url \`${target.repoUrl}\`, base \`${target.baseBranch}\`, create MR: ${publish}`;
     })
     .join('\n');
-}
-
-function iterationNarrativesBlock(iterationCount: number): string {
-  if (iterationCount <= 0) {
-    return '(No iteration narratives available — the pipeline produced no iterations.)';
-  }
-  const lines: string[] = [
-    'The following folders are at the working-folder root. Each contains',
-    'per-step narratives written by the pipeline steps of that iteration.',
-    'The files are `.<step>.md` (e.g. `.refine.md`, `.resolve.md`,',
-    '`.review.md`, `.test.md`, `.pr.md`). Read every file — they are your',
-    'primary sources.',
-    '',
-  ];
-  for (let i = 1; i <= iterationCount; i++) {
-    lines.push(
-      `- \`iterations/${i}/\` — iteration ${i} narratives:`,
-      '  `.<step>.md` files for each pipeline step that ran in this iteration.',
-    );
-  }
-  return lines.join('\n');
 }
 
 type StepBodyBuilder = (input: StepPromptInput) => string;
@@ -160,8 +167,9 @@ function refineAutonomousBlock(): string {
     '2. Revise `plan.md` yourself to resolve the blocker. Keep the decisions the',
     '   human already settled unless the blocker forces a change; where a new',
     '   decision is needed, take the conservative, reversible option.',
-    '3. Record every decision you make in the `decisions` array of',
-    '   `.issue-step-result.json`, so the human can review them afterwards.',
+    '3. Record the consequential and irreversible choices in the `decisions`',
+    '   array of `.issue-step-result.json`, so the human can review them',
+    '   afterwards; routine reversible defaults need no entry.',
     '4. Re-decide the `execution` shape if the revision changes it, and rewrite',
     '   `plan.md` — decisions and the split near the top, no size trimming.',
     '',
@@ -206,13 +214,16 @@ const STEP_BODIES: Record<PipelineStep, StepBodyBuilder> = {
       VERIFICATION_MODE: verificationModeBlock(input.attempt, false),
     }),
 
-  test: (input) =>
-    render(readPrompt('step-test.md'), {
+  test: (input) => {
+    const body = render(readPrompt('step-test.md'), {
       DEV_SERVER: devServerBlock(input.devServerPort),
       CREDENTIALS: credentialsBlock(input.credentials),
       ATTEMPT_LIMIT: attemptLimitBlock(),
       VERIFICATION_MODE: verificationModeBlock(input.attempt),
-    }),
+    });
+    const scenarios = resolveScenariosBlock(input.resolveScenarios);
+    return scenarios ? `${body}\n\n${scenarios}` : body;
+  },
 
   pr: (input) =>
     render(readPrompt('step-pr.md'), {
@@ -220,12 +231,8 @@ const STEP_BODIES: Record<PipelineStep, StepBodyBuilder> = {
       PR_SKILL: prSkillBlock(),
     }),
 
-  report: (input) => {
-    const iterationCount = input.iterationCount ?? 0;
-    return render(readPrompt('step-report.md'), {
-      ITERATION_NARRATIVES: iterationNarrativesBlock(iterationCount),
-    });
-  },
+  manager: () =>
+    'Task manager — prompt built by buildManagerPrompt in manager-prompt.ts',
 
   devops: () => 'DevOps step — prompt built by loadDevOpsPrompt in devops.ts',
 };

@@ -7,7 +7,8 @@ reader could break it without noticing.
 
 One invariant per bullet, with the code that owns it. Discovery stories,
 measurements and rejected alternatives are deliberately not kept — they are in the
-commit messages (`git log -S'<symbol>'`).
+commit messages (`git log -S'<symbol>'`). A rule whose home is a prompt or a
+container/global rules file is pointed at, not restated.
 
 ---
 
@@ -43,93 +44,111 @@ commit messages (`git log -S'<symbol>'`).
   start.
 - `runIssueIteration` re-reads the row before preparing and returns a terminal row
   as is — otherwise abort during preparation resurrects a cancelled iteration.
+- **A running iteration holds its launch-time title snapshot; a queued one reads it
+  live.** `startIterationIssue` copies `issues.title` into the launch input
+  (`workflow/start-iteration.ts:92`, `:286`), and prompts, reports, branch names and
+  commit messages consume that snapshot — a rename never reaches a running iteration.
+  `startNextPendingIteration` re-reads the issue row at dequeue
+  (`workflow/iteration-queue.ts:80`, `:92`), so a `pending` iteration picks up the new
+  name. Workspace paths are id-based (`workspace/paths.ts:8`), so nothing on disk
+  moves; already written reports, branches, MR titles and jira markdown keep the old
+  name and nothing is rewritten retroactively.
 - Stage outcomes survive a restart only inside one iteration and one plan:
   `workflow/stage-run.ts` writes `.issue-stage-manifest.json` (iterationId +
   plan-shape signature) and deletes every `.issue-stage-*.json` when it disagrees.
   Resume decisions live in that module only.
-- The report agent is spawned fire-and-forget after a terminal status and must
-  never take the iteration down (`workflow/report-spawn.ts`).
+- On a terminal status the ENGINE collects the structured report mechanically
+  from the persisted `step_outputs` (`buildEngineReport`,
+  `workflow/iteration-report-engine.ts`), never taking the iteration down: it
+  archives the previous pair and writes `report.json`. `emitIterationReport` then
+  spawns the **task manager** («менеджер задачи») to compose `report.md`, and the
+  engine renders `report.html` from the pair and refreshes the result snapshot.
+  The manager is a task-attached agent outside the pipeline (like devops,
+  `IssueRunKind.manager`); the step label is `PipelineStep.manager`; the artifact
+  names (`report.md/json/html`) are unchanged. The same manager runs on demand via
+  `POST /issues/:id/report` (`spawnManagerAgent`).
 - Starting an iteration has exactly one implementation:
   `workflow/start-iteration.ts`. Issue create, issue start, repeat and the queue
-  all call it; a hand-rolled fourth copy is how the call sites drifted apart.
+  all call it.
 - **Per-step default models and thinking live in the DB, not in git**
-  (`workflow/step-model-defaults.ts`). The stored defaults are the
-  `default_step_models` row of the `settings` table — a `{ stepModels, stepThinkingLevels }` JSON
-  written through `GET/PUT /settings/step-models` and the Settings UI; a legacy
-  bare `StepModels` JSON still reads, with an empty thinking map. Model ids are
-  full `provider/id` strings exactly as the local catalog lists them: matching
-  is exact full-id equality, with no bare-id or suffix fallback. An empty or
-  absent stored map is exactly the pre-feature behaviour. `createNextIteration`
-  merges issue-level then iteration-level `step_models` (explicit always wins
-  and is never validated), then fills a stored value only when its full id
-  exists in the model catalog (`deps.modelSource`); an absent id is omitted so
-  the runner's `step_models[step] ?? model` fallback chain applies unchanged.
-  Thinking merges the same way — explicit issue-level then iteration-level
-  `step_thinking_levels` win — but needs no catalog check: a stored thinking
-  value is kept only when the step's model made it into the merged map, and is
-  dropped when that model was omitted. The merged maps are stored on the
-  iteration row, so repeats and resumes inherit them; a missing or failing
-  catalog never throws and never blocks creation, and corrupt stored defaults
-  read as empty. Running iterations and their rows are never rewritten. The
-  Settings section is plain per-step model and thinking selects plus Save —
-  there is no built-in preset. The new-task form pre-fills its step model and
-  thinking selects from the saved defaults, and user edits win. UI thinking
-  options mirror pi's TUI: `thinkingLevelsFor` returns the full `ThinkingLevel`
-  list for every model and the chosen level survives model switches — a model's
-  `thinkingLevelMap` only translates the level at request time.
+  (`workflow/step-model-defaults.ts`). Stored defaults are the
+  `default_step_models` row of `settings` — a `{ stepModels, stepThinkingLevels }`
+  JSON written through `GET/PUT /settings/step-models`; a legacy bare
+  `StepModels` JSON still reads with an empty thinking map. Model ids are full
+  `provider/id` strings, matched by exact full-id equality — no bare-id or suffix
+  fallback. An empty or absent stored map is exactly the pre-feature behaviour.
+  `createNextIteration` merges issue-level then iteration-level `step_models`
+  (explicit always wins and is never validated), then fills a stored value only
+  when its full id exists in the catalog (`deps.modelSource`); an absent id is
+  omitted so the runner's `step_models[step] ?? model` fallback applies unchanged.
+  Thinking merges the same way but needs no catalog check: a stored thinking
+  value is kept only when the step's model made it into the merged map. Merged
+  maps are stored on the iteration row, so repeats and resumes inherit them; a
+  missing or failing catalog never throws and never blocks creation, and corrupt
+  stored defaults read as empty. Running iterations and their rows are never
+  rewritten. The maps cover the pipeline steps plus `manager` and `devops` —
+  both are defaultable like steps and pass the same
+  `GET/PUT /settings/step-models` validation. The devops default is consumed in
+  `iterationPrepareDeps` (`workflow/start-iteration.ts`), the single chokepoint
+  shared by iteration start and resume: an explicit devops model/thinking wins,
+  else the stored `devops` model applies, and the stored thinking only when a
+  devops model resolved. The manager run reads
+  `managerModelFor`/`managerThinkingLevelFor` (`workflow/manager-settings.ts`):
+  the issue's explicit `step_models.manager`/`step_thinking_levels.manager`,
+  then the iteration's merged maps, then (model only) `iteration.model`; the
+  iteration is the passed id or the latest completed one. The settings form,
+  the new-task prefill and the thinking-level picker are UI behaviour —
+  `FEATURES.md` §Model choice.
 - **Boot recovery owns interrupted iterations; reconcile clears only what cannot
   run.** Server boot calls `reconcileInterruptedRuns(db, { leaveOrphanedIterations: true })`,
-  which leaves `running`/`preparing` iterations and their `running`/`pending`
-  step_runs for `resumeOrphanedIterations` (called right after
-  `resumePendingIterations`, void + catch). At boot no engine is alive, so every
-  such row is an orphan — except iterations `startNextPendingIteration` started in
-  this process, which it records and recovery skips; without that guard the
-  freshly started pending iteration would be recovered a second time. Per orphan:
-  an interrupted step_run is marked failed with feedback `process restarted` and
-  the iteration resumes from that step; when every step_run is terminal, a last
-  success advances through shared `nextStepDecision` (the `advanceFrom` path) over
-  the canonical pipeline — an exhausted pipeline marks the iteration `completed`
-  instead of resuming, any other last step resumes from itself, and a preparing
-  iteration with no step_runs resumes from the first step. Attempt numbers seed
-  from the DB (`initialAttempts`), so a retry never collides with
-  `step_runs UNIQUE(iteration_id, step, attempt)`, and wave resume skips
+  leaving `running`/`preparing` iterations and their `running`/`pending` step_runs
+  for `resumeOrphanedIterations` (right after `resumePendingIterations`, void +
+  catch). The default reconcile mode (no option) still flips interrupted runs
+  to failed — that is the e2e/test-harness contract.
+- At boot every such row is an orphan — except iterations
+  `startNextPendingIteration` started in this process, which it records and
+  recovery skips.
+- Per orphan: an interrupted step_run is marked failed with feedback
+  `process restarted` and the iteration resumes from that step. When every
+  step_run is terminal, a last success advances through shared `nextStepDecision`
+  (the `advanceFrom` path) over the canonical pipeline — an exhausted pipeline
+  marks the iteration `completed`, any other last step resumes from itself, and a
+  preparing iteration with no step_runs resumes from the first step.
+- Attempt numbers seed from the DB (`initialAttempts`) so a retry never collides
+  with `step_runs UNIQUE(iteration_id, step, attempt)`; wave resume skips
   already-passed workers. Terminal iterations are never touched, so a second boot
-  with nothing orphaned does nothing. Standalone issue-level report re-runs are
-  the one thing terminal iterations still owe: `resumeOrphanedReportRuns`
-  (`workflow/report-recovery.ts`, called right after `resumeOrphanedIterations`)
-  finds `report` step_runs left `running`/`pending` — or already flipped to
-  failed with reconcile's `interrupted by server restart` feedback — whose issue
-  has only terminal iterations, marks them failed with `process restarted` and
-  relaunches through the same `runReportAgent` entrypoint as
-  `POST /issues/:id/report`, skipping issues with an active report run; rewriting
-  the feedback is what keeps a second boot idempotent. The default reconcile mode (no option) still
-  flips interrupted runs to failed — that is the e2e/test-harness contract.
-  `POST /iterations/:id/resume` validates synchronously (400/409) and then launches
-  fire-and-forget: awaiting the whole run made the HTTP call hang until the
-  iteration ended.
+  with nothing orphaned does nothing.
+- Standalone issue-level manager re-runs are the one thing terminal iterations
+  still owe: `resumeOrphanedManagerRuns` (`workflow/manager-recovery.ts`, right
+  after `resumeOrphanedIterations`) finds `manager` step_runs left
+  `running`/`pending` — or already failed with reconcile's
+  `interrupted by server restart` feedback — whose issue has only terminal
+  iterations, marks them failed with `process restarted` and relaunches through
+  the same `runManagerAgent` entrypoint as `POST /issues/:id/report`, skipping
+  issues with an active manager run. Rewriting the feedback keeps a second boot
+  idempotent.
+- `POST /iterations/:id/resume` validates synchronously (400/409) then launches
+  fire-and-forget — it must never await the run.
 - A pr publish failure must fail the iteration: `recordStepCompletion`
   (`iteration/step-completion.ts`) returns the final `StepRunStatus` — `failed`
-  when `publishPrResult` reports errors even if the agent itself succeeded —
-  and `step-cycle.ts` hands that returned status to the runner, because
-  deciding the transition from the pre-publish status let an iteration end
-  `completed` with a failed pr step and no MR after a transient push failure.
-  `POST /iterations/:id/resume` (and `resumeFailedIteration`) additionally
-  accepts a `completed` iteration whose latest step_run of the requested
-  `fromStep` is `failed` (`latestStepRunFailed`), so that publish can be retried
-  without redoing the pipeline; a completed iteration whose requested step
-  succeeded still gets 409.
+  when `publishPrResult` reports errors even if the agent succeeded — and
+  `step-cycle.ts` hands that returned status to the runner — the transition
+  follows it, never the pre-publish status. `POST /iterations/:id/resume` (and
+  `resumeFailedIteration`) additionally accepts a `completed` iteration whose
+  latest step_run of the requested `fromStep` is `failed` (`latestStepRunFailed`),
+  so publish can be retried without redoing the pipeline; a completed iteration
+  whose requested step succeeded still gets 409.
 - Statuses are frozen objects in `shared/src/status.ts`, never bare literals.
   Three coexist and are easy to mix: `TaskStatus`, `StepRunStatus`,
   `StepReportStatus`. `StepRunOutcome` (`shared/src/step-result.ts`) is the only
   place mapping evidence to a status, and `aborted` outranks everything in it.
 - The literal ban is machine-checked by `closed-set-literals`
   (`eslint.config.mjs`), which collects every frozen declaration in `shared/src`.
-  Declaring a member turns untouched code in another wave red — that is the
-  derived set expanding, and the fix belongs to the owner of the comparing file.
-  A per-package "eslint clean" proves nothing: run
-  `npx eslint backend/src frontend/src shared/src`, plus the HEAD version of any
-  file whose domain you extended. Every waiver in `CLOSED_SET_EXCEPTIONS` carries
-  its reason.
+  Declaring a member turns untouched code in another wave red — the derived set
+  expanding; the fix belongs to the owner of the comparing file. A per-package
+  "eslint clean" proves nothing: run `npx eslint backend/src frontend/src shared/src`,
+  plus the HEAD version of any file whose domain you extended. Every waiver in
+  `CLOSED_SET_EXCEPTIONS` carries its reason.
 - **A blocker is a `major`/`critical` finding; a cycle ends when none is left.**
   `blockingFindings` (`shared/src/step-result.ts`): `fail` with only
   `minor`/`low`/`info` advances like a pass, and severity never overrides a `pass`.
@@ -139,21 +158,35 @@ commit messages (`git log -S'<symbol>'`).
 - **`review` proves from `file:line`, `test` proves from a reproduction.** Neither
   fills the other's role (`prompts/step-scope.md`, appended to every step prompt).
   A defect filed by both costs two development cycles.
+- **`changeClass` gates the downstream steps; resolve's class is ground truth.**
+  `ChangeClass` (`shared/src/status.ts`) is `none | docs | code`. The expected
+  class is refine's to declare and confirm — `prompts/step-refine.md` owns that
+  interview. Resolve emits the ACTUAL class in
+  `StepReport.changeClass` (`shared/src/types/step.ts`), overriding refine
+  upward only: expected `none`/`docs` but code changed → `code`.
+  `changeClassSkips` (`shared/src/workflow.ts`) is the single skip table —
+  `none` skips review/test/pr, `docs` skips test (review checks the doc change,
+  pr opens the MR), `code` and an absent class skip nothing — and the runner's
+  skip loop consults it before spawning, so a skipped step never starts an
+  agent. An empty diff is never a fail: review/pr report `pass` with summary
+  'no change needed'. The test step is the verification gate: the repo's full
+  build+test suite once (regression, including resolve's TDD tests) plus
+  runtime verification of the plan's acceptance criteria and resolve's
+  reported scenarios — scenarios come only from plan/task/resolve, and the
+  plan's criteria are where the iteration's special coverage lands.
 
 ## 3. pi processes and sessions
 
-- `--session-id` **resumes** an existing session. Every report attempt uses
+- `--session-id` **resumes** an existing session. Every manager attempt uses
   `reportPiSessionId(runId, stepRunId)` so a retry never starts from the previous
   attempt's near-full context. The control/SSE address stays
-  `SessionAddress.forIssueRun(id, 'report')` — two different ids, never conflated.
+  `SessionAddress.forIssueRun(id, 'manager')` — two different ids, never conflated.
 - Session addresses are dot-separated (`run.<stepRunId>.s2.w1`), never slashes
   (`shared/src/session-address.ts`).
 - Sessions root: `PI_SESSION_DIR` or `<PI_CODING_AGENT_DIR>/sessions`
   (`pi/session-paths.ts`). Every step passes `--session-dir`, so the root only
   decides where the archive looks. Pi also reads `PI_CODING_AGENT_SESSION_DIR`,
   which nothing here sets — if it enters the image, this function must follow.
-- Room is per task (`issue-<issueId>`); without an explicit room an agent must not
-  join the caller's room.
 - Tool policy is deny-by-default (`pi/tool-policy.ts`): an allowlist replaces the
   whole selection, so a forgotten entry is a lost capability. **An allowlist does
   not remove MCP tools** — `--tools` keeps every MCP tool unless an entry starts
@@ -161,15 +194,38 @@ commit messages (`git log -S'<symbol>'`).
   therefore held by the guard's name patterns, not by the spawn: pi names an MCP
   tool `mcp__<server>__<tool>` with every non-alphanumeric character replaced by
   `_`, so a new mutating MCP server needs a pattern in `read-only-extension.ts`.
-- `room_*` is never offered to a step agent, in **every** topology.
-  `stepExcludeTools()` is the one policy and every engine spawn passes it as
-  `excludeTools` — single steps, staged workers/coordinators/final lead, devops,
-  report, retro. A spawn that builds its own options object must carry it.
-- `sessionArgs` passes `--no-approve`. RPC has no trust prompt, so without it an
-  unattended step follows the saved trust decision and loads *that repository's*
-  `.pi/extensions`, `.pi/settings.json` and `.pi/mcp.json` ahead of our guard.
-- The model probe is the one spawn that turns MCP off (`PROBE_ARGS`,
-  `pi/models-probe.ts`), with `--no-approve` and `--no-extensions`.
+- `room_*` is never offered to a step agent, in **every** topology, and no spawn
+  sets `PI_AGENT_ROOM` — `stepAgentEnv` strips an inherited one, so a reinstalled
+  rooms package cannot auto-join a worker. `stepExcludeTools()` is the one policy
+  and every engine spawn passes it as `excludeTools` — single steps, staged
+  workers/coordinators/final lead, devops, manager, retro. A spawn that builds its
+  own options object must carry it.
+- `sessionArgs` passes `--approve`. A step's cwd is the engine-owned issue
+  workspace (`step-execution.ts` `agentWorkingDir`, devops `workspaceDir`, manager
+  `hostDir`), never a checkout: pi reads project resources from `cwd/.pi/*` and
+  `.agents/skills` of its ancestors only, and the repositories sit *inside* cwd as
+  subdirectories, so their own `.pi/extensions`, `.pi/settings.json` and
+  `.pi/mcp.json` are out of reach whatever the saved trust decision says. RPC has
+  no trust prompt, so the flag makes the decision explicit instead of inherited
+  from `defaultProjectTrust` or a folder the human once trusted.
+- Trust is what pi-lens reads (`isProjectTrusted()`). `--approve` is what keeps a
+  step trusted: without it pi-lens refuses catalog LSP spawns, project PATH
+  entries (`node_modules/.bin`, `bin/guards`) are stripped, and project
+  linters/formatters and tool installs are refused; the "pi has not trusted this
+  project" banner cannot be silenced separately — pi-lens keeps no second trust
+  setting. Isolation is held by the guard extensions, `PI_SUBAGENT_SCOPE=user`,
+  `PI_SKILL_ALLOW` and `PI_OFFLINE=1`, not by the trust flag. What would break it:
+  a `.pi/extensions` or `.pi/settings.json` appearing in the issue workspace
+  itself, or a step whose cwd becomes a checkout.
+- The image's global `~/.pi-lens/config.json` carries `lsp.serverOverrides`
+  pointing at image-owned binaries (typescript-language-server + a store-pinned
+  tsserver, gopls, bash/json/html/css, opengrep/typos/marksman): it pins the
+  versions a step gets; its `trustAllowed` is belt-and-braces, not the thing that
+  lets an LSP start. ast-grep needs no override: its in-process napi runner keeps
+  the project-aware baseline rules an LSP override would drop.
+- The model probe is the one spawn that refuses project resources
+  (`PROBE_ARGS`, `pi/models-probe.ts`): `--no-approve`, `--no-extensions` and
+  `--no-mcp`. It only lists models, so it needs neither pi-lens nor a server.
 - `extension_error` carries `extensionPath` and the hook name
   (`extensionErrorText`, `pi/rpc-events.ts`): pi reports a throwing handler only
   for the hooks it wraps (`message_end`, `tool_result`, `user_bash`, `context`,
@@ -197,7 +253,7 @@ commit messages (`git log -S'<symbol>'`).
   terminate: a crashed or hung pi must never leave a step `running` forever.
 - A step's status comes from evidence, never silence (`stepRunOutcome`). Two
   absences are failures: the model never answered, and no **fresh**
-  `.issue-step-result.json`. Only the report agent may set
+  `.issue-step-result.json`. Only the task manager may set
   `requiresStepReport: false`. `aborted` outranks every other signal.
 - `modelReplied` means "some evidence the model answered": `sawAssistantReply`
   **or** `stats.assistantMessages > 0`. `undefined` is unknown, never silence
@@ -205,6 +261,15 @@ commit messages (`git log -S'<symbol>'`).
 - `answer_model` names the model and effort that actually answered
   (`responseModel`, `providerThinkingLevel` from `message_end`), emitted on change
   only — otherwise a virtual model resolving elsewhere looks like the request.
+- Keyed UI state holds **one slot per key** in a step's collected log:
+  `RpcSessionParser.push` replaces the previous `status`/`widget` entry in place
+  (`uiStateSlot`, `pi/rpc-event-map.ts`), while `onEvent` still streams every
+  repaint. `analyzeEvents` reduces these events to last-value-per-key anyway, and
+  a repaint throttle would otherwise spend the `capSessionEvents` budget — which
+  drops the **oldest** events — on status text instead of the transcript. A
+  widget's slot includes its placement: the same key above and below the editor
+  are two widgets. Slots are indices into an append-only array; a future splice
+  in `collected` invalidates them.
 - Cost carries provenance: `SessionCost.fromProvider` is true only when every
   contributing usage was billed; absent means a catalog estimate, printed with
   `≈`. Sticky-false across a session (`pi/registry/usage.ts`); an aggregate is
@@ -232,6 +297,17 @@ commit messages (`git log -S'<symbol>'`).
   call site narrows itself. Neither is a `utils.ts` grab bag.
 - Tag run instructions are not invalidated by `updateTagRunInstructions`: the file
   holds ports and volatile output, so analysis would rerun every iteration.
+- `ManagerChatStatus` is a frozen object in `db/schema.ts` next to the
+  `manager_chats` table it types; the wire strings (`running|success|failed`) are
+  unchanged. The frontend counterpart keeps a type-position union and compares
+  through shared `RunState` (§8).
+- Migration order has one owner: `db/migrations.ts` is the runner. The split into
+  `column-migrations.ts` (declarative column tables) and
+  `report-manager-migration.ts` (the `report`→`manager` key rename, idempotent —
+  a no-op once no `report` key remains) preserved both the order and the
+  idempotency. The load-bearing sequence — dev-server seed before its partial
+  index, the `step_runs` rebuild with `foreign_keys = OFF`, the key rename last —
+  lives in `runMigrations` alone; a table file must not grow its own ordering.
 
 ### DDL vs drizzle schema
 
@@ -313,8 +389,9 @@ dependencies". Cardinality 0 or 1 per issue, held by the partial unique index
   and `routes/issues/report.ts` still derive a directory from the URL name. All
   read inside the entry checkout, which is always cloned canonically, so none is
   reachable today; a hand-moved entry checkout would expose them.
-- The chip «Файлы задачи отсутствуют» (`task-detail/TaskHeaderCard.tsx`) is a
-  `span` with `role="note"`: the accessible name is the visible label, the
+- The chip «Файлы задачи отсутствуют» (`task-detail/WorkspaceMissingBadge.tsx`,
+  extracted from `TaskHeaderCard.tsx`; the badge takes no props and owns its
+  `useId`) is a `span` with `role="note"`: the accessible name is the visible label, the
   diagnosis reaches assistive technology through `aria-describedby` on an
   `sr-only` node, `title` is the mouse tooltip. `aria-label` on a role-less span
   is prohibited and replaces the visible name — deleting the attribute alone is
@@ -323,8 +400,9 @@ dependencies". Cardinality 0 or 1 per issue, held by the partial unique index
 - The token row is gated on non-zero summed totals, not on "a stats object
   exists"; individual zero cells inside a non-zero row stay visible. The speed
   cell reads the same predicate.
-- Pin assertions on the **channel** you are protecting: `toHaveTextContent` stayed
-  green through an `aria-label` hijack because visible text never changed.
+- Pin assertions on the **channel** you are protecting: a visible-text assertion
+  stays green through an accessible-name hijack. Assert the name, not the text,
+  when the name is the contract.
 - The mapper reads repositories in eight columns and iterations in fifteen,
   because it runs for every issue of every list call. Dropping a column is a
   compile error, so a future wide column surfaces as a type error.
@@ -342,6 +420,37 @@ explicit entry rows are refused with `409 multiple_dev_servers`.
   the required answer.
 - The guard refuses instead of choosing for the operator; the index is the last
   line, not the first response.
+
+**The draft gate stays for every body except a title-only one.** The PUT is a
+whole-task editor, and several of its fields are read LIVE during a run, so editing
+them mid-run corrupts it:
+
+- `repositories` rows are deleted and re-inserted with new UUIDs
+  (`routes/issues/issue-crud.ts:137`, `:189`). A live prepare holds the old row ids, so
+  a `run_instructions` write targets a vanished row and no-ops with
+  `no issue repository` (`workflow/db-adapters.ts:44`). The dev-server entry is
+  re-read live at every run and resume (`workflow/iteration-dev-server.ts:117`, `:121`,
+  called from `workflow/run-issue-iteration.ts:55`), so a changed entry flag stops or
+  restarts the server mid-run. MR entries live on `issues.merge_requests` keyed by
+  their own URL and tagged with `repository_url` (`workflow/merge-requests.ts:52-57`),
+  so they survive a same-URL re-insertion; a PUT that swaps `repository_url` leaves the
+  stored entry pointing at a repository no longer in the list.
+- `tag_id` is read live at prepare (`workflow/prepare-issue-workspace.ts:307`) and in
+  the devops session (`workflow/devops-session.ts:62`).
+- `step_models.manager` / `step_thinking_levels.manager` are read live at manager spawn
+  (`workflow/manager-spawn.ts:37`, `:39` → `workflow/manager-settings.ts:13`, `:52`).
+- `pipeline_steps` is the crash-recovery fallback when an iteration's own steps are
+  empty (`workflow/iteration-queue.ts:170`).
+
+The title-only bypass (`routes/issues/issue-crud.ts:71-72`) keys off the **raw**
+request body (`Object.keys(request.body)`), not the zod-parsed one: zod strips
+unknown keys, so a junk extra key would otherwise evade the gate — `PUT {title,
+anything}` on a non-draft answers `409` again. The bypass is safe precisely because
+`title` is display/prompt-only and snapshotted at launch
+(`workflow/start-iteration.ts:92`, `:286`); a running iteration never re-reads it, and
+a title-only body touches only `title` and `updated_at`. Every other body still
+answers `409 'only draft issues can be edited'` plus the
+`'issue already has iterations — not a draft'` conflict (`routes/params.ts:29`).
 
 ### Run instructions belong to the issue's repository row
 
@@ -382,9 +491,7 @@ URL afterwards.
   (`workflow/prepare-claim.ts`), taken synchronously and released in `finally`.
   It is deliberately not a `step_run`, so a `running` devops row still implies an
   agent. It carries a deadline: `createActiveRunWatch(staleMs)` prunes anything
-  quiet for `SESSION_STALE_MS`, so a hung clone cannot wedge the task. Releasing
-  from `abortStaleRun` is not the mechanism — a prepare hanging before its spawn
-  point has no row to abort.
+  quiet for `SESSION_STALE_MS`, so a hung clone cannot wedge the task.
 - Exclusion is **two-way at the acquisition point**: `openDevopsSession` answers
   whether the slot was acquired, and the preparation latches and reports
   remaining rows as `пропущен` rather than starting a second agent. Not a gate at
@@ -399,6 +506,15 @@ URL afterwards.
 - A dev-server failure with no agent behind it is a **terminal** row
   (`createFailedStepRun`, `step = devops`, `iteration_id = NULL`,
   `context = 'post-prepare'`), because `workspace_progress` is not persisted.
+- Devops reuses one pi session (`issue.<issueId>.devops`) across attempts, so a
+  run whose agent settles without new events (instructions already cached) still
+  reports success from the existing `RUN_INSTRUCTIONS.md` while `snapshot.events`
+  is empty. `finishDevopsSession` must not persist that empty transcript as the
+  session's log: on a **success** run with no events it inherits the latest prior
+  non-synthetic devops transcript (`previousDevopsEvents`, keyed by issue and
+  excluding the current run). A failed no-op keeps its empty log — inheriting a
+  prior success would mask the failure. The persisted events are capped both
+  ways (`capSessionEvents`).
 
 ## 5. SSE
 
@@ -421,14 +537,32 @@ URL afterwards.
   the agent list) to resync REST state.
 - Streams are filtered by agent/session id; a room event must not leak.
 - `stream: 'mr'` and `'stdout'|'stderr'` are separate channels. Synthetic run ids
-  are `issue.<issueId>.devops` / `.report`, not `{issueId}/devops`. The run id and
+  are `issue.<issueId>.devops` / `.manager`, not `{issueId}/devops`. The run id and
   the SSE filter key must match exactly.
 
 ## 6. Report artifacts
 
-- The agent authors **`report.md` + `report.json`**; the engine renders
-  `report.html` after it exits (`workflow/report-render/`). Never ask the agent
-  for HTML.
+- The ENGINE mechanically collects **`report.json`** and renders **`report.html`**
+  (§2); the **task manager** («менеджер задачи») authors **`report.md`**. The
+  manager is a task-attached agent outside the pipeline (like devops,
+  `IssueRunKind.manager`), an advisor/delegator that gathers, answers and
+  summarizes — it never edits code. It runs automatically after a terminal
+  iteration (`emitIterationReport` → `spawnManagerAgent`) and on demand
+  (`POST /issues/:id/report` → `runManagerAgent`). HTML is always engine-rendered
+  (`workflow/report-render/`) — never ask the manager for HTML.
+  The same manager answers chat questions (`IssueRunKind.managerAsk`, below).
+- `report.md` is the brief human summary in Russian (verdict first + итог + MR
+  links + key findings + `changeClass`); full detail stays in `report.json` and
+  the step JSON. The manager composes it in ONE fast pass from the step texts
+  inlined into its prompt — the step JSON (summaries, findings, decisions), the
+  `.<step>.md` narratives and `TASK-NOTES.md`. Its tools are write-only: no bash,
+  no git, no file exploration, no re-verification — the old report agent that read
+  files from disk and looped tools for minutes is removed. The change set is never
+  re-derived with git. Brevity applies to artifacts (`artifact-style` is
+  brevity-first); diagrams are optional. The engine gallery carries only the
+  shots this iteration's step reports cite (`referencedScreenshots`), never the
+  whole screenshots directory. The refs come from model-written text, so each is
+  containment-checked against the screenshots directory before collection (§9).
 - `/report/status` answers from the newest `step_runs` row with
   `iteration_id IS NULL`, never from files (`statusFromRun`,
   `routes/issues/latest-run.ts`). File presence is a fallback for an issue that
@@ -436,6 +570,13 @@ URL afterwards.
   `abortStaleRun` — the DB row survives a restart, a live badge does not.
 - `report.json` is optional: a broken companion degrades to a warning, never a
   lost page.
+- `readMergeRequestsChecked` (`iteration-report-engine.ts`) keeps three states
+  for `result.json`'s `merge_requests`: absent stays silent, valid yields links,
+  malformed sets the marker — never folded into absent. The manager prompt
+  surfaces `(result.json: merge_requests is malformed — unusable entries were
+  skipped)` in `## Merge requests` (`manager-prompt.ts`), mirroring the
+  `report-render/schema.ts` warning vocabulary; a partially malformed list keeps
+  the valid links AND shows the marker.
 - The renderer is split by job: `schema.ts` validates, `markdown.ts` renders and
   remembers citations, `diagrams.ts` draws SVG, `layout.ts` is the single pass
   deciding hero/answer/collapsed, `page.ts` assembles.
@@ -457,25 +598,62 @@ URL afterwards.
   size gives a zero-height box the browser never loads.
 - Output is one self-contained file that opens from `file://`. No external
   fonts/CDN/scripts; the negative-test scan is `backend/test/report-render.test.ts`.
-- Before each run the previous pair is archived to `<task>/reports/<ISO-ts>/`, so
-  the agent can only write a fresh report.
-- `activeReportRuns` is an issue-keyed `Set`; check and `add` are synchronous, so
-  a concurrent run is refused with `409`. A report run whose pi is gone is driven
-  to `failed` by `failOrphanReportRun`.
+- Before each emit/run the previous pair is archived to `<task>/reports/<ISO-ts>/`,
+  so the next report is always written fresh.
+- `activeManagerRuns` is an issue-keyed `Set`; check and `add` are synchronous, so
+  a concurrent run is refused with `409`. An orphaned manager run whose pi is gone
+  is resumed by `resumeOrphanedManagerRuns`.
 - Warnings reach the UI through `/report/status` and the `x-artifact-warning`
   header. Header values are ASCII, so a non-ASCII warning is percent-encoded —
   otherwise Node rejects the header and `/result` answers `500`.
-- The report run renders through the **same card as a pipeline step**
-  (`RunOutcome` / `RunStatsLine`). Its `report` field holds artifact flags, so the
-  card synthesizes the verdict from run status.
+- The manager run renders through the **same card as a pipeline step**
+  (`RunOutcome` / `RunStatsLine`). Its `report` field is a proper `StepReport`
+  (`status` + brief Russian `summary` + `changeClass` + key findings), so the card
+  shows the manager's real verdict and summary, not a synthesized fallback.
+  The `summary` is the manager's Russian `## Итог` section from `report.md`,
+  capped by `briefSummary`; without an Итог section it falls back to the
+  engine's `doc.summary`.
 - `POST /report/reembed` rebuilds the page from existing authored files; refuses
   without `report.md` (409) or while a run is active, and never touches them.
 - «идёт прогон» derives from server status, not a local flag; after three failed
   polls it says unknown. `getReportStatus` validates the payload shape — a foreign
   object is an error, not a silent `running`.
 - Model-leak detection scans the **authored** files only; the page inherits them.
-- Report model/thinking resolution has one source for both entry points:
-  `step_models.report`, else the iteration model.
+- Report model/thinking resolution has one source for both entry points
+  (`managerModelFor`/`managerThinkingLevelFor`): the issue's explicit
+  `step_models.manager`/`step_thinking_levels.manager`, then the iteration's
+  merged `step_models.manager`/`step_thinking_levels.manager`, then (model only)
+  the iteration model.
+- **Chat mode** (`IssueRunKind.managerAsk`): the user asks questions in a modal
+  in the report section; each question spawns a FRESH read-capable manager
+  (tools `read`+`bash`, extensions `propose_iteration`/`append_task_notes`,
+  skill `task-manager`, prompt `prompts/manager-chat.md`). The step texts,
+  verdict, MRs and `TASK-NOTES.md` are inlined; repo reads ground the answer,
+  while edits, builds and tests stay with iteration steps. The answer is the
+  run's trailing assistant text events, persisted in `manager_chats`
+  (question/answer/status/ask_run_id). Chat never flips the issue status; one
+  active ask per issue. The route's `isManagerAskActive` pre-check is advisory —
+  the binding claim is the synchronous check+mark inside `runManagerAskAgent`
+  (`skipIfActive` → `markManagerAskActive`, the same guard shape as
+  `activeManagerRuns`); the loser of a concurrent ask settles its own
+  `manager_chats` row `failed` exactly once and never spawns.
+- `propose_iteration(context)` surfaces a confirm question through the existing
+  question → `extension_ui_request` → SSE → `InlineQuestion` path;
+  `POST /issues/:id/manager/ui-response` handles the answer — «Да» creates an
+  iteration via `createNextIteration` with the proposal as `context`, «Нет»
+  creates nothing. The manager proposes; the engine starts. The pending proposal
+  is also kept in memory: `GET /issues/:id/manager/chat` returns
+  `pending_proposal` — a NON-CONSUMING peek (`peekPendingProposalForIssue`) of the
+  latest unanswered proposal for that issue, so a reload re-renders the same
+  confirm question (§8). Unanswered proposals expire after
+  `PENDING_PROPOSAL_TTL_MS` = 60 min, beyond the worst-case default stall + grace
+  (15 + 15 min), so a live run's proposal is never pruned mid-flight.
+  `takePendingProposal(questionId, issueId)` checks ownership BEFORE deleting — a
+  cross-issue `ui-response` POST never destroys another issue's proposal.
+- `append_task_notes` appends durable facts to `TASK-NOTES.md` — the shared
+  task memory step agents already read and append to; a chat answer reads it
+  first. The manager's behaviour in both modes lives in the `task-manager`
+  skill (`agent-skills/task-manager/SKILL.md`).
 
 ## 7. Execution topology
 
@@ -484,13 +662,13 @@ URL afterwards.
   file as authoritative. The engine inlines the leading 12 000 characters
   (`REFINED_PLAN_CHAR_LIMIT`) at a **section** boundary (`MIN_EXCERPT`), names the
   sections that fell outside, and announces the truncation as a warning.
-- The planner is not asked to fit the cap: measuring and trimming burned refine's
-  self-retry budget and cut the acceptance criteria out of the brief.
+- The planner is not asked to fit the cap: length is never a rejection, and
+  measuring or trimming the brief is not refine's job.
 - `planShapeWarnings` surfaces a missing `plan.md` and a brief citing
   `file.ts:335` — the planner's boundary is prose, so its violation must be
   visible mechanically.
 - Refine's three outputs have three readers and none repeats another: `plan.md`
-  (executor), `iterations/<n>/.refine.md` (report agent), long-term memory (only
+  (executor), `iterations/<n>/.refine.md` (task manager), long-term memory (only
   what a later task cannot read from code). A decision in two of them becomes two
   sources that disagree.
 - The planner decides **what** and why; the executor decides **how**. File paths
@@ -504,6 +682,12 @@ URL afterwards.
   single-agent run.
 - One stage with several executors is a wave and skips the stage coordinator (N+1
   agents, not N+2). One stage with one executor is `single` and is rejected.
+- The final lead's prompt is built for a coordinator `kind: 'wave' | 'stages'`
+  (`buildStagedFinalCoordinatorPrompt`, `workflow/prompts/stage-prompt.ts`):
+  `stages.length === 1` maps to `wave`, anything else to `stages`
+  (`workflow/staged-resolve.ts`). `ExecutionMode` and this kind are two
+  vocabularies for two layers — the plan decides topology, the coordinator
+  decides shape (`REVIEW-EXCEPTIONS.md`).
 - `worker_count` is a scheduling limit, not a plan limit: it never shrinks a plan.
   A plan declaring more parallel executors than the limit is **rejected**, not
   clamped, and refine re-runs with the exact cause (`executionPlanProblem`). The
@@ -536,6 +720,14 @@ URL afterwards.
 - `withDevServersStopped` (`tasks-list/format.ts`) nulls `dev_server_port` and
   `dev_server_pid` **together** in `localIssues` and the issues cache, and
   invalidates the detail. The badge is gated on the port alone.
+- The header rename editor (`task-detail/TaskTitleEditor.tsx`) cancels on blur
+  **outside the editor** — blur never saves. The `onBlur` handler checks
+  `relatedTarget` against the editor container, so Tab into the ✓/✗ buttons keeps
+  the editor open and both buttons stay keyboard-activatable (no `onMouseDown`
+  preventDefault). It keeps the editor open with the user's text on error. There is no
+  optimistic update: `useRenameIssue` invalidates the issue and issues-list queries on
+  success (`stores/queries.ts:252-253`). SSE carries no title; the rename is REST-only,
+  so the list stays fresh through that invalidation, not an event.
 - `src/index.css` is hand-written, `src/animations.css` holds keyframes;
   `frontend/dist/assets/*.css` is generated — never edit it.
 - All HTTP goes through `api/client.ts`; `api/endpoints/*` is internal, not a
@@ -549,16 +741,73 @@ URL afterwards.
   as a permanent block above the frame.
 - Live step status from SSE wins over the `stepRuns` snapshot, which is not
   updated while a step runs.
-- Extension `status` text carries ANSI SGR (pi-token-speed colors its TPS).
-  `session-view/AnsiText.tsx` parses truecolor/256/dim into styled spans; raw
-  rendering shows escape codes, stripping loses the colors. Widgets are not
-  converted yet — no producer emits ANSI there.
+- Tool rows read like the pi TUI, not like a JSON inspector: the collapsed
+  header carries a one-line summary of the call (`session-view/tool-summary.ts`
+  `toolCallLabel` — bash command + timeout, codemode first script line,
+  read/edit/write path with the read line range, grep/find pattern and scope,
+  skill id, subagent agent + task; unknown tools fall back to the first
+  meaningful string arg, then compact JSON), and the result header carries the
+  first non-empty output line (`toolResultLabel`). Expanding bash/codemode shows
+  the raw command/script (`toolCallBody`), every other tool the pretty-JSON
+  args. Labels are capped at 120 chars and ellipsized by `.session-tool-label`;
+  the static words `arguments`/`result` survive only as empty-args fallbacks.
+- Extension `status` text carries ANSI SGR (pi-token-speed colors its TPS by
+  speed tier). `session-view/AnsiText.tsx` parses truecolor/256/dim into styled
+  spans; raw rendering shows escape codes, stripping loses the colors. Widgets
+  are not converted yet — no producer emits ANSI there. Statuses render in the
+  session footer (`SessionStatsBar`), never in the top info bar, and the footer
+  renders even before any usage/stats data exists.
+- `SessionStatsBar` is **two lines** (`.session-stats` is a column; each
+  `.session-stats-line` is a wrap row). Line 1 is the session's own performance,
+  groups joined by `·`: working phase word · elapsed timer · model ·
+  `CTX n% ↑in ↓out ♻cache` · `instant t/s avg n t/s`. The `·` sits **between**
+  those groups only — never inside the CTX/tokens group (icons `TokenUpIcon`,
+  `TokenDownIcon`, `CacheIcon`, spaced) nor inside the speed group. Line 2 carries
+  every other extension status (pi-lens, …) as bordered chips with a
+  `key:` label, rendered through `AnsiText` so their color survives.
+- The instant speed on line 1 is the `tokenSpeed` status (`SPEED_STATUS_KEY`),
+  shown **bare** — `SpeedValue` drops the plugin's `⚡ TPS:` prefix and icon and
+  normalizes `tok/s`→`t/s`, but keeps the plugin's tier color by rendering the
+  colored measurement segment (`parseAnsi`) rather than plain text. The `--`
+  placeholder stays `--`. This is the one status keyed by name; all others are
+  generic line-2 chips.
+- The live session card is one shared component, `components/LiveSessionCard.tsx`,
+  rendered by both `RunOutcome` and the agent card `StepAgentTabs`; it pins
+  this footer below the scroll area via `AutoScrollBox`'s `footer` slot: one
+  bordered card whose footer carries the working phase + timer (`SessionStatsBar`
+  `showWorking`), the stats, the statuses, and the LIVE toggle (absolute right).
+  `SessionView` `hideWorking` suppresses the in-scroll working indicator so it is
+  not duplicated. The common step footer (`RunStatsLine`) keeps the step aggregate
+  from `run.stats`, never the coordinator's per-session events.
+- A devops run is the same session as any step: its expanded modal target
+  (`useStepLogModal`) sources events exactly like a step —
+  `sessionEventsOf(run)` merged with `liveEventsByRun[devopsRunId]` and `active`
+  from the run status — not a bespoke `active: false` / persisted-only view.
+- The iteration card's description (`iteration.context`) is collapsible:
+  `IterationDescription` shows the first 5 newline-separated lines by default
+  with a «Развернуть»/«Свернуть» toggle (`iteration-context` /
+  `iteration-context-toggle`, `aria-expanded`). Five lines or fewer render in
+  full with no toggle. The toggle stops click propagation so expanding the
+  description does not also select the iteration.
 - A question is eligible for active statuses **and** `needs_input`; a question of
   a finished run must not open the modal even unanswered.
 - The `/result` HEAD probe distinguishes HTML from markdown and root from
   `iteration-snapshot` (`x-artifact-source`). A stale snapshot must never be
   presented as current, and markdown must not go into an iframe.
 - Server answers are authoritative for questions after a reload.
+- The manager-chat confirm question survives a reload: `useManagerChat`
+  synthesizes the same question event (id/title/message) from the
+  `pending_proposal` peek when no live SSE question is present — the live event
+  wins, and `answeredIds` suppresses both, so an answered proposal never re-opens.
+- `getManagerChat` guards every field it reads (`chats` array, `active` boolean,
+  `pending_proposal` shape) and throws naming the field on a malformed body;
+  `sessions.ts` `promptIteration` likewise refuses a non-object body instead of
+  folding it into `ok: true` / `'started'` — a malformed answer settles
+  `ok: false` with the error.
+- The manager-chat endpoint types keep a literal union in TYPE position
+  (`ManagerChat.status`) and compare through shared `RunState` in value positions
+  (`CHAT_STATUSES`, `chatAnswerText`). CODING_STANDARDS exempts type positions —
+  the union is not a frozen-object violation.
 - `report.md` presence is not readiness: readiness is "at least one completed
   iteration".
 - Deep links fire once per mount; a ref suppresses re-renders.
@@ -571,6 +820,12 @@ URL afterwards.
 
 - Attachment reads are confined to the task's `attachments/` folder (traversal
   guard, also in `bin/embed-screenshots.mjs`).
+- Model-written report text is untrusted input: screenshot refs collected from it
+  (`referencedScreenshots`) are containment-checked (`shotWithinDir` rejects
+  absolute paths and `..` segments, then `path.resolve` + `base + sep` prefix),
+  and `report-archive.ts` guards BOTH the copy source and the delete target
+  (`staysInside` on the session dir and the archive dir) — a hostile file name can
+  neither read nor delete outside files.
 - The workspace root lives on the host bind mount so artifacts survive container
   re-creation; `/home/agent/.issue-resolver` sits on the ephemeral overlay.
 - Archive order is deterministic (by `relPath`).
@@ -587,10 +842,9 @@ URL afterwards.
   back to `ISSUE_RESOLVER_WORKSPACE`), and `.dev-server.pid` is trusted only while
   the pid is alive **and** its cwd sits inside the repo. A reused pid must never
   let a workspace adopt or kill an unrelated process.
-- Killing is not the agent's tool: the devops prompt forbids `pkill`/`killall`/
-  `fuser -k` outright — one `pkill -f node_modules/.bin/vite` took down this
-  project's own UI. The only permitted signal is `DEV_SERVER.sh` through its pid
-  file.
+- Killing is not the agent's tool: `pkill`/`killall`/`fuser -k` are banned outright
+  (PATH shims, §12) — a pattern kill can take down this project's own UI. The only
+  permitted signal is `DEV_SERVER.sh` through its pid file.
 - `applyRepositories` takes only the **pre-edit snapshot** and re-reads the current
   row set to compute the delta. Passing the post-edit list gives the background
   job a second copy of the truth that goes stale against a concurrent edit.
@@ -614,13 +868,13 @@ URL afterwards.
 - The edit gate is "active **and** not orphaned", and the predicate differs by
   table: `step_runs` blocks while `pending|running` (`ACTIVE_STEP_RUN_STATUSES`)
   **and** `!isSessionStale(updated_at, now)` (the session refreshes `updated_at`, so
-  freshness is liveness); `iterations` blocks
-  `running|preparing` unconditionally and judges only `pending` by freshness,
-  because nothing refreshes `iterations.updated_at` while a step runs.
-  `issues.status` plays no role — a terminal issue with a dangling `pending`
-  iteration is a route to re-running dead work. The crash shapes are closed at the
-  source instead: a failed prepare marks the iteration `failed`, and
-  `markIterationRunning` runs before the dev-server restart.
+  freshness is liveness); `iterations` blocks `running|preparing` unconditionally
+  and judges only `pending` by freshness, because nothing refreshes
+  `iterations.updated_at` while a step runs. `issues.status` plays no role — a
+  terminal issue with a dangling `pending` iteration is a route to re-running dead
+  work. The crash shapes are closed at the source instead: a failed prepare marks
+  the iteration `failed`, and `markIterationRunning` runs before the dev-server
+  restart.
 - Both gates run twice: before validating the list and directly before the write
   transaction. `remoteBranchState` between them can take ~10 s per row.
 - `applyRepositories` writes its own marker row **before** touching the workspace
@@ -666,8 +920,7 @@ URL afterwards.
 - The window reduces probability, it is not isolation: equal `pid % 8` shares a
   window, and inside one window two processes hand out the same port while
   nothing listens. The interval between `allocateDevPort` and the first bind is
-  the collision zone. Holding the port with a keep-alive listener was rejected —
-  the dev server binds `0.0.0.0:PORT`, so the holder guarantees `EADDRINUSE`.
+  the collision zone.
 - Callers pass the claims other tasks hold: `listClaimedDevPorts(db,
   excludeIssueId)` feeds `claimedPorts` to the allocator, which still reads no
   database. The current issue is excluded so it can restart on its own port.
@@ -678,9 +931,7 @@ URL afterwards.
   restart.
 - Capacity is 25 **live** dev servers per process, held until the task is deleted
   or stopped. The exhaustion error names window, slot, range and occupancy.
-- Known open defects, kept apart: a unique index on `issues(dev_server_port)`
-  would close the allocation **race**; an abandoned claim is a **leak** the index
-  does not fix. The leak is closed on failure paths, conditioned on
+- An abandoned port claim is released on failure paths, conditioned on
   `dev_server_pid IS NULL` so a live server never loses its pair.
 - Git has two timeouts: `GIT_CLONE_TIMEOUT_MS` (30 min) for transfers in
   `prepareRepos`, `GIT_TIMEOUT_MS` (300 s) for everything else including `push`
@@ -719,61 +970,52 @@ URL afterwards.
 - Run instructions are a cache with three consumers (later steps, the human, the
   next DevOps run). It skips the agent on the preparation path only;
   `{{CACHED_INSTRUCTIONS}}` is passed when not cached and on the edit/manual path.
-  **`DEV_SERVER.sh` is never part of the cache** — it lives on one clone's disk,
-  and a cached repo used to reach `test` with no server at all. When it is
-  missing the step keeps `success` but names the missing script in `feedback`.
+  **`DEV_SERVER.sh` is never part of the cache** — it lives on one clone's disk.
+  When it is missing the step keeps `success` but names the missing script in
+  `feedback`.
 - The test account is per-repository and human-owned
   (`repositories.test_credentials`). Agents only read it, as `{{CREDENTIALS}}` in
   resolve (solo and staged), devops and test — never review, which runs nothing.
-  Every receiving prompt forbids copying it into any artifact. With an account a
-  mock is not an option; without one a mock must be declared in `summary` with its
-  dependent scenarios named and mock-only findings kept at `low`/`info`. Empty
-  string clears to `NULL`.
-- The `test` step drives the browser through `agent-browser`, not a harness it
-  writes itself, with `AGENT_BROWSER_DEFAULT_TIMEOUT=10000` and one
-  `agent-browser batch` per scenario. A missing element after two attempts is a
-  finding, not a retry loop. It is the turn count, not the command time, that
-  costs the half hour.
-- The tester inventories existing verification assets before authoring anything:
-  the helper layer, the covering spec, `probe*` left by an earlier round. The
-  covering spec runs first. Forbidding hand-written harnesses was not enough —
-  the prompt never said to look at the ready ones, so a step re-implemented a
-  virtual authenticator that `e2e/helpers/biometric-flow.ts` already exported.
-- The tester has a stopping condition, and `ATTEMPT_LIMIT` is not it (that counts
-  the engine's pipeline attempts). Coverage of the acceptance criteria ends the
-  step: a baseline defect is recorded once, a broken self-written probe gets one
-  fix attempt, two reproductions are enough, and the step never ends mid-edit of a
-  probe. Without it almost half a test round went into debugging its own harness
-  after the verdict was already known.
+  Every receiving prompt forbids copying it into any artifact. The mock/verdict
+  rules that govern its use live in `prompts/step-test.md`. Empty string clears
+  to `NULL`.
+- The tester's driving, inventory and stopping rules live in their prompts, not
+  here: `prompts/browser-driving.md` (one scenario = one `agent-browser batch`,
+  `AGENT_BROWSER_DEFAULT_TIMEOUT=10000`, a missing element after two attempts is a
+  finding), `prompts/step-test.md` (inventory before authoring, covering spec
+  first, acceptance-criteria coverage ends the step — `ATTEMPT_LIMIT` counts the
+  engine's pipeline attempts, not the tester's).
 - Prompts are read through an mtime-keyed cache (`prompts/loader.ts`), so a prompt
   edit lands on the next step without a backend restart.
 - `PrTarget` carries `repoUrl` and the pr Targets block prints it: the backend
   matches `merge_requests` entries by `repository_url` (`pr-publish.ts`), so the
   prompt's "use the exact URL from the Targets block" is satisfiable only if the
-  block emits one. `runner.ts` already holds `workspace.repoUrl` to look the row
-  up — dropping it there sent the agent hunting the URL through the engine's own
-  source, REST API and SQLite file.
-- **`review` must not execute anything, and the rule is a tool gate, not a prompt
-  sentence** — a model trusts the tool it has over a sentence in a long prompt.
-  `readOnlyStep` marks review and `sessionArgs` loads `read-only-extension.ts`,
-  which blocks on `tool_call`: package managers, runtimes, build/lint/test
-  runners, containers, network fetches, mutating `git`, `sed -i`, `find -exec`,
-  `ast_grep_replace`, and every browser-driving tool.
+  block emits one. `runner.ts` holds `workspace.repoUrl` to look the row up.
+- **Read-only steps (`review`) must not execute anything, and the rule is a tool
+  gate, not a prompt sentence** — a model trusts the tool it has over a sentence
+  in a long prompt. `readOnlyStep` marks review, and `sessionArgs` loads
+  `read-only-extension.ts`, which blocks on `tool_call`: package managers,
+  runtimes, build/lint/test runners, containers, network fetches, mutating `git`,
+  `sed -i`, `find -exec`, `ast_grep_replace`, and every browser-driving tool. The
+  task manager is held tighter still: its spawn offers write-only tools (no bash,
+  no git, no file reads), so there is nothing to gate.
 - `codemode` is not a hole: a nested `tools.bash(...)` is a real `tool_call` with
   `parentToolCallId`, so the same handler blocks it.
-- `write`/`edit` stay open — the report and narrative are the deliverable.
-  Inspection stays open (`git status|diff|log|show|blame`,
-  `cat|grep|sed -n|find|ls|wc|jq`) because the reviewer reads whole files.
+- `write`/`edit` stay open — the narrative is the deliverable. Inspection stays
+  open (`git status|diff|log|show|blame`, `cat|grep|sed -n|find|ls|wc|jq`) because
+  the reviewer reads whole files.
 - The ways around a first-word check are closed: running a file by path,
-  redirection into anything but `/dev/null`
-  or `/tmp`, and git config injection (`-c`, `--config-env`, `--exec-path`, `!`).
-  Command substitution is judged by its inner command **and position** (§16):
-  inspection in argument or assignment position passes, command-head position
-  stays blocked (it would reopen the first-word bypass), as do nesting and
-  process substitution (`<(`, `>(`).
-  Single-quoted text is stripped before the substitution test and both quote kinds
-  before the redirect test. Segments split on `;` `|` `&&` `||` only **outside**
-  quotes — splitting inside quotes turned `grep -E "a|b"` into a script named `b`.
+  redirection into anything but `/dev/null` or `/tmp`, and git config injection
+  (`-c`, `--config-env`, `--exec-path`, `!`). Command substitution is judged by its
+  inner command **and position**: inspection in argument or assignment position
+  passes; command-head position stays blocked (it would reopen the first-word
+  bypass), as do nesting and process substitution (`<(`, `>(`). Escaped `\$(…)` is
+  a literal; an unclosed delimiter fails closed. Single-quoted text is stripped
+  before the substitution test and both quote kinds before the redirect test.
+  Segments split on `;` `|` `&&` `||` only **outside** quotes — splitting inside
+  quotes turned `grep -E "a|b"` into a script named `b`. The prompt's inspector
+  list is synced with the code; `xxd` is allowed by the code but not named in the
+  prompt (not installed in this container).
 - Static analysis is the one execution review keeps, resolved by **target**, not
   runner: `eslint`, `stylelint`, `prettier --check`, `biome check`, `dprint check`,
   `ruff`, `mypy`, `shellcheck`, `tsc --noEmit`. `--fix`/`--write`/`fmt` stay
@@ -803,8 +1045,9 @@ URL afterwards.
   `prompts/resolve-tdd.md` as the obligation, because a lazily-read skill is
   obeyed rarely and "tests are the spec" cannot be optional.
 - A missing skill directory degrades a step; a missing guard refuses to spawn.
-- The pi-lens rules live in the always-injected `prompts/lens.md`, not only in the
-  skills: name → `symbol_search` → `read_symbol`; no name → `project_report` →
+- The pi-lens rules live in `prompts/lens.md`, injected into the four code-reading
+  steps (refine/resolve/review/test), not only in the skills: name →
+  `symbol_search` → `read_symbol`; no name → `project_report` →
   `module_report`; callers → `lsp_navigation`; after multi-file edits →
   `lens_diagnostics` on the touched batch before the build. The skills stay
   allowlisted as parameter tables. Their directories are in the pi package, so
@@ -849,7 +1092,7 @@ URL afterwards.
   distinct Bitbucket Server repos in `issue_repositories` once, for branches
   leaked before this rule existed.
 
-## 10. Tooling notes
+## 10. Tooling notes & pipeline routing
 
 - `bin/pw-browsers.sh <repo>` tries the repo's own Playwright first. A repo that
   pins none uses the image's own (`PATH`, `NODE_PATH`, `/opt/ms-playwright`). The
@@ -863,13 +1106,24 @@ URL afterwards.
   `MAX_PIPELINE_ATTEMPTS` never appears as a literal in markdown.
 - `bin/embed-screenshots.mjs` is idempotent and exits 1 on surviving placeholders;
   the caller turns that into a warning, not a failure.
+- `backend/vitest.config.ts` aliases `@earendil-works/pi-coding-agent`,
+  `@earendil-works/pi-tui` and `typebox` to the global pi install
+  (`/usr/local/lib/node_modules` in the container, `/opt/bun/install/global` on
+  the host). `step-no-dialog` and `subagent-roster-gate` import the operator's pi
+  extensions directly; those resolve `@earendil-works` through `pi/node_modules`,
+  whose symlinks target the host bun store and dangle in the container. The
+  alias loads the tests without editing the host-owned symlinks.
+- `.markdownlint-cli2.jsonc` disables MD013/MD041/MD029/MD038 (markdown has no
+  line-length limit; docs open with a comment banner; `devops.md` numbers list
+  items to match its step headings; MD038 false-positives on clean adjacent code
+  spans and its fix deletes prose spaces). pi-lens prefers the repo config over
+  its bundled default; the remaining hygiene rules are kept and auto-fixed.
 - **`blocked → needs_input` is refine's alone.** A `blocked` *result* means the
-  agent finished, so there is no live session and no question to answer — the old
-  step-agnostic mapping parked iterations with nothing to render. `resolveStepReport`
-  normalizes any other step's `blocked` to `failed`. When refine parks, `parkNeedsInput` emits a
-  `question` event and answering resumes via `iteration-resume.ts`. The `question`
-  tool is gated to interactive refine (`PI_SKILL_ALLOW`, never
-  `PI_REFINE_AUTONOMOUS=1`).
+  agent finished, so there is no live session and no question to answer.
+  `resolveStepReport` normalizes any other step's `blocked` to `failed`. When
+  refine parks, `parkNeedsInput` emits a `question` event and answering resumes
+  via `iteration-resume.ts`. The `question` tool is gated to interactive refine
+  (`PI_SKILL_ALLOW`, never `PI_REFINE_AUTONOMOUS=1`).
 - After refine the pipeline never waits for a human (`nextStepDecision`,
   `shared/src/workflow.ts`): budget exhaustion is terminal `iteration_failed`; a
   blocking `kind: 'plan'` finding routes to `replan`; a blocking `kind: 'decision'`
@@ -883,32 +1137,30 @@ URL afterwards.
   the refine step (`if (step !== refine) refineAutonomous = false`) — otherwise a
   self-retry after a replan runs interactive again and asks the user.
 - `pr` reuses the checked-out branch when it is already `feature/…`
-  (`pr-publish.ts`) instead of deriving a new name, which force-pushed a second
-  branch and opened a second MR. Resolve leaves the tree uncommitted and never
-  switches branches, so no extra git call is needed.
+  (`pr-publish.ts`) instead of deriving a new name. Resolve leaves the tree
+  uncommitted and never switches branches, so no extra git call is needed.
 - **A step's JSON is durable, so nothing is duplicated into the narrative.**
   `writeIterationReport` renders every step run of the iteration from the DB into
-  `report-<n>.md`, which the report step reads; the live `.issue-step-result.json`
-  holds only the last step's verdict. `decisions`, `scenarios` and `findings`
-  therefore live in the JSON alone, while the narrative carries reasoning and the
-  provenance of measurements. The rule that required them in both rested on a
-  false premise — that a decision recorded only in the JSON never reaches the
-  human.
+  `report-<n>.md`; the task manager surfaces the decisions in `report.md` from the
+  step texts inlined into its prompt. The live `.issue-step-result.json` holds
+  only the last step's verdict. `decisions`,
+  `scenarios` and `findings` therefore live in the JSON alone, while the narrative
+  carries reasoning and the provenance of measurements.
 
 ## 11. Step children (subagents)
 
 - **One shared roster, one allow-list per step.** `writeChildRoster` renders every
   child once at backend startup into `<workspaceRoot>/.child-roster`; the step
   spawn passes `PI_SUBAGENT_ROSTER_DIR` plus `PI_SUBAGENT_ALLOW=stepChildAllow(step)`
-  and `PI_SUBAGENT_SCOPE=user`. Child bodies are static, so copying them per task
-  bought nothing; the per-step subset is an allow-list, not which files exist.
+  and `PI_SUBAGENT_SCOPE=user`. Child bodies are static; the per-step subset is an
+  allow-list, not which files exist.
 - **A generated roster must not be `project`-scoped.** pi treats `<cwd>/.pi/agents`
   as repo-controlled and untrusted, and `findNearestProjectAgentsDir` walks up to
   the filesystem root. A fresh task folder is untrusted, so the first delegation
-  raised `ctx.ui.confirm`; `confirm` is a dialog method our RPC forwards as a
-  `question`, which only a human can answer — refine had one, every other step
-  would have hung. The roster dir loads as operator-owned (`source: 'user'`), so
-  the gate cannot select it, and no ancestor directory is consulted.
+  would raise `ctx.ui.confirm`; `confirm` is a dialog method our RPC forwards as a
+  `question`, which only a human can answer. The roster dir loads as operator-owned
+  (`source: 'user'`), so the gate cannot select it, and no ancestor directory is
+  consulted.
 - Child ids carry the `ir-` prefix (`childAgentId`) because the operator roster in
   `pi/agents/` already has its own `viewer` and `worker` with different bodies.
   Every name a prompt or a notice prints must be the prefixed id.
@@ -918,12 +1170,10 @@ URL afterwards.
   and the step mapping. The toolset must not move into markdown — it is the same
   policy `readOnlyStep` enforces.
 - **Frontmatter scalars are quoted.** `renderChild` emits `JSON.stringify` for
-  `description`, `tools` and `excludeTools`: a description like
-  `Review axis two: does the change…` is invalid YAML as a plain scalar, and
-  `parseFrontmatter` throws out of `discoverAgents` — the whole roster becomes
-  unusable, not just that child. The review axes carried such colons from the
-  start, so their children never loaded. The guard renders the real roster and
-  discovers it through the real parser.
+  `description`, `tools` and `excludeTools`: a description containing a colon is
+  invalid YAML as a plain scalar, and `parseFrontmatter` throws out of
+  `discoverAgents` — the whole roster becomes unusable, not just that child. The
+  guard renders the real roster and discovers it through the real parser.
 - `renderChild` composes frontmatter from policy and body from the prompt file,
   writing only when content differs. `readPromptAsync` exists because synchronous
   I/O on the spawn path blocks the event loop and reddens timing-sensitive tests.
@@ -943,19 +1193,13 @@ URL afterwards.
   selection and would drop pi-lens.
 - **`--no-extensions` takes `codemode` and `skill` with it.** It disables pi's
   built-in extensions, `builtin:codemode` among them, and
-  `defaultTools: ["+codemode"]` does not bring them back. Measured on pi 1.9.0
-  from `sections.tools` with the `ir-recon` flags: discovery on declares 13
-  tools, `--no-extensions` leaves 4 (`read, grep, find, ls`), and
-  `--no-extensions -e builtin:codemode` restores `codemode` at 5 while pi-lens,
-  memory and room stay out. Neither the step spawn (`sessionArgs`) nor the
-  subagent extension passes the flag; the only live use is `models-probe.ts`,
-  which asks for `get_available_models` and needs no tools. A spawn that ever
-  wants discovery off must pass `-e builtin:codemode` alongside, or its agent
-  is told to prefer a tool it does not have. `pi-spawn-isolation.test.ts` pins
-  the step half.
-- **A stale file can no longer widen a step.** The allow-list is the gate, so the
-  old disk check (`prepareChildAgents`, fatal on a surviving foreign child) is
-  gone: a step calls only the names it was given, whatever lies on disk.
+  `defaultTools: ["+codemode"]` does not bring them back. Neither the step spawn
+  (`sessionArgs`) nor the subagent extension passes the flag; the only live use is
+  `models-probe.ts`, which needs no tools. A spawn that ever wants discovery off
+  must pass `-e builtin:codemode` alongside, or its agent is told to prefer a tool
+  it does not have. `pi-spawn-isolation.test.ts` pins the step half.
+- **A stale file can no longer widen a step.** The allow-list is the gate: a step
+  calls only the names it was given, whatever lies on disk.
 - `PI_SUBAGENT_SCOPE` and `PI_SUBAGENT_ALLOW` are ceilings, not defaults
   (`env ?? params.agentScope ?? 'user'`), so a step cannot widen its own roster.
   `stepAgentEnv` sets the allow-list to `''` when a caller passes none —
@@ -971,14 +1215,27 @@ URL afterwards.
   to `workspaceHostDir` is correct for either transport. `stepAgentEnv` covers the
   local transport only — the docker branch passes env with explicit `-e`, so
   every variable set there must be listed there too. The roster path is derived
-  from `dirname(cwd)`, which is already transport-correct, because the host root
-  and the container root (`/workspaces`) differ.
+  from `dirname(cwd)`, which is already transport-correct.
 - The guard test imports the real extension (`pi/extensions/subagent/agents.ts`)
   and executes discovery: a roster agent must come back `user`-owned, an
   allow-list must hide everything else, and a repo-controlled agent must stay
-  `project`-owned. Asserting the env value alone missed the confirmation gate
-  entirely. `bash pi/extensions/subagent/link-pi-deps.sh` makes the extension's
-  bare imports resolvable outside pi's own process.
+  `project`-owned. Asserting the env value alone misses the confirmation gate.
+  `bash pi/extensions/subagent/link-pi-deps.sh` makes the extension's bare imports
+  resolvable outside pi's own process.
+- **Step agents and their children have no long-term memory** (`tool-policy.ts`,
+  `child-agents.ts`). `stepExcludeTools()` excludes `memory_*` in addition to
+  `room_*`; every child roster carries `memory_*` too, so a step cannot delegate
+  the memory read to a child and re-import stale rules. The damage is the
+  *content* a `memory_search` returns: agent-authored "rules" out of the shared
+  store re-enter the next refine as if they were user orders, and workers
+  `memory_write` their own decisions back. Per-task state already lives in
+  workspace files (`plan.md`, `.issue-stage-*.json`, the repo's own `AGENTS.md`),
+  versioned and reviewed in the MR; the shared memory is a second, unreviewed
+  copy that drifts. Interactive sessions keep memory; the pipeline does not read
+  or write it. The exclusion stays even though `memory_search` is unavailable in
+  the current image (qmd removed): the store tools still write, and a later image
+  may restore search. The subagent extension's generic `CHILD_EXCLUDED_TOOLS` is
+  left alone; the pipeline roster owns this policy.
 
 ### Delegation and the two review axes
 
@@ -1032,7 +1289,7 @@ URL afterwards.
 - Children never load engine extensions, so `viewer` reads images normally. That
   asymmetry is the whole mechanism.
 - Extension path resolution is **memoized**: `existsSync` per spawn put blocking
-  I/O on the hot path and reddened one timing-sensitive test per run.
+  I/O on the hot path and reddened timing-sensitive tests.
 
 ### Killing a step kills its children
 
@@ -1059,146 +1316,113 @@ URL afterwards.
   Independent calls belong in one turn even without `codemode`.
 - **A deliverable is written once, at the end.** A narrative is a hand-off, not a
   work log; compose it after the work is finished and do not return to revise it.
-  The rule lives in `output-core.md`, so every step inherits one wording.
-  The report step's self-check is a gate on that write, not a second pass over a
-  file it already produced.
+  The rule lives in `output-core.md`, so every step inherits one wording. The
+  manager's single composition pass is that write — there is no second pass over
+  a file it already produced.
 - **A scratch file is written once.** Revising it pass after pass means a
   deliverable is being authored in the wrong place; no intermediate file may carry
-  a deliverable's text. Without this bound the write-once rule is obeyed in form
-  and broken in substance, because a draft is not named a deliverable.
+  a deliverable's text.
 - **Evidence is reused when it carries provenance.** A measurement states how it
   was taken, against what (real system or mock) and on which artifact. A
   downstream step reuses such a fact and cites its step and iteration, and
   re-measures only when a point is missing, the artifact changed, or the code
   contradicts it. `review` and `test` are exempt: independent verification is
-  their axis. The failure mode this guards against is not a lying agent but a
-  stale number and a vacuous assertion.
+  their axis.
 - **The MR description is a file, not a JSON string.** `pr` writes
   `iterations/<n>/mr-description.md`, or `mr-description-<repo>.md` per repository,
   and `mrDescriptionFromFile` (`pr-publish.ts`) reads it. The shared file is
   honoured only when exactly one repository is published, so one text cannot leak
   into several MRs. JSON `description` stays a fallback for a run that wrote no
-  file. Escaping long Markdown into a JSON string is what drove the agent to
-  invent a draft file and assemble the JSON through a shell heredoc.
-
-## Step agents have no long-term memory (`tool-policy.ts`)
-
-`stepExcludeTools()` excludes `memory_*` in addition to `room_*`, so every
-pipeline agent (and devops) starts with `--exclude-tools room_*,memory_*`.
-The memory tools themselves cost almost nothing; the damage is the
-*content* a `memory_search` returns, not its latency: a refine search pulled an
-agent-authored "Standing doc rule from the user" out of the shared store and
-turned a two-sentence "check the docs for contradictions" iteration into a
-four-worker audit (99 min on one worker, 16 throwaway python scripts, 108M
-tokens). Workers also `memory_write` their own decisions back, so each iteration
-re-injects its self-made rules into the next refine as if they were user orders.
-Per-task state already lives in workspace files (`plan.md`,
-`.issue-stage-*.json`, the repo's own `AGENTS.md`), which are versioned and
-reviewed in the MR; the shared memory is a second, unreviewed copy that drifts.
-Interactive sessions keep memory; the pipeline does not read or write it.
-`memory_search` is unavailable in the current image (qmd removed —
-`dotfiles-agent/README.md`); keyword retrieval is grep over the memory files.
-The `memory_*` exclusion stays: the store tools still write, and a later image
-may restore search.
-The same exclusion covers delegated children (`child-agents.ts`): the read-only
-roster (`recon`/`standards`/`spec`) previously banned `memory_write/forget/restore`
-but still allowed `memory_search`, and the `worker` child had no exclusions at
-all — so a step agent could delegate the memory read to a child and re-import the
-stale rules. Both now carry `memory_*`. The subagent extension's generic
-`CHILD_EXCLUDED_TOOLS` is left alone; the pipeline roster is the place that owns
-this policy.
+  file.
 
 ## 12. Devops source audit and container kill guards
 
 The devops step may write its own products (`RUN_INSTRUCTIONS.md`,
 `.dev-server.pid`, the port registry) but must leave tracked sources untouched.
-Prose alone did not enforce that: a devops worker carries write/edit. Children
-inherit settings-scope extensions on pi 1.9.0, but not the step's CLI guards, so
-a call-time path whitelist for them would need a settings-scope extension; the
-post-step audit is the cheap gate that needs neither.
-`recordStepCompletion` therefore audits after a successful devops step:
-`GitService.trackedChanges` (`status --porcelain=v1 -uno`) per repo workspace;
-any tracked file fails the step with a notice naming repo and files, and the
-persisted report becomes `fail`. Untracked products are not violations.
+Children inherit settings-scope extensions but not the step's CLI guards, so a
+call-time path whitelist for them would need a settings-scope extension; the
+post-step audit is the cheap gate that needs neither. `recordStepCompletion`
+therefore audits after a successful devops step: `GitService.trackedChanges`
+(`status --porcelain=v1 -uno`) per repo workspace; any tracked file fails the step
+with a notice naming repo and files, and the persisted report becomes `fail`.
+Untracked products are not violations.
 
 The shared-container kill bans (`pkill`, `killall`, `fuser -k`) are enforced by
 PATH shims in `bin/guards/`: `stepAgentEnv` prepends that directory to PATH, so
 the parent step and every child it spawns resolve the wrappers instead of the
-system binaries. `pkill`/`killall` always refuse; `fuser` refuses only with
-`-k` and otherwise execs the real binary. `kill` is untouched: it requires a
-pid by nature, and the prose ban is on signals without a pid file. A post-hoc
-audit cannot revive a killed port, hence prevention rather than detection.
+system binaries. `pkill`/`killall` always refuse; `fuser` refuses only with `-k`
+and otherwise execs the real binary. `kill` is untouched: it requires a pid by
+nature, and the prose ban is on signals without a pid file. A post-hoc audit
+cannot revive a killed port, hence prevention rather than detection.
 
 ## 13. Per-role output contract
 
-The contract was one file every JSON-writing role received whole: the findings
-ladder and its `kind` routing went to refine and pr, which emit no findings, and
-the narrative/reuse/publishing sections went to report, which writes no
-`iterations/<n>/.<step>.md` and carries its own reuse policy. It is now split:
-`output-core.md` holds the `step_result` call, the write-once rule, the JSON
-example and `status`; `output-narrative.md`, `output-findings.md`,
-`output-decisions.md`, `output-reuse.md`, `output-publishing.md` and
-`output-artifact-style.md` are appended per role by `CONTRACT_EXTRAS`
-(`fragments.ts`). refine gets narrative + decisions; resolve gets everything;
-review/test get narrative + findings + reuse + publishing; pr gets narrative +
-decisions + reuse + publishing; report gets the core and artifact style only.
-Artifact style stays with report because its body points at the contract for the
-no-model-name rule. devops receives no contract at all (`devops.ts` calls
-`withSharedFragments` without `outputContract`): its deliverable is
-`RUN_INSTRUCTIONS.md`, not the step JSON.
+The contract is split by role. `output-core.md` holds the `step_result` call, the
+write-once rule, the JSON example, `status` and the `changeClass` set — the single
+definition of `none`/`docs`/`code`, which `resolve-tdd.md` and `step-refine.md`
+point at instead of restating; `output-narrative.md`,
+`output-findings.md`, `output-decisions.md`, `output-reuse.md`,
+`output-publishing.md` and `output-artifact-style.md` are appended per role by
+`CONTRACT_EXTRAS` (`workflow/prompts/fragments.ts`):
+
+- refine: narrative + decisions;
+- resolve: everything;
+- review/test: narrative + findings + reuse + publishing;
+- pr: narrative + decisions + reuse + publishing;
+- report: core + artifact style only (its body points at the contract for the
+  no-model-name rule);
+- devops: no contract at all (`devops.ts` calls `withSharedFragments` without
+  `outputContract`) — its deliverable is `RUN_INSTRUCTIONS.md`, not the step JSON.
+
+`severity.md` is a fragment of review and test only; resolve gets
+`output-findings.md` without it, so that file's blocking-level sentence is
+resolve's only source for the severity routing.
 
 `readPrompt` re-reads a file whose mtime or size changed, so a running backend
 picks up prompt edits at the next step launch while still executing its
 launch-time code. Shrinking a prompt file in place therefore hands every live
 step the truncated text: a split must land in new file names, and the old file
-stays whole until the process that reads it is restarted. The split is now the
-single home; the pre-split whole file is deleted.
-`CODEMODE_DIRECTIVE` now also requires shaping the script's output (filter,
-count, list paths) instead of returning a dump: a result over the cap is
-truncated with its full log in a temp file, and the truncation was being read as
-the answer. `step-test.md` delegates the browser matrix to `ir-worker` children
-so the page dumps stay in the child's session instead of the tester's context.
+stays whole until the process that reads it is restarted.
 
+`CODEMODE_DIRECTIVE` requires shaping the script's output (filter, count, list
+paths) instead of returning a dump: a result over the cap is truncated with its
+full log in a temp file, and the truncation must not be read as the answer.
 
 `outputContract` emits the only contract header, with the absolute result path
-when the working folder is known; `output-core.md` no longer carries a header of
-its own. Two headers in a row said the same thing twice.
+when the working folder is known; `output-core.md` carries no header of its own.
 
 ## 14. Prompt hygiene: one home, steps before reference
-
-Measured over the assembled prompts (every role, real builders): the shared tail
-was 47–88 % of a step prompt — resolve carried 2.2k of role text inside 18.4k.
-The tail is now role-scoped and the repeated rules have one home.
 
 - **One home per rule.** write-once, `blocked` is refine's alone, the three
   provenance points, no-model-name and the severity ladder live in the contract
   fragments; a step body keeps only its own addition and points at the section.
-  The report body no longer restates the no-model rule three times.
 - **The axis block is role-scoped.** `step-scope.md` carries the filing rule
   (whoever can prove a defect files it); the role line at the top of each body
-  carries the axis. A list of all seven steps in every prompt was reference a
+  carries the axis. A list of all seven steps in every prompt is reference a
   stage worker never uses.
-- **Reference follows the steps.** The devops recipes (micro-frontends,
-  docker-in-docker, the non-root nginx config) and the `report.json` schema sit
-  after the steps and the self-check, with a pointer where they were. The devops
-  steps now start at line 133 instead of 241.
-- **Missing credentials is a `fail`, not `blocked`.** The credentials block and
-  `step-test.md` both said `blocked` while the contract reserves it for refine —
-  a contradiction that produced a verdict the engine does not route. Both now
-  say `fail` with a `critical` finding naming the missing login.
+- **Reference follows the steps.** The `report.json` schema sits after the
+  steps and the self-check, with a pointer where it was. The devops
+  micro-frontend recipes (shape signals, compose translation, non-root nginx,
+  the no-nginx fallback, the shell/upstream/static script variants, the proxy
+  config) left the always-injected body for the on-demand `devops-recipes`
+  skill; `prompts/devops.md` keeps the universal rules — the entry-repo port
+  contract as the single owning section, the docker-in-docker ban, the
+  standalone variant — and names the skill where a step needs a recipe.
+- **Missing credentials is a `fail`, not `blocked`.** The contract reserves
+  `blocked` for refine; the credentials block and `step-test.md` say `fail` with a
+  `critical` finding naming the missing login.
 - **Empty placeholders do not leave dangling labels.** The devops tag/repo
   instruction placeholders stand on their own lines: the substitution renders a
   section when there is text and nothing when there is not.
 - **Children have parity.** `ir-recon` carries the same budget as the two review
   axes; the code-cite rule lives in each code child's body, so the shared return
-  footer no longer hands the image reader a line about `file:line`.
+  footer does not hand the image reader a line about `file:line`.
 - **The `pr` skill is inlined once**, and the prompt says calling `skill("pr")`
   again only repeats it.
 - **Negations are phrased positively where a guard already holds.** The tester
   drives the page with semantic commands, one batch per scenario; the worker
   signals only its own pid-file process group, and pattern kills are blocked on
-  `PATH`. The anti-pattern recipe (`ev(){ … }`, an eval loop) is no longer spelled
-  out in the prompt that forbids it.
+  `PATH`. The anti-pattern recipe is not spelled out in the prompt that forbids it.
 
 ## 15. Driving a page: two regimes, one fragment
 
@@ -1215,127 +1439,113 @@ scenario is one `bash` call (`agent-browser batch`), 10 s per action, semantic
 locators need no prior snapshot, `eval` is one assertion, the Playwright
 fallbacks, and never adding a browser dependency to the repository. It reaches
 the roles that have browser tools — test, resolve (single and every staged
-role), devops — and the children whose own tool selection allows a browser
+role) — and the children whose own tool selection allows a browser
 (`childDrivesBrowser` in `backend/src/pi/child-agents.ts`, today `ir-worker`
 alone; the read-only axes and the viewer are excluded by their own
-`excludeTools`, not by name).
+`excludeTools`, not by name). `browser-driving-brief.md` is the shorter variant
+for resolve and its staged roles; the full fragment stays with test and
+the browser-capable children. Devops itself gets no driving fragment — its
+probe axis is curl, and its `ir-worker` child reaches the full fragment through
+`childDrivesBrowser`.
 
 Authorship is not banned. The tester inventories what already verifies the area
 and reuses it; its own script is legal for a gap it NAMES — what the semantic
 commands cannot express, such as a virtual WebAuthn authenticator with PRF
-(`agent-browser` 0.45.0 has no WebAuthn command, and the KOS workspace holds
-1839 lines of such probes). What stays forbidden is the form, not the author: a
-loop of raw-JS actions, one per turn. The fix budget follows the same split: an
-optional probe gets ONE attempt, a harness that is the only way to verify a
-named acceptance criterion gets THREE, and after that the step reports what
-stays unverified. No mechanical guard backs this — a PATH shim against own
-scripts would contradict the allowance; the measurable signal is bash calls
-per scenario in the session.
+(`agent-browser` has no WebAuthn command). What stays forbidden is the form, not
+the author: a loop of raw-JS actions, one per turn. The fix budget follows the
+same split: an optional probe gets ONE attempt, a harness that is the only way to
+verify a named acceptance criterion gets THREE, and after that the step reports
+what stays unverified. No mechanical guard backs this — a PATH shim against own
+scripts would contradict the allowance.
 
 The tester's body keeps the inventory, the mock/credentials rule and the stopping
-conditions and points at the fragment for the driving itself. Measured on the
-assembled prompts: the fragment is 4 821 chars — test 25 623 → 26 090 (its inline
-copy removed), resolve 16 465 → 21 302, `ir-worker` 1 942 → 6 763. Resolve and
-devops paid for rules they use less often than the tester does; §16 records the
-shorter variant that decision produced.
+conditions and points at the fragment for the driving itself.
 
-## 16. Tool ladder, verification scope, return shape (grilling, 2026-12-11)
+## 16. Tool ladder, verification scope, return shape — where each rule lives
 
-Five rounds of grilling settled where each rule lives and what it says. The
-decisions, with the measurements that drove them:
+These rules are settled; their homes are elsewhere. This section is the map, not
+a second copy.
 
 - **The principle is global, the ladder is container-wide.** `GLOBAL_AGENTS.md`
-  → *Tools & execution* carries the abstract rule: the tool that owns the job
-  before its shell equivalent, because a dedicated tool returns shaped, bounded
-  output while bash returns raw text you then pay to filter. The concrete ladder
-  — typecheck, then lint with autofix on the files you touched, then the tests
-  covering those files — lives in `CONTAINER_AGENTS.md`, which the image copies
-  to `/home/agent/AGENTS.md`. pi loads context files from the working directory
-  and every parent (`docs/configuration.md`), and no spawn passes
-  `--no-context-files`, so every agent in the container receives it: steps,
-  their children, and the human's own session — but never the host. Durability
-  is the same chain the global file uses: git-tracked source, `COPY` in the
-  Dockerfile, and a `docker cp` overlay in both `spawn-pi-agent.sh` and
-  `attach.sh`, so an edit reaches a reused container without a rebuild. The full
-  toolchain snapshot stays in the `container-environment` skill; the Dockerfile
-  is authoritative. Honest toolchain fact the ladder states: `eslint_d`,
-  `stylelint` and `golangci-lint` are global; `tsc`, `eslint`, `prettier`,
-  `stylua`, `golines`, `ruff`, `biome`, `oxlint` are not — they come from the
-  repository through `npx`, and `tsc --noEmit` is project-wide, so it runs once
-  at the end rather than per file.
-- **Verification is scoped; the full suite belongs to `test`.** The old line
-  "Verify your own change: build/tests/typecheck" named neither scope nor order.
-  Across all recorded DS+KOS resolve sessions, 274 of 552 suite runs were
-  whole-suite (211 globs, 60 `npm test`/coverage, 3 bare) against 278 scoped,
-  and N workers running one suite at once is N× the wait on a shared machine.
-  Every resolve role — single, stage worker, solo, lead, final — now names the
-  ladder, the scoped selection (named files or the runner's related-test mode),
-  and whose the full suite is. The single-mode body also carries a completion
-  criterion tied to the brief and the TDD rule.
-- **A child's return is an index, not a second copy.** Measured returns:
-  review's children averaged 22 953 chars (max 140 509) against an 8 000 rule
-  they already had; resolve's averaged 8 469. The 140 509 return was four child
-  reports plus a 368-char provider error — not an error dump, as first thought,
-  so there was nothing to clip. The fix is structural: one line per item
+  → *Tools & execution* carries the abstract rule (the tool that owns the job
+  before its shell equivalent). The concrete ladder — typecheck, then lint with
+  autofix on the files you touched, then the tests covering those files — lives in
+  `CONTAINER_AGENTS.md`, which the image copies to `/home/agent/AGENTS.md`. pi
+  loads context files from the working directory and every parent, and no spawn
+  passes `--no-context-files`, so every agent in the container receives it: steps,
+  their children, and the human's own session — but never the host. Durability is
+  the chain: git-tracked source, `COPY` in the Dockerfile, and a `docker cp`
+  overlay in both `spawn-pi-agent.sh` and `attach.sh`, so an edit reaches a reused
+  container without a rebuild. The full toolchain snapshot stays in the
+  `container-environment` skill; the Dockerfile is authoritative.
+- **Verification is scoped; the full suite belongs to `test`.** Every resolve role
+  names the ladder, the scoped selection (named files or the runner's related-test
+  mode), and whose the full suite is — one shared ladder constant in
+  `prompts/downstream.ts`, framed per role and rendered from the pipeline topology
+  (§17); the stage bodies defer suite ownership to that block. The single-mode body
+  carries a completion criterion tied to the brief and the TDD rule.
+- **A child's return is an index, not a second copy.** One line per item
   (`file:line` — verdict — a quote ≤200 chars), no prose sections, and a 6 000
-  ceiling for `ir-worker`. A compression cap that pushes detail into a file the
-  parent must open was rejected: it costs twice and invites contradiction
-  between the summary and the file.
-- **The lenses are a trigger, and the cold cache is stated.** Zero navigation
-  lens calls in all recorded sessions; the only two lens calls ever were
-  `lens_diagnostics`, both `unavailable`. A cold index answers
-  `available: false` and starts a background build, so `lens.md` now says to
-  retry once instead of walking away to grep, and devops warms the index with
-  one `project_report` as its last action before the report.
-- **Review's substitution ban was wider than its purpose.** The guard blocked
-  every `$(…)`, so collecting a file list for a linter cost two turns. The inner
-  command is now classified by the same rules as a top-level command: inspection
-  in argument or assignment position passes; execution inside, nesting, process
-  substitution (`<(…)`) and a substitution in command-head position stay blocked
-  — head position would reopen the first-word bypass (`$(echo npm) test`, or a
-  legal scratch write plus `$(cat /tmp/x)`). Escaped `\$(…)` is a literal, per
-  bash semantics, and an unclosed delimiter fails closed. The scanner's
-  cyclomatic complexity (23) is a recorded advisory, not a defect: a quote-state
-  scanner branches per delimiter, the same shape as the existing `segments()`;
-  splitting it would hide the state machine rather than simplify it. The
-  prompt's inspector list is synced with the code (`rev-parse`, `basename`,
-  `stat`, `jq`, …); `xxd` is allowed by the code but not named in the prompt —
-  it is not installed in this container.
+  ceiling for `ir-worker` (`prompts/child-worker.md`, `child-return-rules.md`).
+- **The lenses are a trigger, and the cold cache is stated.** A cold index answers
+  `available: false` and starts a background build; `prompts/lens.md` says to retry
+  once, and devops warms the index with one `project_report` as its last action
+  before the steps that navigate.
+- **Review's substitution ban is classified by inner command and position** — the
+  invariant lives in §9 (`read-only-extension.ts`); the prompt's inspector list is
+  synced with the code.
 - **DevOps failures are bounded and visible.** Two fix-and-recheck rounds, then
-  the exact error in `## Notes` and an explicit "not running" report; the task
-  page shows that state where the port would be, instead of silence. Empty
-  `{{REPOS_NAMES}}` / `{{REPOS_REQUIRE_DEV_SERVER}}` render as `(none)`, not
-  empty backticks.
-- **Driving rules are sized to the role.** `browser-driving-brief.md` goes to
-  resolve, its staged roles and devops; the full fragment stays with `test` and
-  the children whose tool selection allows a browser. The dead-end wording
-  "as the step's verdict describes" (devops has no verdict contract) became
-  "an unverified scenario with the exact error" in both variants.
-- **`bash` has no default timeout** (pi's tool schema) and its output streams
-  into the stall watchdog, so a long suite runs in the foreground with a
-  progress reporter. `capabilities.md` states it; background plus `sleep N;
-  tail` is for a process that must outlive the call. Measured before: 1 037 s of
-  sleep across 37 calls, 24 `sleep N; peek` cycles.
-- **The output contract comes last.** `buildStepPrompt` appended the contract
-  before the step fragments, so review's method (`review-standards.md`) landed
-  after the JSON schema it must satisfy. Body → fragments → contract now.
+  the exact error in `## Notes` and an explicit "not running" report
+  (`prompts/devops.md`); the task page shows that state where the port would be.
+  Empty `{{REPOS_NAMES}}` / `{{REPOS_REQUIRE_DEV_SERVER}}` render as `(none)`.
+- **`bash` has no default timeout** (pi's tool schema) and its output streams into
+  the stall watchdog, so a long suite runs in the foreground with a progress
+  reporter (`prompts/capabilities.md`); background plus `sleep N; tail` is for a
+  process that must outlive the call.
+- **The output contract comes last.** `buildStepPrompt` orders body → fragments →
+  contract, so a step's method never lands after the JSON schema it must satisfy.
 
-Withdrawn after measurement, recorded so they do not return as "unfinished":
+## 17. Publishing belongs to the engine
 
-- *pr inline → skill call*: the user reversed it — the step needs that context
-  anyway and reads the skill regardless. `PR_SKILL_PATHS` stays.
-- *refine's "124-line brief template"*: there is no template. Those lines are
-  §3 sizing and §4 brief rules — the step's decision contract — and the `refine`
-  skill already points at them instead of copying them.
-- *severity-routing dup in `output-findings.md`*: `severity.md` is a fragment of
-  review and test only; resolve gets `output-findings.md` without it, so that
-  sentence is resolve's only source for the blocking levels.
-- *children's extension economy* (~15k tokens of baseline context, 524 MB per
-  spawn): deferred until the delegation change is measured. `--no-extensions`
-  removes built-in tools, so it needs a design, not a flag.
-
-Measured on the assembled prompts, before → after: resolve 22 035 → 20 343,
-devops 34 651 → 32 544, report 32 583 → 31 898, the five staged roles
-−2 023…−2 218 each; review 25 664 → 26 668 (inspector list + substitution rule),
-and the shared fragments add 320–612 to every other step. Corpus total
-285 557 → 274 150 chars (−11 407, −4.0 %).
+- `issue_repositories.branch_name` is one column with two jobs — the checkout
+  branch and the MR base (`issue-repositories.repo.ts` maps it to `base_branch`);
+  `prepare.ts` sets `workspace.branch = baseBranch`, so the two are equal by
+  construction.
+- **No separate target-branch column.** The publish target is read from the MR
+  already open for the head (`findOpenMr` with `baseBranch` omitted; the result
+  carries `baseBranch`), falling back to `repositories.default_branch`. A stored
+  target duplicates what the tracker knows and goes stale when a human retargets
+  the MR.
+- **The engine publishes into the task branch.** `feature/<slug>-<suffix>` is
+  generated only when the task branch IS the target. Squash against
+  `origin/<target>`. `prTargets.baseBranch` — the `<base>` the pr step diffs
+  against — is that same target, so the description matches the MR's diff
+  (`pr-publish.ts`).
+- **Only push is forbidden, and mechanically.** `push-guard-extension.ts` blocks
+  `git push` for every step spawn (`sessionArgs`, fail-closed like the other
+  guards) and every subagent child (`PI_PUSH_GUARD_PATH` → `--extension`). Commit,
+  tag, builds, tests, MR calls and fetch stay allowed. The guard reuses
+  `segments()`/`commandOf()` from the read-only guard and additionally walks
+  `$(…)`, backticks, `sh -c`, `xargs` and `eval`. The substitution walk is
+  quote-aware: `$(…)` and backticks inside DOUBLE quotes are shell-active and
+  inspected, single-quoted text stays literal, and escaped ``\$`` / `` \` `` stay
+  literal.
+  A push inside a script file is out
+  of reach of a `tool_call` hook: there the plan gate and the role text are the
+  layers.
+- **The role outranks the brief.** `refinedPlanBlock` carries the precedence rule
+  with the brief itself, so every step and every stage worker reads it next to the
+  brief; a conflict goes to `findings`, not into action.
+- **The refine gate rejects engine-owned orders.** `engineOwnedPlanProblem`
+  (`plan-brief.ts`) scans the brief line by line under its heading: a
+  push/publish/MR order attributed to a step becomes a `planProblem`, spending
+  refine's self-retry budget exactly like a malformed execution plan.
+  Engine-attributed and negated mentions pass.
+- **Verification depth follows the topology, not the brief.** With a `test` step
+  enabled, resolve and its workers verify only what they touched — typecheck,
+  lint with autofix, related tests; no full suite, no verification build, no
+  browser pass. Without `test`, the full suite runs once at the final gate — the
+  single implementer or the final lead; a stage worker verifies only its sub-task
+  and feeds that gate. `prompts/downstream.ts` renders this from `pipeline_steps`;
+  refine is told that a criterion demanding the full suite of resolve is a plan
+  defect.

@@ -5,31 +5,26 @@ import {
   PipelineStep,
   RunState,
   SessionAddress,
-  StepRunStatus,
   isThinkingLevel,
 } from '@issue-resolver/shared';
-import { eq } from 'drizzle-orm';
 import type { IssuesContext } from './context';
-import { iterations } from '../../db/schema';
 import {
   getLatestStepRunForIssue,
   getStepRunWithLog,
 } from '../../repositories/step-runs.repo';
-import { buildStepPrompt } from '../../workflow/prompts';
 import {
-  isReportRunActive,
-  lastReportFailed,
+  isManagerRunActive,
+  lastManagerFailed,
   observedModelFor,
   rebuildReportPage,
   refreshLatestResultSnapshot,
-  reportModelFor,
+  managerModelFor,
   reportWarningsFor,
-  runReportAgent,
+  runManagerAgent,
 } from '../../workflow/run-iteration.service';
 import {
   containerNameFor,
   DEFAULT_WORKSPACE_ROOT,
-  workspaceContainerDirFor,
   workspaceHostDirFor,
 } from '../../workspace/paths';
 import { ROUTE_PATH } from './paths';
@@ -71,13 +66,13 @@ export function registerIssueReport(ctx: IssuesContext): void {
         return notFound(reply, 'issue not found');
       }
 
-      if (isReportRunActive(id)) {
+      if (isManagerRunActive(id)) {
         return conflict(reply, 'report run already active');
       }
 
-      const reportRunId = SessionAddress.forIssueRun(
+      const managerRunId = SessionAddress.forIssueRun(
         id,
-        IssueRunKind.report,
+        IssueRunKind.manager,
       ).toString();
       const wsRoot = deps.workspaceRoot ?? DEFAULT_WORKSPACE_ROOT;
       const hostDir = workspaceHostDirFor(wsRoot, id);
@@ -88,35 +83,16 @@ export function registerIssueReport(ctx: IssuesContext): void {
         return `/${repoName}`;
       });
 
-      const iterationRows = db
-        .select({ number: iterations.number })
-        .from(iterations)
-        .where(eq(iterations.issue_id, id))
-        .all();
-      const iterationCount = iterationRows.length > 0
-        ? Math.max(...iterationRows.map((r) => r.number))
-        : 0;
-
       try {
-        const prompt = buildStepPrompt({
-          step: PipelineStep.report,
-          issueTitle: issue.title,
-          description: issue.description ?? '',
-          jiraText: null,
-          context: `Task completed. Iterations: ${iterationCount}.`,
-          feedback: null,
-          repoPaths: repoWorkspaces,
-          iterationCount,
-          workingDir: deps.local ? hostDir : workspaceContainerDirFor(id),
-        });
-
         const query = asRecord(request.query);
-        void runReportAgent({ ...deps, db }, {
+        void runManagerAgent({ ...deps, db }, {
           issueId: id,
           containerName,
           hostDir,
-          prompt,
-          model: stringOrNull(query?.model) || reportModelFor(db, id),
+          issueTitle: issue.title,
+          description: issue.description ?? '',
+          repoPaths: repoWorkspaces,
+          model: stringOrNull(query?.model) || managerModelFor(db, id),
           thinkingLevel: isThinkingLevel(query?.thinking)
             ? query.thinking
             : undefined,
@@ -128,7 +104,7 @@ export function registerIssueReport(ctx: IssuesContext): void {
           ),
         );
 
-        return reply.code(202).send({ ok: true, reportRunId });
+        return reply.code(202).send({ ok: true, reportRunId: managerRunId });
       } catch (error) {
         const message = messageOf(error);
         return reply.status(500).send({ error: message });
@@ -147,10 +123,10 @@ export function registerIssueReport(ctx: IssuesContext): void {
       const wsRoot = deps.workspaceRoot ?? DEFAULT_WORKSPACE_ROOT;
       const hostDir = workspaceHostDirFor(wsRoot, id);
       const artifacts = await reportArtifactsOnDisk(hostDir);
-      const run = await getLatestStepRunForIssue(db, id, PipelineStep.report);
-      const active = isReportRunActive(id);
+      const run = await getLatestStepRunForIssue(db, id, PipelineStep.manager);
+      const active = isManagerRunActive(id);
       await abortStaleRun(db, run, {
-        label: IssueRunKind.report,
+        label: IssueRunKind.manager,
         active,
         now: Date.now(),
       });
@@ -159,7 +135,7 @@ export function registerIssueReport(ctx: IssuesContext): void {
       const fromRun = statusFromRun(run, active);
       if (fromRun) status = fromRun;
       else if (artifacts.md.present) status = RunState.success;
-      else status = lastReportFailed(id) ? RunState.failed : RunState.idle;
+      else status = lastManagerFailed(id) ? RunState.failed : RunState.idle;
 
       const warnings = reportWarningsFor(id, hostDir);
       const observedModel = observedModelFor(id);
@@ -181,7 +157,7 @@ export function registerIssueReport(ctx: IssuesContext): void {
       if (!service.getIssue(db, config, id)) {
         return notFound(reply, 'issue not found');
       }
-      if (isReportRunActive(id)) {
+      if (isManagerRunActive(id)) {
         return conflict(reply, 'report run already active');
       }
       const hostDir = workspaceHostDirFor(
@@ -215,11 +191,11 @@ export function registerIssueReport(ctx: IssuesContext): void {
       if (!service.getIssue(db, config, id)) {
         return notFound(reply, 'issue not found');
       }
-      const run = await getLatestStepRunForIssue(db, id, PipelineStep.report);
+      const run = await getLatestStepRunForIssue(db, id, PipelineStep.manager);
       if (!run) return notFound(reply, 'report run not found');
       await abortStaleRun(db, run, {
-        label: IssueRunKind.report,
-        active: isReportRunActive(id),
+        label: IssueRunKind.manager,
+        active: isManagerRunActive(id),
         now: Date.now(),
       });
       const withLog = await getStepRunWithLog(db, run.id);

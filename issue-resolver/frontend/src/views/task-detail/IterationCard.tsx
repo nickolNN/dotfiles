@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { StepRunStatus, TaskStatus, isIterationActive } from "@issue-resolver/shared";
 import type { Iteration } from "@issue-resolver/shared";
 import { sessionEventsOf, type SessionEvent } from "../../api/session-events";
@@ -150,11 +151,7 @@ export default function IterationCard({
         </p>
       )}
 
-      {iteration.context && (
-        <p className="mt-2 whitespace-pre-wrap break-words text-[#00FF41]/80">
-          {iteration.context}
-        </p>
-      )}
+      {iteration.context && <IterationDescription context={iteration.context} />}
 
       <IssueFilesList
         files={files.files.filter((file) => file.iteration_id === iteration.id)}
@@ -264,5 +261,41 @@ export default function IterationCard({
         </div>
       )}
     </li>
+  );
+}
+
+const DESCRIPTION_PREVIEW_LINES = 5;
+
+function IterationDescription({ context }: { context: string }) {
+  const [expanded, setExpanded] = useState(false);
+  const lines = context.split("\n");
+  const collapsible = lines.length > DESCRIPTION_PREVIEW_LINES;
+  const shown =
+    collapsible && !expanded
+      ? lines.slice(0, DESCRIPTION_PREVIEW_LINES).join("\n")
+      : context;
+  return (
+    <div className="mt-2">
+      <p
+        data-testid="iteration-context"
+        className="whitespace-pre-wrap break-words text-[#00FF41]/80"
+      >
+        {shown}
+      </p>
+      {collapsible && (
+        <button
+          type="button"
+          data-testid="iteration-context-toggle"
+          aria-expanded={expanded}
+          onClick={(event) => {
+            event.stopPropagation();
+            setExpanded((value) => !value);
+          }}
+          className="mt-1 text-xs text-[#00FF41]/60 transition-base hover:text-[#00FF41]"
+        >
+          {expanded ? "Свернуть" : "Развернуть"}
+        </button>
+      )}
+    </div>
   );
 }

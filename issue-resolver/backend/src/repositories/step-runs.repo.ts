@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { parseSessionStats, PipelineStep, type SessionEvent, type SessionStats, type StepOutput, type StepRun, StepRunStatus, type StepRunWithLog } from '@issue-resolver/shared';
-import { and, asc, count, desc, eq, getTableColumns, inArray, notInArray, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, getTableColumns, inArray, ne, notInArray, sql } from 'drizzle-orm';
 import { SYNTHETIC_DEVOPS_CONTEXTS } from '@issue-resolver/shared';
 import { capSessionEvents } from '../pi/session-events-cap';
 import type { Db } from '../db/client';
@@ -246,6 +246,32 @@ export async function getLatestDevopsRun(
       .limit(1)
       .get() ?? null
   );
+}
+
+export function previousDevopsEvents(
+  db: Db,
+  issueId: string,
+  excludeRunId: string,
+): SessionEvent[] {
+  const rows = db
+    .select({ events: stepOutputs.events })
+    .from(stepOutputs)
+    .innerJoin(stepRuns, eq(stepOutputs.step_run_id, stepRuns.id))
+    .where(
+      and(
+        eq(stepRuns.issue_id, issueId),
+        eq(stepRuns.step, PipelineStep.devops),
+        notInArray(stepRuns.context, [...SYNTHETIC_DEVOPS_CONTEXTS]),
+        ne(stepRuns.id, excludeRunId),
+      ),
+    )
+    .orderBy(desc(stepRuns.created_at), desc(sql`step_runs.rowid`))
+    .all();
+  for (const row of rows) {
+    const events = parseEvents(row.events);
+    if (events.length > 0) return events;
+  }
+  return [];
 }
 
 export interface SyntheticDevopsRunRow {

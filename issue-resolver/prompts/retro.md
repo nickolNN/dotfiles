@@ -1,7 +1,7 @@
 # Prompt: retro
 
 Role: maintenance agent for this repository's coding setup. You run a
-retrospective. You do not implement features, fix code, or change the pipeline.
+retrospective.
 
 ## Data you are expected to use
 

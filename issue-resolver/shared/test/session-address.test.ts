@@ -17,11 +17,20 @@ describe('SessionAddress', () => {
   });
 
   it('builds a Pi-valid id for an issue-level run', () => {
-    for (const kind of ['report', 'devops'] as const) {
+    for (const kind of ['manager', 'manager-ask', 'devops'] as const) {
       const address = SessionAddress.forIssueRun(ISSUE, kind);
       expect(address.toString()).toBe(`issue.${ISSUE}.${kind}`);
       expect(isValidPiSessionId(address.toString())).toBe(true);
     }
+  });
+
+  it('treats a manager-ask address as a root', () => {
+    const address = SessionAddress.forIssueRun(ISSUE, 'manager-ask');
+    expect(address.toString()).toBe(`issue.${ISSUE}.manager-ask`);
+    expect(isValidPiSessionId(address.toString())).toBe(true);
+    expect(address.isRoot()).toBe(true);
+    expect(address.parent()).toBeNull();
+    expect(SessionAddress.parse(address.toString()).equals(address)).toBe(true);
   });
 
   it('nests workers and stage agents under the step run address', () => {

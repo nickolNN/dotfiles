@@ -75,11 +75,11 @@ describe('stepAgentEnv child concurrency', () => {
 
   it('carries the declared share when one is given', () => {
     expect(
-      stepAgentEnv({ PATH: '/usr/bin' }, undefined, undefined, false, 2)
+      stepAgentEnv({ PATH: '/usr/bin' }, undefined, false, 2)
         .PI_SUBAGENT_MAX_CONCURRENCY,
     ).toBe('2');
     expect(
-      stepAgentEnv({ PATH: '/usr/bin' }, undefined, undefined, false, 1)
+      stepAgentEnv({ PATH: '/usr/bin' }, undefined, false, 1)
         .PI_SUBAGENT_MAX_CONCURRENCY,
     ).toBe('1');
   });

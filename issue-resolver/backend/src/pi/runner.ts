@@ -12,6 +12,7 @@ export interface PiRunOptions {
   childRosterDir?: string;
   readOnly?: boolean;
   round?: boolean;
+  managerAsk?: boolean;
   autonomous?: boolean;
   skills?: string[];
   timeoutMs?: number;

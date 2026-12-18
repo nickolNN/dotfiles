@@ -300,6 +300,34 @@ export const retroRuns = sqliteTable(
   }),
 );
 
+export const ManagerChatStatus = Object.freeze({
+  running: 'running',
+  success: 'success',
+  failed: 'failed',
+} as const);
+export type ManagerChatStatus =
+  (typeof ManagerChatStatus)[keyof typeof ManagerChatStatus];
+
+export const managerChats = sqliteTable(
+  'manager_chats',
+  {
+    id: text('id').primaryKey(),
+    issue_id: text('issue_id')
+      .notNull()
+      .references(() => issues.id, { onDelete: 'cascade' }),
+    question: text('question').notNull(),
+    answer: text('answer'),
+    status: text('status').$type<ManagerChatStatus>().notNull(),
+    ask_run_id: text('ask_run_id').notNull(),
+    model: text('model'),
+    created_at: text('created_at').notNull(),
+    updated_at: text('updated_at').notNull(),
+  },
+  (table) => ({
+    byIssue: index('manager_chats_issue_id_idx').on(table.issue_id),
+  }),
+);
+
 export const settings = sqliteTable('settings', {
   key: text('key').primaryKey(),
   value: text('value').notNull().default(''),

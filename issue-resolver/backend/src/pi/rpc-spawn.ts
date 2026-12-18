@@ -57,6 +57,36 @@ function roundExtensionArgs(): string[] {
   return ['--extension', path];
 }
 
+const PROPOSE_ITERATION_EXTENSION_CANDIDATES = [
+  'propose-iteration-extension.ts',
+  'propose-iteration-extension.js',
+];
+
+const APPEND_TASK_NOTES_EXTENSION_CANDIDATES = [
+  'append-task-notes-extension.ts',
+  'append-task-notes-extension.js',
+];
+
+export function proposeIterationExtensionPath(): string | null {
+  return resolveExtensionPath(PROPOSE_ITERATION_EXTENSION_CANDIDATES);
+}
+
+export function appendTaskNotesExtensionPath(): string | null {
+  return resolveExtensionPath(APPEND_TASK_NOTES_EXTENSION_CANDIDATES);
+}
+
+function managerAskExtensionArgs(): string[] {
+  const propose = proposeIterationExtensionPath();
+  const notes = appendTaskNotesExtensionPath();
+  if (propose === null || notes === null) {
+    throw new Error(
+      'pi: manager ask has no chat extensions — refusing to spawn without ' +
+        'propose_iteration and append_task_notes',
+    );
+  }
+  return ['--extension', propose, '--extension', notes];
+}
+
 const IMAGE_GUARD_EXTENSION_CANDIDATES = [
   'image-guard-extension.ts',
   'image-guard-extension.js',
@@ -71,6 +101,25 @@ function imageGuardExtensionArgs(): string[] {
   if (path === null) {
     throw new Error(
       'pi: step has no image guard extension — refusing to spawn a step that can pull images into its own context',
+    );
+  }
+  return ['--extension', path];
+}
+
+const PUSH_GUARD_EXTENSION_CANDIDATES = [
+  'push-guard-extension.ts',
+  'push-guard-extension.js',
+];
+
+export function pushGuardExtensionPath(): string | null {
+  return resolveExtensionPath(PUSH_GUARD_EXTENSION_CANDIDATES);
+}
+
+function pushGuardExtensionArgs(): string[] {
+  const path = pushGuardExtensionPath();
+  if (path === null) {
+    throw new Error(
+      'pi: step has no push guard extension — refusing to spawn an agent that could push',
     );
   }
   return ['--extension', path];
@@ -100,7 +149,7 @@ function skillArgs(skills: string[] | undefined): string[] {
   return ['--no-skills', ...skills.flatMap((dir) => ['--skill', dir])];
 }
 
-const ISOLATION_FLAGS = ['--no-approve'];
+const PROJECT_TRUST_FLAGS = ['--approve'];
 
 /**
  * The `skill` extension reads this, so a step advertises exactly the set its
@@ -121,23 +170,22 @@ const LAUNCHER_ENV_KEYS = [
   'PI_SESSION_NAME',
   'PI_MODEL',
   'PI_PROVIDER',
-  'PI_AGENT_ROOM',
 ] as const;
 
 export function stepAgentEnv(
   base: NodeJS.ProcessEnv,
-  room?: string,
   skillAllow?: string,
   autonomous?: boolean,
   childConcurrency?: number,
   childAllow?: string,
   childRosterDir?: string,
+  managerAsk?: boolean,
 ): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...base };
   for (const key of LAUNCHER_ENV_KEYS) delete env[key];
-  if (room) env.PI_AGENT_ROOM = room;
   if (skillAllow !== undefined) env.PI_SKILL_ALLOW = skillAllow;
   if (autonomous) env.PI_REFINE_AUTONOMOUS = '1';
+  if (managerAsk) env.PI_MANAGER_ASK = '1';
   env.PI_SUBAGENT_SCOPE = 'user';
   env.PI_SUBAGENT_ALLOW = childAllow ?? '';
   if (childRosterDir) env.PI_SUBAGENT_ROSTER_DIR = childRosterDir;
@@ -147,6 +195,9 @@ export function stepAgentEnv(
   );
   env.PI_OFFLINE = '1';
   env.PI_SKIP_VERSION_CHECK = '1';
+  const pushGuard = pushGuardExtensionPath();
+  if (pushGuard !== null) env.PI_PUSH_GUARD_PATH = pushGuard;
+  else delete env.PI_PUSH_GUARD_PATH;
   env.PATH = base.PATH ? `${guardsDir()}:${base.PATH}` : guardsDir();
   return env;
 }
@@ -182,11 +233,13 @@ export function sessionArgs(options: PiRunOptions): string[] {
     ...(options.excludeTools?.length
       ? ['--exclude-tools', options.excludeTools.join(',')]
       : []),
-    ...ISOLATION_FLAGS,
+    ...PROJECT_TRUST_FLAGS,
     ...imageGuardExtensionArgs(),
+    ...pushGuardExtensionArgs(),
     ...stepResultExtensionArgs(),
     ...(options.readOnly ? readOnlyExtensionArgs() : []),
     ...(options.round ? roundExtensionArgs() : []),
+    ...(options.managerAsk ? managerAskExtensionArgs() : []),
     ...skillArgs(options.skills),
     ...verboseFlags,
   ];
@@ -216,7 +269,6 @@ export function spawnRpcSession(launch: RpcLaunchOptions): ChildProcess {
     ? ['--thinking', options.thinkingLevel]
     : [];
   const sessionFlags = sessionArgs(options);
-  const room = options.issueId ? `issue-${options.issueId}` : undefined;
   const skillAllow = skillAllowList(options.skills);
 
   if (launch.transport === 'local') {
@@ -236,12 +288,12 @@ export function spawnRpcSession(launch: RpcLaunchOptions): ChildProcess {
         detached: true,
         env: stepAgentEnv(
           process.env,
-          room,
           skillAllow,
           options.autonomous,
           options.childConcurrency,
           options.childAllow,
           options.childRosterDir,
+          options.managerAsk,
         ),
       },
     );
@@ -253,7 +305,6 @@ export function spawnRpcSession(launch: RpcLaunchOptions): ChildProcess {
       'exec',
       '-i',
       ...(options.cwd ? ['-w', options.cwd] : []),
-      ...(room ? ['-e', `PI_AGENT_ROOM=${room}`] : []),
       '-e',
       'PI_SUBAGENT_SCOPE=user',
       '-e',
@@ -267,6 +318,10 @@ export function spawnRpcSession(launch: RpcLaunchOptions): ChildProcess {
         ? ['-e', `PI_SKILL_ALLOW=${skillAllow}`]
         : []),
       ...(options.autonomous ? ['-e', 'PI_REFINE_AUTONOMOUS=1'] : []),
+      ...(options.managerAsk ? ['-e', 'PI_MANAGER_ASK=1'] : []),
+      ...(pushGuardExtensionPath() !== null
+        ? ['-e', `PI_PUSH_GUARD_PATH=${pushGuardExtensionPath()}`]
+        : []),
       launch.containerName,
       launch.piCommand,
       ...launch.piArgs,

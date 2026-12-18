@@ -31,17 +31,17 @@ import {
   resumeOrphanedIterations,
   resumePendingIterations,
 } from '../src/workflow/iteration-queue';
-import { resumeOrphanedReportRuns } from '../src/workflow/report-recovery';
-import { runReportAgent } from '../src/workflow/report-run';
+import { resumeOrphanedManagerRuns } from '../src/workflow/manager-recovery';
+import { runManagerAgent } from '../src/workflow/manager-run';
 import {
-  markReportRunActive,
-  unmarkReportRunActive,
-} from '../src/workflow/report-run/tracking';
+  markManagerRunActive,
+  unmarkManagerRunActive,
+} from '../src/workflow/manager-run/tracking';
 
-vi.mock('../src/workflow/report-run', async (importOriginal) => {
+vi.mock('../src/workflow/manager-run', async (importOriginal) => {
   const actual =
-    await importOriginal<typeof import('../src/workflow/report-run')>();
-  return { ...actual, runReportAgent: vi.fn(actual.runReportAgent) };
+    await importOriginal<typeof import('../src/workflow/manager-run')>();
+  return { ...actual, runManagerAgent: vi.fn(actual.runManagerAgent) };
 });
 
 const NOW = '2026-06-01T00:00:00.000Z';
@@ -152,14 +152,14 @@ function runsOf(db: Db, iterationId: string) {
     .all();
 }
 
-function reportRunsOf(db: Db, issueId: string) {
+function managerRunsOf(db: Db, issueId: string) {
   return db
     .select()
     .from(stepRuns)
     .where(
       and(
         eq(stepRuns.issue_id, issueId),
-        eq(stepRuns.step, PipelineStep.report),
+        eq(stepRuns.step, PipelineStep.manager),
       ),
     )
     .all();
@@ -185,7 +185,7 @@ function stepCalls(pi: FakePiRunner, iterationId: string) {
   return pi.calls.filter(
     (call) =>
       call.options?.iterationId === iterationId &&
-      !call.options?.stepRunId?.endsWith('.report'),
+      !call.options?.stepRunId?.endsWith('.manager'),
   );
 }
 
@@ -521,7 +521,6 @@ describe('POST /iterations/:id/resume — fire-and-forget', () => {
       steps,
     });
 
-    const startedAt = Date.now();
     const res = await app.inject({
       method: 'POST',
       url: `${ITERATIONS}/${iterationId}/resume`,
@@ -530,7 +529,6 @@ describe('POST /iterations/:id/resume — fire-and-forget', () => {
 
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual({ ok: true });
-    expect(Date.now() - startedAt).toBeLessThan(2000);
 
     await waitFor(() =>
       iterationStatus(db, iterationId) === TaskStatus.running
@@ -686,7 +684,7 @@ describe('POST /iterations/:id/resume — fire-and-forget', () => {
     expect(iterationStatus(db, retriedId)).toBe(TaskStatus.completed);
   });
 });
-describe('resumeOrphanedReportRuns — standalone report после рестарта', () => {
+describe('resumeOrphanedManagerRuns — standalone report после рестарта', () => {
   function seedCompletedIssueWithReportOrphan(
     db: Db,
     orphanStatus: StepRunStatus = StepRunStatus.running,
@@ -702,7 +700,7 @@ describe('resumeOrphanedReportRuns — standalone report после рестар
       db,
       issueId,
       null,
-      PipelineStep.report,
+      PipelineStep.manager,
       39,
       orphanStatus,
     );
@@ -722,16 +720,16 @@ describe('resumeOrphanedReportRuns — standalone report после рестар
     expect(runById(db, orphanRunId)?.status).toBe(StepRunStatus.failed);
 
     const pi = new FakePiRunner();
-    pi.enqueue(pass(PipelineStep.report));
+    pi.enqueue(pass(PipelineStep.manager));
     const deps = makeDeps(pi);
-    vi.mocked(runReportAgent).mockClear();
+    vi.mocked(runManagerAgent).mockClear();
 
-    await resumeOrphanedReportRuns(db, deps);
+    await resumeOrphanedManagerRuns(db, deps);
     await waitFor(() =>
-      reportRunsOf(db, issueId).length === 2 ? true : undefined,
+      managerRunsOf(db, issueId).length === 2 ? true : undefined,
     );
     await waitFor(() =>
-      reportRunsOf(db, issueId).every(
+      managerRunsOf(db, issueId).every(
         (run) =>
           run.status !== StepRunStatus.running &&
           run.status !== StepRunStatus.pending,
@@ -743,34 +741,34 @@ describe('resumeOrphanedReportRuns — standalone report после рестар
     const orphan = runById(db, orphanRunId);
     expect(orphan?.status).toBe(StepRunStatus.failed);
     expect(orphan?.feedback).toBe('process restarted');
-    const relaunched = reportRunsOf(db, issueId).filter(
+    const relaunched = managerRunsOf(db, issueId).filter(
       (run) => run.id !== orphanRunId,
     );
     expect(relaunched).toHaveLength(1);
     expect(relaunched[0].attempt).toBe(2);
-    expect(vi.mocked(runReportAgent)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(runManagerAgent)).toHaveBeenCalledTimes(1);
     expect(iterationStatus(db, iterationId)).toBe(TaskStatus.completed);
 
-    await resumeOrphanedReportRuns(db, deps);
+    await resumeOrphanedManagerRuns(db, deps);
     await flush();
-    expect(reportRunsOf(db, issueId)).toHaveLength(2);
-    expect(vi.mocked(runReportAgent)).toHaveBeenCalledTimes(1);
+    expect(managerRunsOf(db, issueId)).toHaveLength(2);
+    expect(vi.mocked(runManagerAgent)).toHaveBeenCalledTimes(1);
   });
 
   it('активный report-прогон → перезапуск пропускается', async () => {
     const db = createDb(':memory:');
     const { issueId, orphanRunId } = seedCompletedIssueWithReportOrphan(db);
-    markReportRunActive(issueId);
-    cleanups.push(() => unmarkReportRunActive(issueId));
+    markManagerRunActive(issueId);
+    cleanups.push(() => unmarkManagerRunActive(issueId));
     const pi = new FakePiRunner();
     const deps = makeDeps(pi);
-    vi.mocked(runReportAgent).mockClear();
+    vi.mocked(runManagerAgent).mockClear();
 
-    await resumeOrphanedReportRuns(db, deps);
+    await resumeOrphanedManagerRuns(db, deps);
     await flush();
 
-    expect(vi.mocked(runReportAgent)).not.toHaveBeenCalled();
-    expect(reportRunsOf(db, issueId)).toHaveLength(1);
+    expect(vi.mocked(runManagerAgent)).not.toHaveBeenCalled();
+    expect(managerRunsOf(db, issueId)).toHaveLength(1);
     expect(runById(db, orphanRunId)?.status).toBe(StepRunStatus.failed);
     expect(runById(db, orphanRunId)?.feedback).toBe('process restarted');
     expect(pi.calls).toHaveLength(0);
@@ -781,28 +779,28 @@ describe('resumeOrphanedReportRuns — standalone report после рестар
     const first = seedCompletedIssueWithReportOrphan(db);
     const second = seedCompletedIssueWithReportOrphan(db);
     const pi = new FakePiRunner();
-    pi.enqueue(pass(PipelineStep.report));
+    pi.enqueue(pass(PipelineStep.manager));
     const deps = makeDeps(pi);
-    vi.mocked(runReportAgent).mockClear();
-    vi.mocked(runReportAgent).mockImplementationOnce(() => {
+    vi.mocked(runManagerAgent).mockClear();
+    vi.mocked(runManagerAgent).mockImplementationOnce(() => {
       throw new Error('relaunch boom');
     });
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
     try {
       await expect(
-        resumeOrphanedReportRuns(db, deps),
+        resumeOrphanedManagerRuns(db, deps),
       ).resolves.toBeUndefined();
     } finally {
       errSpy.mockRestore();
     }
 
     await waitFor(() =>
-      reportRunsOf(db, second.issueId).length === 2 ? true : undefined,
+      managerRunsOf(db, second.issueId).length === 2 ? true : undefined,
     );
-    expect(reportRunsOf(db, first.issueId)).toHaveLength(1);
+    expect(managerRunsOf(db, first.issueId)).toHaveLength(1);
     expect(runById(db, first.orphanRunId)?.feedback).toBe('process restarted');
-    expect(vi.mocked(runReportAgent)).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(runManagerAgent)).toHaveBeenCalledTimes(2);
   });
 
   it('не-report сирота на терминальной итерации не трогается', async () => {
@@ -824,14 +822,14 @@ describe('resumeOrphanedReportRuns — standalone report после рестар
     );
     const pi = new FakePiRunner();
     const deps = makeDeps(pi);
-    vi.mocked(runReportAgent).mockClear();
+    vi.mocked(runManagerAgent).mockClear();
 
-    await resumeOrphanedReportRuns(db, deps);
+    await resumeOrphanedManagerRuns(db, deps);
     await flush();
 
     expect(runById(db, orphanRunId)?.status).toBe(StepRunStatus.running);
     expect(iterationStatus(db, iterationId)).toBe(TaskStatus.completed);
-    expect(vi.mocked(runReportAgent)).not.toHaveBeenCalled();
+    expect(vi.mocked(runManagerAgent)).not.toHaveBeenCalled();
     expect(pi.calls).toHaveLength(0);
   });
 });

@@ -67,7 +67,7 @@ describe('SessionView — чат структурированных событи
     expect(within(text).getByText(/обычный/)).toBeInTheDocument();
   });
 
-  it('tool_use: свёрнут по умолчанию, клик по заголовку раскрывает pretty-JSON args', () => {
+  it('tool_use: заголовок показывает команду, клик раскрывает её сырой текст', () => {
     const events: SessionEvent[] = [
       {
         type: 'tool_use',
@@ -80,13 +80,14 @@ describe('SessionView — чат структурированных событи
 
     const block = screen.getByTestId('tool-use-bash');
     expect(within(block).getByText('bash')).toBeInTheDocument();
+    expect(within(block).getByText('ls -la')).toBeInTheDocument();
     expect(screen.queryByTestId('tool-use-args-bash')).toBeNull();
 
     fireEvent.click(within(block).getByRole('button'));
 
     const args = screen.getByTestId('tool-use-args-bash');
-    expect(args).toHaveTextContent('"command": "ls -la"');
-    expect(args).toHaveTextContent('"cwd": "/tmp"');
+    expect(args).toHaveTextContent('ls -la');
+    expect(args).not.toHaveTextContent('"command"');
   });
 
   it('tool_result: свёрнут, клик раскрывает resultText, успех без красного акцента', () => {
@@ -105,6 +106,7 @@ describe('SessionView — чат структурированных событи
     const block = screen.getByTestId('tool-result-bash');
     expect(block).toHaveAttribute('data-error', 'false');
     expect(block.className).not.toContain('session-tool--error');
+    expect(within(block).getByText('file-a')).toBeInTheDocument();
     expect(screen.queryByTestId('tool-result-text-bash')).toBeNull();
 
     fireEvent.click(within(block).getByRole('button'));
@@ -276,7 +278,7 @@ describe('SessionView — чат структурированных событи
     expect(footer).toHaveTextContent('CTX 21%');
     expect(tokenIn(footer)).toHaveTextContent('100k');
     expect(tokenOut(footer)).toHaveTextContent('5k');
-    expect(footer).toHaveTextContent('кеш 0');
+    expect(within(footer).getByTestId('session-token-cache')).toHaveTextContent('0');
     expect(footer).not.toHaveTextContent('$');
   });
 
@@ -309,7 +311,7 @@ describe('SessionView — чат структурированных событи
     expect(footer).not.toHaveTextContent('CTX');
     expect(tokenIn(footer)).toHaveTextContent('100k');
     expect(tokenOut(footer)).toHaveTextContent('5k');
-    expect(footer).toHaveTextContent('кеш 0');
+    expect(within(footer).getByTestId('session-token-cache')).toHaveTextContent('0');
   });
 
   it('usage + stats: модель берётся из stats, токены — из живого usage', () => {
@@ -342,7 +344,7 @@ describe('SessionView — чат структурированных событи
     expect(footer).not.toHaveTextContent('CTX');
     expect(tokenIn(footer)).toHaveTextContent('900');
     expect(tokenOut(footer)).toHaveTextContent('50');
-    expect(footer).toHaveTextContent('кеш 0');
+    expect(within(footer).getByTestId('session-token-cache')).toHaveTextContent('0');
   });
 
   it('usage: живой футер с разбивкой токенов без stats', () => {
@@ -355,7 +357,7 @@ describe('SessionView — чат структурированных событи
     const footer = screen.getByTestId('session-stats');
     expect(tokenIn(footer)).toHaveTextContent('1.5k');
     expect(tokenOut(footer)).toHaveTextContent('0');
-    expect(footer).toHaveTextContent('кеш 0');
+    expect(within(footer).getByTestId('session-token-cache')).toHaveTextContent('0');
     expect(footer).not.toHaveTextContent('CTX');
   });
 
@@ -374,7 +376,7 @@ describe('SessionView — чат структурированных событи
     const footer = screen.getByTestId('session-stats');
     expect(tokenIn(footer)).toHaveTextContent('500');
     expect(tokenOut(footer)).toHaveTextContent('0');
-    expect(footer).toHaveTextContent('кеш 0');
+    expect(within(footer).getByTestId('session-token-cache')).toHaveTextContent('0');
     expect(footer).not.toHaveTextContent('$');
   });
 
@@ -390,7 +392,7 @@ describe('SessionView — чат структурированных событи
     expect(footer).toHaveTextContent('CTX 21%');
     expect(tokenIn(footer)).toHaveTextContent('1.2k');
     expect(tokenOut(footer)).toHaveTextContent('0');
-    expect(footer).toHaveTextContent('кеш 0');
+    expect(within(footer).getByTestId('session-token-cache')).toHaveTextContent('0');
   });
 
   it('stats-событие: живой футер из события, в списке не рендерится', () => {
@@ -417,7 +419,7 @@ describe('SessionView — чат структурированных событи
     expect(footer).toHaveTextContent('CTX 16%');
     expect(tokenIn(footer)).toHaveTextContent('30k');
     expect(tokenOut(footer)).toHaveTextContent('1k');
-    expect(footer).toHaveTextContent('кеш 0');
+    expect(within(footer).getByTestId('session-token-cache')).toHaveTextContent('0');
     expect(screen.getAllByTestId('session-text')).toHaveLength(1);
   });
 
@@ -474,6 +476,6 @@ describe('SessionView — чат структурированных событи
     const footer = screen.getByTestId('session-stats');
     expect(tokenIn(footer)).toHaveTextContent('900');
     expect(tokenOut(footer)).toHaveTextContent('0');
-    expect(footer).toHaveTextContent('кеш 0');
+    expect(within(footer).getByTestId('session-token-cache')).toHaveTextContent('0');
   });
 });

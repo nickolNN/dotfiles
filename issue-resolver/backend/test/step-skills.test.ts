@@ -18,7 +18,7 @@ const PROMPT_FILES: Record<PipelineStep, string[]> = {
   [PipelineStep.resolve]: ['step-resolve-single.md', 'step-scope.md'],
   [PipelineStep.review]: ['step-review.md', 'review-standards.md'],
   [PipelineStep.test]: ['step-test.md'],
-  [PipelineStep.report]: ['step-report.md'],
+  [PipelineStep.manager]: ['manager.md'],
   [PipelineStep.pr]: ['step-pr.md'],
   [PipelineStep.devops]: ['devops.md'],
 };
@@ -53,9 +53,9 @@ const EXPECTED: Record<PipelineStep, string[]> = {
     'diagnosing-bugs',
     ...LENS,
   ],
-  [PipelineStep.report]: ['artifact-style', 'glyph'],
+  [PipelineStep.manager]: ['artifact-style'],
   [PipelineStep.pr]: [],
-  [PipelineStep.devops]: ['container-environment'],
+  [PipelineStep.devops]: ['container-environment', 'devops-recipes'],
 };
 
 function skillMentions(text: string): string[] {
@@ -120,10 +120,10 @@ describe('stepSkills', () => {
   });
 
   it('PI_SKILL_ALLOW уходит в окружение шага, а без набора его нет', () => {
-    expect(stepAgentEnv({}, undefined, 'clean-code')).toMatchObject({
+    expect(stepAgentEnv({}, 'clean-code')).toMatchObject({
       PI_SKILL_ALLOW: 'clean-code',
     });
-    expect(stepAgentEnv({}, undefined, '')).toMatchObject({ PI_SKILL_ALLOW: '', });
+    expect(stepAgentEnv({}, '')).toMatchObject({ PI_SKILL_ALLOW: '', });
     expect(stepAgentEnv({}, undefined, undefined)).not.toHaveProperty(
       'PI_SKILL_ALLOW',
     );

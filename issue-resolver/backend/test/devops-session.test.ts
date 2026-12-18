@@ -8,7 +8,7 @@ import type { SSEEvent } from '@issue-resolver/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { createDb, type Db } from '../src/db/client';
-import { issues, stepRuns } from '../src/db/schema';
+import { issues, stepOutputs, stepRuns } from '../src/db/schema';
 import { InMemoryStepSessionRegistry } from '../src/pi/session-registry';
 import { getLatestSyntheticDevopsRun } from '../src/repositories/step-runs.repo';
 import { syntheticDevopsNotice } from '../src/routes/issues/latest-run';
@@ -144,5 +144,96 @@ describe('startDevopsSession — своя строка закрывается т
     });
 
     expect(rowsOf(db, issueId)[0]?.status).toBe(StepRunStatus.success);
+  });
+});
+
+function outputEvents(db: Db, stepRunId: string): unknown[] {
+  const row = db
+    .select({ events: stepOutputs.events })
+    .from(stepOutputs)
+    .where(eq(stepOutputs.step_run_id, stepRunId))
+    .get();
+  return row ? (JSON.parse(row.events) as unknown[]) : [];
+}
+
+describe('finishDevopsSession — транскрипт переиспользуемой сессии', () => {
+  it('завершённый no-op прогон наследует транскрипт той же сессии, а не пустой лог', async () => {
+    const db = createDb(':memory:');
+    const sse = new InMemorySseHub();
+    const issueId = seedIssue(db);
+
+    const first = await start(db, sse, issueId, 'manual');
+    first?.session.callbacks.onEvent({ type: 'text', text: 'devops transcript' });
+    await finishDevopsSession(db, { sse }, first, {
+      issueId,
+      status: StepRunStatus.success,
+      summary: 'DevOps: 1/1 репозиториев',
+      feedback: null,
+    });
+
+    const second = await start(db, sse, issueId, 'post-prepare');
+    await finishDevopsSession(db, { sse }, second, {
+      issueId,
+      status: StepRunStatus.success,
+      summary: 'DevOps completed during workspace preparation',
+      feedback: null,
+    });
+
+    const events = outputEvents(db, second!.stepRunId);
+    expect(events.length).toBeGreaterThan(0);
+    expect(events).toContainEqual({ type: 'text', text: 'devops transcript' });
+  });
+
+  it('собственные события прогона важнее унаследованного транскрипта', async () => {
+    const db = createDb(':memory:');
+    const sse = new InMemorySseHub();
+    const issueId = seedIssue(db);
+
+    const first = await start(db, sse, issueId, 'manual');
+    first?.session.callbacks.onEvent({ type: 'text', text: 'old' });
+    await finishDevopsSession(db, { sse }, first, {
+      issueId,
+      status: StepRunStatus.success,
+      summary: 'DevOps: 1/1 репозиториев',
+      feedback: null,
+    });
+
+    const second = await start(db, sse, issueId, 'manual');
+    second?.session.callbacks.onEvent({ type: 'text', text: 'new' });
+    await finishDevopsSession(db, { sse }, second, {
+      issueId,
+      status: StepRunStatus.success,
+      summary: 'DevOps: 1/1 репозиториев',
+      feedback: null,
+    });
+
+    expect(outputEvents(db, second!.stepRunId)).toEqual([
+      { type: 'text', text: 'new' },
+    ]);
+  });
+
+  it('провальный no-op не наследует чужой успешный транскрипт', async () => {
+    const db = createDb(':memory:');
+    const sse = new InMemorySseHub();
+    const issueId = seedIssue(db);
+
+    const first = await start(db, sse, issueId, 'manual');
+    first?.session.callbacks.onEvent({ type: 'text', text: 'old' });
+    await finishDevopsSession(db, { sse }, first, {
+      issueId,
+      status: StepRunStatus.success,
+      summary: 'DevOps: 1/1 репозиториев',
+      feedback: null,
+    });
+
+    const second = await start(db, sse, issueId, 'post-prepare');
+    await finishDevopsSession(db, { sse }, second, {
+      issueId,
+      status: StepRunStatus.failed,
+      summary: 'Workspace preparation failed',
+      feedback: 'boom',
+    });
+
+    expect(outputEvents(db, second!.stepRunId)).toEqual([]);
   });
 });

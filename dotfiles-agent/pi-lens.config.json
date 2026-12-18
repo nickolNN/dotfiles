@@ -1,0 +1,88 @@
+{
+  "format": {
+    "enabled": false
+  },
+  "lsp": {
+    "serverOverrides": {
+      "typescript": {
+        "command": [
+          "/usr/local/bin/typescript-language-server",
+          "--stdio"
+        ],
+        "env": {
+          "TSSERVER_PATH": "/home/agent/.pi-lens/tools/node_modules/typescript/lib/tsserver.js"
+        },
+        "initializationOptions": {
+          "tsserver": {
+            "path": "/home/agent/.pi-lens/tools/node_modules/typescript/lib/tsserver.js"
+          }
+        }
+      },
+      "go": {
+        "command": [
+          "/usr/local/bin/gopls"
+        ],
+        "initializationOptions": {
+          "ui": {
+            "semanticTokens": true
+          }
+        }
+      },
+      "bash": {
+        "command": [
+          "/usr/local/bin/bash-language-server",
+          "start"
+        ]
+      },
+      "json": {
+        "command": [
+          "/usr/local/bin/vscode-json-language-server",
+          "--stdio"
+        ]
+      },
+      "html": {
+        "command": [
+          "/usr/local/bin/vscode-html-language-server",
+          "--stdio"
+        ]
+      },
+      "css": {
+        "command": [
+          "/usr/local/bin/vscode-css-language-server",
+          "--stdio"
+        ]
+      },
+      "opengrep": {
+        "command": [
+          "/home/agent/.pi-lens/bin/opengrep",
+          "lsp",
+          "--experimental"
+        ],
+        "initializationOptions": {
+          "scan": {
+            "configuration": [
+              "auto"
+            ],
+            "onlyGitDirty": false,
+            "jobs": 16
+          },
+          "metrics": {
+            "enabled": false
+          },
+          "doHover": false
+        }
+      },
+      "typos": {
+        "command": [
+          "/home/agent/.pi-lens/bin/typos-lsp"
+        ]
+      },
+      "marksman": {
+        "command": [
+          "/home/agent/.pi-lens/bin/marksman",
+          "server"
+        ]
+      }
+    }
+  }
+}

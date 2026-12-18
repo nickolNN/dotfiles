@@ -6,7 +6,11 @@ import {
 } from '@issue-resolver/shared';
 import type { WorkflowDeps } from './contracts';
 import type { ExpandedPlan } from '../plan-brief';
-import { planShapeWarnings, readExpandedPlan } from '../plan-brief';
+import {
+  engineOwnedPlanProblem,
+  planShapeWarnings,
+  readExpandedPlan,
+} from '../plan-brief';
 import { noticeEvent, stepEvent } from '../sse-events';
 
 export interface RefineOutcome {
@@ -110,9 +114,11 @@ export async function applyRefineReport(
   return {
     refinedPlan,
     refinedExecution,
-    planProblem: executionMalformed
-      ? MALFORMED_EXECUTION
-      : executionPlanProblem(refinedExecution, input.maxExecutors),
+    planProblem:
+      (executionMalformed
+        ? MALFORMED_EXECUTION
+        : executionPlanProblem(refinedExecution, input.maxExecutors)) ??
+      engineOwnedPlanProblem(refinedPlan),
     maxPlanAttempts: MAX_SELF_RETRIES.refine ?? 0,
   };
 }

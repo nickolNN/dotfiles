@@ -6,7 +6,7 @@ const PIPELINE_ORDER: readonly PipelineStep[] = [
   PipelineStep.review,
   PipelineStep.test,
   PipelineStep.pr,
-  PipelineStep.report,
+  PipelineStep.manager,
 ];
 
 export interface VerificationGate {
@@ -31,6 +31,13 @@ export function downstreamVerification(
   );
 }
 
+const SCOPED_VERIFICATION_LADDER =
+  'typecheck, lint with autofix, and the tests covering those files — named test ' +
+  "files or the runner's related-test selection";
+
+const FULL_SUITE_GATE =
+  'the FULL test suite and — when the change is user-visible — an end-to-end check of it';
+
 export function refinePipelineAwareness(pipelineSteps?: PipelineStep[]): string[] {
   if (!pipelineSteps || pipelineSteps.length === 0) return [];
   const gates = downstreamVerification(pipelineSteps, PipelineStep.refine);
@@ -39,54 +46,89 @@ export function refinePipelineAwareness(pipelineSteps?: PipelineStep[]): string[
     lines.push(
       'The following verification steps run AFTER the execution (resolve) step:',
       ...gates.map((gate) => `  - ${gate.label}: ${gate.description}`),
-      'Coordinate your plan with these steps — do NOT duplicate their work.',
-      'Keep only lightweight developer self-checks in the plan (local build/',
-      'typecheck/unit smoke) so the hand-off to review/test is clean. Do NOT',
-      'bake a full verification/acceptance pass into the execution plan — that',
-      'belongs to the dedicated Review/Test steps. You MAY add intermediate',
-      'checkpoints if useful.',
+      'Coordinate your plan with these steps — plan only the verification they',
+      'leave to resolve; do NOT duplicate their work.',
+    );
+  }
+  if (pipelineSteps.includes(PipelineStep.test)) {
+    lines.push(
+      'A `test` step is in this pipeline: keep the checks you plan for resolve to',
+      `the files the change touches: ${SCOPED_VERIFICATION_LADDER}.`,
+      'Do NOT bake a full-suite run, a verification build or a browser pass into',
+      'the plan or its acceptance criteria: the `test` step owns them, and a',
+      'criterion demanding them of resolve is a plan defect.',
     );
   } else {
     lines.push(
-      'No separate Review/Test step follows the execution step — the resolve step',
-      'is the FINAL verification gate, so plan full self-verification there.',
+      'No `test` step is in this pipeline — the resolve step is the FINAL',
+      `verification gate: plan ${FULL_SUITE_GATE} there.`,
     );
   }
+  lines.push(
+    'Never assign engine-owned actions to a step: pushing and opening or editing a',
+    'merge request belong to the engine, not to an agent. A plan ordering a step to',
+    'push is rejected.',
+  );
   return lines;
 }
 
 export function resolveDownstreamAwareness(pipelineSteps?: PipelineStep[]): string[] {
   const gates = downstreamVerification(pipelineSteps, PipelineStep.resolve);
-  if (gates.length === 0) {
-    return [
-      '',
-      'This run has no separate Review/Test step after you — your own verification',
-      'is the FINAL gate, so check the change end to end before reporting pass.',
-    ];
+  const lines: string[] = [''];
+  if (gates.length > 0) {
+    lines.push(
+      'Downstream verification steps run AFTER you — do NOT duplicate them:',
+      ...gates.map((gate) => `  - ${gate.label}: ${gate.description}`),
+    );
   }
-  return [
-    '',
-    'Downstream verification steps run AFTER you — do NOT duplicate them:',
-    ...gates.map((gate) => `  - ${gate.label}: ${gate.description}`),
-    'Limit your own verification to local self-checks (build/tests/typecheck) to',
-    'hand over cleanly. Full verification is done by the dedicated steps.',
-  ];
+  if (pipelineSteps?.includes(PipelineStep.test)) {
+    lines.push(
+      'A `test` step runs after you: verify ONLY what you touched —',
+      `${SCOPED_VERIFICATION_LADDER}. Do NOT run the full suite, a verification`,
+      'build, or a browser pass; the `test` step owns them. If the brief demands',
+      'them of you, name the conflict in `findings` instead.',
+    );
+  } else {
+    lines.push(
+      'No `test` step follows you — your own verification is the FINAL gate: run',
+      `${FULL_SUITE_GATE} before reporting pass.`,
+    );
+  }
+  return lines;
+}
+
+function scopedResolveAwareness(
+  pipelineSteps: PipelineStep[] | undefined,
+  scope: string,
+): string[] {
+  const gates = downstreamVerification(pipelineSteps, PipelineStep.resolve);
+  const lines: string[] = [''];
+  if (gates.length > 0) {
+    lines.push(
+      'Downstream verification steps run AFTER the resolve step — do NOT duplicate them:',
+      ...gates.map((gate) => `  - ${gate.label}: ${gate.description}`),
+    );
+  }
+  if (pipelineSteps?.includes(PipelineStep.test)) {
+    lines.push(
+      `A \`test\` step is in this pipeline: keep to the files your ${scope} touches —`,
+      `${SCOPED_VERIFICATION_LADDER}. No full suite, no verification build, no`,
+      'browser pass: the dedicated steps verify the integrated result.',
+    );
+  } else {
+    lines.push(
+      `No \`test\` step follows the resolve step — verify ONLY your ${scope}'s files`,
+      `(${SCOPED_VERIFICATION_LADDER}). Your scoped check feeds the FINAL gate:`,
+      'the final lead runs the FULL test suite once — never run it yourself.',
+    );
+  }
+  return lines;
 }
 
 export function workerDownstreamAwareness(pipelineSteps?: PipelineStep[]): string[] {
-  const gates = downstreamVerification(pipelineSteps, PipelineStep.resolve);
-  if (gates.length === 0) {
-    return [
-      '',
-      'This run has no separate Review/Test step after the resolve step — your own',
-      'check of your sub-task is part of the FINAL gate, so make it thorough.',
-    ];
-  }
-  return [
-    '',
-    'Downstream verification steps run AFTER the resolve step — do NOT duplicate them:',
-    ...gates.map((gate) => `  - ${gate.label}: ${gate.description}`),
-    'Keep to local self-checks of your own sub-task; the dedicated steps verify',
-    'the integrated result.',
-  ];
+  return scopedResolveAwareness(pipelineSteps, 'sub-task');
+}
+
+export function stageDownstreamAwareness(pipelineSteps?: PipelineStep[]): string[] {
+  return scopedResolveAwareness(pipelineSteps, 'stage');
 }

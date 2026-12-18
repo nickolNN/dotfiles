@@ -28,7 +28,7 @@ would leave a second, stale description behind.
 | `no-var` | function-scoped `var` | Control flow stays linear |
 | `no-param-reassign` | mutating a parameter instead of a local | One implementation, reused everywhere |
 | `issue-resolver/closed-set-literals` | comparing a field against a literal that is a member of a domain declared in `shared/src` (`status === 'failed'`) | The literal is a silent copy of the domain (see the next section) |
-| `issue-resolver/untrusted-json-cast` (`warn` until the four remaining sites are decoded) | `as X` on an HTTP `response.json()`; widening to `unknown` is fine | An HTTP body is untrusted input (see "Untrusted input keeps three states") |
+| `issue-resolver/untrusted-json-cast` | `as X` on an HTTP `response.json()`; widening to `unknown` is fine | An HTTP body is untrusted input (see "Untrusted input keeps three states") |
 
 `closed-set-literals` reads its value list from the `Object.freeze({…} as const)`
 declarations in `shared/src` at config load, so a new domain is covered without

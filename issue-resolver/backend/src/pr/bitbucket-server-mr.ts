@@ -85,7 +85,8 @@ export async function findBitbucketServerOpenMr(
   const match = values.find(
     (pr) =>
       pr.fromRef?.id === `refs/heads/${input.headBranch}` &&
-      pr.toRef?.id === `refs/heads/${input.baseBranch}`,
+      (input.baseBranch === undefined ||
+        pr.toRef?.id === `refs/heads/${input.baseBranch}`),
   );
   if (!match) return null;
   return {
@@ -97,6 +98,7 @@ export async function findBitbucketServerOpenMr(
       match.links,
     ),
     id: String(match.id),
+    baseBranch: match.toRef?.id?.replace(/^refs\/heads\//, ''),
   };
 }
 
@@ -185,7 +187,8 @@ export async function updateBitbucketServerMr(
   if (!current.ok) {
     throw new Error(`bitbucket pr read failed: ${current.status}`);
   }
-  const { version } = (await current.json()) as { version?: number };
+  const currentData = requireRecord(await current.json(), 'bitbucket pr read');
+  const version = numberOrNull(currentData.version) ?? undefined;
   const response = await fetch(apiBase, {
     method: 'PUT',
     headers: {

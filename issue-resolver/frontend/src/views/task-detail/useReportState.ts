@@ -13,7 +13,7 @@ import {
   getReportRun,
   getReportStatus,
   reembedReport,
-  runReportAgent,
+  runManagerAgent,
   type ReportStatus,
 } from "../../api/client";
 import {
@@ -108,7 +108,7 @@ export function useReportState({
   const [reportThinkingLevel, setReportThinkingLevel] = useState<string>("");
 
   const reportRunId = issueId
-    ? SessionAddress.forIssueRun(issueId, IssueRunKind.report).toString()
+    ? SessionAddress.forIssueRun(issueId, IssueRunKind.manager).toString()
     : "";
   const reportEvents = liveEventsByRun[reportRunId] ?? [];
   const reportPhase = reportPhaseOf(
@@ -230,7 +230,7 @@ export function useReportState({
     try {
       const modelParam = reportModel || undefined;
       const thinkingParam = reportThinkingLevel || undefined;
-      await runReportAgent(issue, modelParam, thinkingParam);
+      await runManagerAgent(issue, modelParam, thinkingParam);
       reportPollRef.current();
     } catch (error) {
       setReportError(messageOf(error, "Не удалось запустить генерацию отчёта"));

@@ -94,7 +94,7 @@ export function useStepLogModal({
     };
   } else if (report.reportExpanded) {
     modalTarget = {
-      title: STEP_LABELS.report,
+      title: STEP_LABELS.manager,
       attempt: 1,
       status: report.reportOutcomeStatus,
       active: report.reportPhase === RunState.running,
@@ -107,12 +107,16 @@ export function useStepLogModal({
       sessionId: report.reportRunId,
     };
   } else if (devopsExpanded && devopsRunLog) {
+    const devopsStatus = statusOf(devopsRunLog);
     modalTarget = {
       title: STEP_LABELS.devops,
       attempt: devopsRunLog.attempt,
-      status: statusOf(devopsRunLog),
-      active: false,
-      events: sessionEventsOf(devopsRunLog),
+      status: devopsStatus,
+      active: isActiveStatus(devopsStatus),
+      events: [
+        ...sessionEventsOf(devopsRunLog),
+        ...(liveEventsByRun[devopsRunId] ?? []),
+      ],
       stats: devopsRunLog.stats ?? null,
       stdout: devopsRunLog.stdout,
       stderr: devopsRunLog.stderr,

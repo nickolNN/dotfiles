@@ -16,10 +16,12 @@ import {
   requireRecord,
   requireString,
 } from '../util/records';
+import { stringOrNull } from '../util/scalars';
 
 interface GitLabMrResponse {
   iid: number;
   web_url: string;
+  baseBranch?: string;
 }
 
 function createdMr(value: unknown): GitLabMrResponse {
@@ -33,9 +35,11 @@ function createdMr(value: unknown): GitLabMrResponse {
 function mrList(value: unknown): GitLabMrResponse[] {
   return requireArray(value, 'gitlab mr list').map((entry) => {
     const raw = requireRecord(entry, 'gitlab mr list entry');
+    const target = stringOrNull(raw.target_branch);
     return {
       iid: requireNumber(raw, 'iid', 'gitlab mr list entry'),
       web_url: requireString(raw, 'web_url', 'gitlab mr list entry'),
+      ...(target === null ? {} : { baseBranch: target }),
     };
   });
 }
@@ -78,14 +82,22 @@ export async function findGitLabOpenMr(
 ): Promise<MrCreateResult | null> {
   const path = gitlabProjectPath(input.repositoryUrl);
   const host = hostOf(input.repositoryUrl);
+  const targetFilter =
+    input.baseBranch === undefined
+      ? ''
+      : `&target_branch=${encodeURIComponent(input.baseBranch)}`;
   const res = await fetch(
-    `https://${host}/api/v4/projects/${encodeURIComponent(path)}/merge_requests?source_branch=${encodeURIComponent(input.headBranch)}&target_branch=${encodeURIComponent(input.baseBranch)}&state=opened&per_page=1`,
+    `https://${host}/api/v4/projects/${encodeURIComponent(path)}/merge_requests?source_branch=${encodeURIComponent(input.headBranch)}${targetFilter}&state=opened&per_page=1`,
     { headers: { 'PRIVATE-TOKEN': token } },
   );
   if (!res.ok) return null;
   const data = mrList(await res.json());
   if (data.length === 0) return null;
-  return { mrUrl: data[0].web_url, id: String(data[0].iid) };
+  return {
+    mrUrl: data[0].web_url,
+    id: String(data[0].iid),
+    baseBranch: data[0].baseBranch,
+  };
 }
 
 export async function updateGitLabMr(

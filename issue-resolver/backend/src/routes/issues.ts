@@ -13,6 +13,7 @@ import { registerIssueStart } from './issues/issue-start';
 import { registerIssueDevops } from './issues/devops';
 import { registerIssueIterations } from './issues/iterations';
 import { registerIssueJira } from './issues/jira';
+import { registerIssueManagerChat } from './issues/manager-chat';
 import { registerIssueReport } from './issues/report';
 import { registerIssueRuntime } from './issues/runtime';
 
@@ -31,6 +32,7 @@ export async function issuesRoutes(
   registerIssueJira(ctx);
   registerIssueArtifacts(ctx);
   registerIssueReport(ctx);
+  registerIssueManagerChat(ctx);
   registerIssueDevops(ctx);
   registerIssueIterations(ctx);
   registerIssueAttachments(ctx);

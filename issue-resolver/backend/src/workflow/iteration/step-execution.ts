@@ -4,6 +4,7 @@ import type {
   ExecutionPlan,
   SessionEvent,
   StepExecutionResult,
+  StepReportScenario,
   StepRun,
   WorkerTask,
 } from '@issue-resolver/shared';
@@ -56,6 +57,7 @@ export interface StepExecutionRequest {
   thinkingLevel?: string;
   autonomous?: boolean;
   resumeWorkers?: boolean;
+  resolveScenarios?: StepReportScenario[];
 }
 
 export interface StepExecutionOutcome {
@@ -106,6 +108,7 @@ export async function executeStepAgent(
     stateDigest,
     workingDir: agentWorkingDir,
     attempt: request.attempt,
+    resolveScenarios: request.resolveScenarios,
   };
   let stepActivity = 0;
   const runOptions = {

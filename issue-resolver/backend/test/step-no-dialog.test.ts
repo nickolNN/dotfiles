@@ -105,12 +105,12 @@ describe('a non-interactive step cannot ask the human anything', () => {
     }
   });
 
-  it('keeps room tools out of every step', () => {
+  it('keeps memory tools out of every step', () => {
     for (const step of STEPS) {
       const { args } = launch(step, false, 'local');
       const index = args.indexOf('--exclude-tools');
       expect(index, step).toBeGreaterThan(-1);
-      expect(args[index + 1], step).toContain('room_*');
+      expect(args[index + 1], step).toContain('memory_*');
     }
   });
 });

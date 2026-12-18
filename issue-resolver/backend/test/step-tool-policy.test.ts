@@ -24,7 +24,6 @@ import { sessionArgs } from '../src/pi/rpc-spawn';
 import { InMemoryStepSessionRegistry } from '../src/pi/session-registry';
 import {
   MEMORY_TOOL_PATTERNS,
-  ROOM_TOOL_PATTERNS,
   readOnlyStep,
   stepExcludeTools,
 } from '../src/pi/tool-policy';
@@ -153,10 +152,9 @@ async function runStepAgents(
   return calls;
 }
 
-function expectRoomToolsExcluded(calls: PiRunCall[]): void {
-  const expected = [...ROOM_TOOL_PATTERNS, ...MEMORY_TOOL_PATTERNS];
+function expectStepToolsExcluded(calls: PiRunCall[]): void {
+  const expected = [...MEMORY_TOOL_PATTERNS];
   expect(stepExcludeTools()).toEqual(expected);
-  expect(stepExcludeTools()).toEqual(expect.arrayContaining(MEMORY_TOOL_PATTERNS));
   for (const call of calls) {
     expect(call.options?.excludeTools).toEqual(expected);
     const args = sessionArgs(call.options ?? {});
@@ -167,23 +165,23 @@ function expectRoomToolsExcluded(calls: PiRunCall[]): void {
 }
 
 describe('readOnlyStep', () => {
-  it('report — read-only, resolve — исполняет', () => {
-    expect(readOnlyStep(PipelineStep.report)).toBe(true);
+  it('manager — read-only, resolve — исполняет', () => {
+    expect(readOnlyStep(PipelineStep.manager)).toBe(true);
     expect(readOnlyStep(PipelineStep.resolve)).toBe(false);
   });
 });
 
-describe('room_* недоступен агенту шага в любой топологии', () => {
-  it('single: агент resolve стартует с исключением room_*', async () => {
+describe('memory_* недоступен агенту шага в любой топологии', () => {
+  it('single: агент resolve стартует с исключением memory_*', async () => {
     const calls = await runStepAgents(
       { mode: ExecutionMode.single, rationale: 'one agent' },
       1,
     );
 
-    expectRoomToolsExcluded(calls);
+    expectStepToolsExcluded(calls);
   });
 
-  it('волна: исполнители и финальный координатор стартуют с исключением room_*', async () => {
+  it('волна: исполнители и финальный координатор стартуют с исключением memory_*', async () => {
     const calls = await runStepAgents(
       {
         mode: ExecutionMode.stages,
@@ -207,10 +205,10 @@ describe('room_* недоступен агенту шага в любой топ
       StepAgentRole.worker,
       StepAgentRole.coordinator,
     ]);
-    expectRoomToolsExcluded(calls);
+    expectStepToolsExcluded(calls);
   });
 
-  it('stages: исполнители, координатор этапа и финальный lead стартуют с исключением room_*', async () => {
+  it('stages: исполнители, координатор этапа и финальный lead стартуют с исключением memory_*', async () => {
     const calls = await runStepAgents(
       {
         mode: ExecutionMode.stages,
@@ -236,6 +234,6 @@ describe('room_* недоступен агенту шага в любой топ
       StepAgentRole.worker,
       StepAgentRole.coordinator,
     ]);
-    expectRoomToolsExcluded(calls);
+    expectStepToolsExcluded(calls);
   });
 });

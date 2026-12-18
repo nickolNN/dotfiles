@@ -37,13 +37,9 @@ survive has to live in the workspace or the sessions/skills volumes.
   `typescript-language-server`, `bash-language-server`, `gopls`,
   `golangci-lint`, `delve`, …
 - CLI: `git`, `gh`, `git-lfs`, `jq`, `ripgrep`/`rg`, `fd`, `fzf`, `htop`, `unzip`
-- `nginx` (`nginx-light`) — run a repo's local proxy config natively.
-  Micro-frontend repos ship `nginx-local/conf.d/*.conf` + `docker-compose.yaml`
-  for a laptop; docker-in-docker does NOT work here, so translate the compose
-  volumes/hosts (`host.docker.internal` → `127.0.0.1`, image paths → real
-  `dist/`) and serve with `nginx -c <conf> -p <prefix>`. As non-root put `pid`,
-  `error_log` and every `*_temp_path` under `/tmp` and omit the `user`
-  directive.
+- `nginx` (`nginx-light`) — run a repo's local proxy config natively;
+  docker-in-docker does NOT work here. The compose-translation table and the
+  non-root config recipe live in the `devops-recipes` skill.
 - browser automation: MCP web tools first (websearch/webfetch), then
   `agent-browser` (system Chromium) as the fallback; playwright
   (chromium/firefox/webkit), puppeteer (shares the system Chromium via
@@ -59,14 +55,18 @@ survive has to live in the workspace or the sessions/skills volumes.
   is missing it first aliases an installed build — instant, no download —
   and downloads only as a last resort); outside it, `npx playwright install chromium` in the repo.
 - the pi coding agent itself + `pi-lens`, `pi-goal`,
-  `pi-agents-talk-to-each-other`, `web-search-mcp`
+  `pi-memory`, `pi-token-speed` (tokens/sec
+  status-bar meter), `web-search-mcp`. The package list is the `BASE_PKGS`
+  seed in `dotfiles-agent/Dockerfile`, not the host's `pi/settings.json`:
+  finalize overwrites `packages` with what the seed installed, so a package
+  added only on the host is missing in the container until the seed lists it
 - baked remote skills: agent-browser, caveman, clean-code, code-review,
   codebase-design, diagnosing-bugs, domain-modeling, find-skills,
   frontend-design, glyph, grilling, megacave, ponytail, pr, retro, tdd, teach,
   theme-factory, to-questionnaire, ultracave, verification-before-completion,
   wayfinder, web-design-guidelines, writing-for-agents
 - repo skills (re-synced every launch): artifact-style, container-environment,
-  coordinator, issue-resolver-ops, refine
+  devops-recipes, issue-resolver-ops, refine
 
 Both lists are a snapshot, not a contract — **no count is trustworthy**, and a
 skill added to the Dockerfile after the last image build is missing until a

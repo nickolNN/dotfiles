@@ -40,9 +40,11 @@ export class FakeMrClient implements MrClient {
       (mr) =>
         mr.repositoryUrl === input.repositoryUrl &&
         mr.headBranch === input.headBranch &&
-        mr.baseBranch === input.baseBranch,
+        (input.baseBranch === undefined || mr.baseBranch === input.baseBranch),
     );
-    return found ? { mrUrl: found.mrUrl, id: found.mrUrl } : null;
+    return found
+      ? { mrUrl: found.mrUrl, id: found.mrUrl, baseBranch: found.baseBranch }
+      : null;
   }
 
   readonly updateCalls: MrUpdateInput[] = [];

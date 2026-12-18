@@ -1,5 +1,4 @@
 import type { SessionInfo, SessionQueue } from './types';
-import AnsiText from './AnsiText';
 
 type QueueItemKind = 'steer' | 'follow-up';
 
@@ -41,8 +40,7 @@ export default function SessionInfoBar({
   if (
     info.sessionName === null &&
     info.thinkingLevel === null &&
-    info.queue === null &&
-    info.statuses.length === 0
+    info.queue === null
   ) {
     return null;
   }
@@ -87,15 +85,6 @@ export default function SessionInfoBar({
             ↩ {item.text}
           </button>
         ))}
-      {info.statuses.map((status) => (
-        <span
-          key={status.key}
-          data-testid={`session-status-${status.key}`}
-          className="border border-[#008F11] px-1"
-        >
-          {status.key}: <AnsiText text={status.text} />
-        </span>
-      ))}
     </div>
   );
 }

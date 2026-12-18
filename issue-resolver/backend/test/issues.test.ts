@@ -18,7 +18,7 @@ import { createDb } from '../src/db/client';
 import { issueRepositories, issues, iterations, stepRuns } from '../src/db/schema';
 import { FakePiRunner, type PiRunOptions } from '../src/pi/runner';
 import { InMemorySseHub } from '../src/sse/hub';
-import { isReportRunActive } from '../src/workflow/run-iteration.service';
+import { isManagerRunActive } from '../src/workflow/run-iteration.service';
 
 const db = createDb(':memory:');
 const app = buildApp(db);
@@ -442,11 +442,11 @@ class PendingReportPi extends FakePiRunner {
     prompt: string,
     options?: PiRunOptions,
   ): Promise<StepExecutionResult> {
-    if (options?.stepRunId?.endsWith('.report')) {
+    if (options?.stepRunId?.endsWith('.manager')) {
       return new Promise((resolve) => {
         this.release = () =>
           resolve({
-            step: 'report',
+            step: 'manager',
             exitCode: 0,
             report: null,
             stdout: '',
@@ -469,7 +469,7 @@ class FailingReportPi extends FakePiRunner {
     prompt: string,
     options?: PiRunOptions,
   ): Promise<StepExecutionResult> {
-    if (options?.stepRunId?.endsWith('.report')) {
+    if (options?.stepRunId?.endsWith('.manager')) {
       return Promise.reject(new Error('report boom'));
     }
     return super.run(containerName, prompt, options);
@@ -482,7 +482,7 @@ class DiagramWarningReportPi extends FakePiRunner {
     prompt: string,
     options?: PiRunOptions,
   ): Promise<StepExecutionResult> {
-    if (options?.stepRunId?.endsWith('.report') && options.cwd) {
+    if (options?.stepRunId?.endsWith('.manager') && options.cwd) {
       mkdirSync(options.cwd, { recursive: true });
       writeFileSync(
         join(options.cwd, 'report.md'),
@@ -518,7 +518,7 @@ class LeakyReportPi extends FakePiRunner {
     prompt: string,
     options?: PiRunOptions,
   ): Promise<StepExecutionResult> {
-    if (options?.stepRunId?.endsWith('.report') && options.cwd) {
+    if (options?.stepRunId?.endsWith('.manager') && options.cwd) {
       mkdirSync(options.cwd, { recursive: true });
       writeFileSync(
         join(options.cwd, 'report.md'),
@@ -545,7 +545,7 @@ class ObservedModelPi extends FakePiRunner {
     prompt: string,
     options?: PiRunOptions,
   ): Promise<StepExecutionResult> {
-    if (options?.stepRunId?.endsWith('.report') && options.cwd) {
+    if (options?.stepRunId?.endsWith('.manager') && options.cwd) {
       mkdirSync(options.cwd, { recursive: true });
       writeFileSync(
         join(options.cwd, 'report.md'),
@@ -553,7 +553,7 @@ class ObservedModelPi extends FakePiRunner {
         'utf8',
       );
       return Promise.resolve({
-        step: 'report',
+        step: 'manager',
         exitCode: 0,
         report: { status: 'pass', summary: 'ok' },
         stdout: '',
@@ -587,7 +587,7 @@ class AnchoringReportPi extends FakePiRunner {
     prompt: string,
     options?: PiRunOptions,
   ): Promise<StepExecutionResult> {
-    if (options?.stepRunId?.endsWith('.report') && options.cwd) {
+    if (options?.stepRunId?.endsWith('.manager') && options.cwd) {
       mkdirSync(options.cwd, { recursive: true });
       writeFileSync(join(options.cwd, 'report.md'), '# Отчёт\n', 'utf8');
       writeFileSync(
@@ -604,7 +604,7 @@ class AnchoringReportPi extends FakePiRunner {
         },
       });
       return Promise.resolve({
-        step: 'report',
+        step: 'manager',
         exitCode: 0,
         report: { status: 'pass', summary: 'ok' },
         stdout: '',
@@ -667,7 +667,7 @@ describe('report routes (D13–D18)', () => {
     });
 
     expect(response.statusCode).toBe(202);
-    expect(response.json()).toEqual({ ok: true, reportRunId: `issue.${id}.report` });
+    expect(response.json()).toEqual({ ok: true, reportRunId: `issue.${id}.manager` });
   });
 
   it('D14: POST /issues/:id/report неизвестной задачи → 404', async () => {
@@ -734,7 +734,7 @@ describe('report routes (D13–D18)', () => {
         id: runId,
         issue_id: id,
         iteration_id: null,
-        step: 'report',
+        step: 'manager',
         attempt: 1,
         status: 'running',
         context: 'manual',
@@ -766,7 +766,7 @@ describe('report routes (D13–D18)', () => {
         id: runId,
         issue_id: id,
         iteration_id: null,
-        step: 'report',
+        step: 'manager',
         attempt: 1,
         status: 'running',
         context: 'manual',
@@ -799,17 +799,17 @@ describe('report routes (D13–D18)', () => {
       url: `${ENDPOINT}/${id}/report`,
     });
     expect(response.statusCode).toBe(202);
-    const reportRunId = response.json().reportRunId as string;
+    const managerRunId = response.json().reportRunId as string;
     const statuses = () =>
       events.filter(
         (event) =>
-          event.type === 'step_status' && event.stepRunId === reportRunId,
+          event.type === 'step_status' && event.stepRunId === managerRunId,
       );
 
     await vi.waitFor(() => expect(statuses()).toHaveLength(2));
     expect(JSON.parse(statuses()[0].data)).toMatchObject({
       status: 'running',
-      step: 'report',
+      step: 'manager',
     });
     expect(statuses()[1].data).toBe('failed');
     const status = await reportApp.inject({
@@ -893,7 +893,7 @@ describe('report routes (D13–D18)', () => {
         url: `${ENDPOINT}/${id}/report`,
       });
       expect(start.statusCode).toBe(202);
-      expect(isReportRunActive(id)).toBe(true);
+      expect(isManagerRunActive(id)).toBe(true);
 
       const during = await guardApp.inject({
         method: 'GET',
@@ -910,7 +910,7 @@ describe('report routes (D13–D18)', () => {
       expect(statusDuring.json().status).toBe('running');
 
       pi.releaseRun();
-      await vi.waitFor(() => expect(isReportRunActive(id)).toBe(false));
+      await vi.waitFor(() => expect(isManagerRunActive(id)).toBe(false));
     } finally {
       await guardApp.close();
     }
@@ -945,7 +945,7 @@ describe('report routes (D13–D18)', () => {
       expect(second.json()).toEqual({ error: 'report run already active' });
       expect(readdirSync(join(wsDir, 'reports'))).toEqual(stamps);
 
-      expect(isReportRunActive(id)).toBe(true);
+      expect(isManagerRunActive(id)).toBe(true);
       const status = await guardApp.inject({
         method: 'GET',
         url: `${ENDPOINT}/${id}/report/status`,
@@ -953,7 +953,7 @@ describe('report routes (D13–D18)', () => {
       expect(status.json().status).toBe('running');
 
       pi.releaseRun();
-      await vi.waitFor(() => expect(isReportRunActive(id)).toBe(false));
+      await vi.waitFor(() => expect(isManagerRunActive(id)).toBe(false));
     } finally {
       await guardApp.close();
     }
@@ -1055,7 +1055,7 @@ describe('report routes (D13–D18)', () => {
     const model = 'provider1/leaky-model-x1';
     const id = seedIssueRow();
     db.update(issues)
-      .set({ step_models: { report: model } })
+      .set({ step_models: { manager: model } })
       .where(eq(issues.id, id))
       .run();
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -1327,7 +1327,7 @@ describe('report routes (D13–D18)', () => {
         expect(
           lines().some(
             (line) =>
-              line.includes('report agent started:') &&
+              line.includes('manager agent started:') &&
               line.includes('trigger=manual') &&
               line.includes('origin=http://localhost:5173'),
           ),
@@ -1476,7 +1476,7 @@ describe('report routes (D13–D18)', () => {
 
       await vi.waitFor(() => {
         const call = pi.calls.find(
-          (item) => item.options?.stepRunId === `issue.${id}.report`,
+          (item) => item.options?.stepRunId === `issue.${id}.manager`,
         );
         expect(call?.options?.model).toBe('iteration-model-y');
       });

@@ -15,13 +15,15 @@ rules agreed for this container. Upstream behaviour is described below; these po
   saturates. Outside the engine the variable is unset: an interactive session has no declared budget
   and a human waiting on wall-clock.
 - **Depth is one, by exclusion rather than by starvation.** Every child is spawned with
-  `--exclude-tools subagent,room_*,question,round,goal_*`, so it cannot delegate further, cannot join a
-  room, cannot block on an interactive question, and cannot complete the caller's goal. Children load
+  `--exclude-tools subagent,room_*,question,round,goal_*`, so it cannot delegate further, cannot block
+  on an interactive question, and cannot complete the caller's goal. The `room_*` entry stays as
+  defense-in-depth (see the next point). Children load
   extensions, skills and MCP like any other session: a child gets the tools its work needs, including
   pi-lens and codemode. `--exclude-tools` is applied after every other selection option, MCP included.
-- **A child never inherits the caller's room.** `PI_AGENT_ROOM` is deleted from the child environment.
-  The room extension takes its default room from that variable, so excluding `room_*` tools alone would
-  still let a child join the caller's room and receive messages.
+- **Rooms are gone; the room guards stay as defense-in-depth.** The rooms package
+  (`pi-agents-talk-to-each-other`) was removed from the image. The `room_*` tool exclusion and the
+  `PI_AGENT_ROOM` deletion from the child environment remain, so a child could not join a room even
+  if the package were ever reinstalled.
 - **Tool policy is per child, via `excludeTools` frontmatter.** `tools:` is an allowlist and plain names
   replace the whole selection, which would drop pi-lens; `excludeTools:` subtracts from the full set
   instead. A read-only child uses `tools: +grep,+find,+ls` (additive, because grep/find/ls are not in the
@@ -37,8 +39,16 @@ rules agreed for this container. Upstream behaviour is described below; these po
   `agentScope` argument, so a step cannot widen its own roster: with `project`, user-scope agents are
   not loaded at all and a writing `worker` is absent from a review step instead of forbidden by prose.
   The engine sets it per step. Unset (interactive use), the argument chooses and `user` is the default.
-- **Children are spawned with `--no-approve`**, matching the engine, so trust-gated project-local
-  resources behave deterministically in a non-interactive run.
+- **Children are spawned with `--approve`**, matching the engine: a child's cwd is the caller's
+  working folder (the engine-owned issue workspace), never a checkout, so the repositories' own
+  `.pi` stays out of reach while pi-lens sees a trusted project and keeps LSP, project linters and
+  PATH. Under `--no-approve` a child ran untrusted and pi-lens degraded silently — `--mode json`
+  suppresses its banner, so nothing surfaced to the caller.
+- **Children inherit the push guard.** `PI_PUSH_GUARD_PATH` (set by the engine's `stepAgentEnv`) is
+  passed to the child as `--extension`, so `git push` is blocked there exactly as in its parent —
+  including a push hidden in `&&`, `;`, a pipeline, `$(…)`, backticks, `sh -c`, `xargs` or `eval`.
+  Pushing belongs to the engine; committing is allowed and is not blocked. Unset (interactive use),
+  no guard is added.
 - **Children share the caller's process group, so killing the caller reaps them.** Children are
   spawned *without* `detached`, which keeps them in the group of the `pi` process that spawned them.
   The engine spawns each step as a group leader and kills the whole group on finish, abort and timeout,
@@ -77,7 +87,7 @@ pi's built-in extensions — `codemode` and the `skill` tool with them. Strippin
 
 ## Structure
 
-```
+```text
 subagent/
 ├── README.md            # This file
 ├── index.ts             # The extension (entry point)
@@ -152,22 +162,26 @@ without rewriting files, so concurrent runs sharing one roster cannot race.
 ## Usage
 
 ### Single agent
-```
+
+```text
 Use scout to find all authentication code
 ```
 
 ### Parallel execution
-```
+
+```text
 Run 2 scouts in parallel: one to find models, one to find providers
 ```
 
 ### Chained workflow
-```
+
+```text
 Use a chain: first have scout find the read tool, then have planner suggest improvements
 ```
 
 ### Workflow prompts
-```
+
+```text
 /implement add Redis caching to the session store
 /scout-and-plan refactor auth to support OAuth
 /implement-and-review add input validation to API endpoints
@@ -176,7 +190,7 @@ Use a chain: first have scout find the read tool, then have planner suggest impr
 ## Tool Modes
 
 | Mode | Parameter | Description |
-|------|-----------|-------------|
+| ------ | ----------- | ------------- |
 | Single | `{ agent, task }` | One agent, one task |
 | Parallel | `{ tasks: [...] }` | Multiple agents run concurrently (max 8, 4 concurrent) |
 | Chain | `{ chain: [...] }` | Sequential with `{previous}` placeholder |
@@ -184,17 +198,20 @@ Use a chain: first have scout find the read tool, then have planner suggest impr
 ## Output Display
 
 **Collapsed view** (default):
+
 - Status icon (✓/✗/⏳) and agent name
 - Last 5-10 items (tool calls and text)
 - Usage stats: `3 turns ↑input ↓output RcacheRead WcacheWrite $cost ctx:contextTokens model`
 
 **Expanded view** (Ctrl+O):
+
 - Full task text
 - All tool calls with formatted arguments
 - Final output rendered as Markdown
 - Per-task usage (for chain/parallel)
 
 **Parallel mode streaming**:
+
 - Shows all tasks with live status (⏳ running, ✓ done, ✗ failed)
 - Updates as each task makes progress
 - Distinguishes pending, running, completed, failed, and aborted tasks
@@ -202,6 +219,7 @@ Use a chain: first have scout find the read tool, then have planner suggest impr
 - Returns failure diagnostics from stderr/error messages when a child exits before producing output
 
 **Tool call formatting** (mimics built-in tools):
+
 - `$ command` for bash
 - `read ~/path:1-10` for read
 - `grep /pattern/ in ~/path` for grep
@@ -228,6 +246,7 @@ default selection); the two forms cannot be mixed. `excludeTools` accepts names 
 always applied last.
 
 **Locations:**
+
 - `~/.pi/agent/agents/*.md` - User-level (with `agentScope: "user"` or `"both"`)
 - `.pi/agents/*.md` - Project-level (only with `agentScope: "project"` or `"both"`)
 
@@ -236,7 +255,7 @@ Project agents override user agents with the same name when `agentScope: "both"`
 ## Sample Agents
 
 | Agent | Purpose | Model | Tools |
-|-------|---------|-------|-------|
+| ------- | --------- | ------- | ------- |
 | `scout` | Fast codebase recon | inherited | read, grep, find, ls, bash |
 | `planner` | Implementation plans | inherited | read, grep, find, ls |
 | `reviewer` | Code review | inherited | read, grep, find, ls, bash |
@@ -246,7 +265,7 @@ Project agents override user agents with the same name when `agentScope: "both"`
 ## Workflow Prompts
 
 | Prompt | Flow |
-|--------|------|
+| -------- | ------ |
 | `/implement <query>` | scout → planner → worker |
 | `/scout-and-plan <query>` | scout → planner |
 | `/implement-and-review <query>` | worker → reviewer → worker |

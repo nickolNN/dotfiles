@@ -31,13 +31,13 @@ the code behind it changes, rather than amending it.
 
 - **active-run registries stay separate instances, not separate shapes.** The shape is
   already shared: `util/active-runs.ts:23 createActiveRuns` (on `main` since `54670716`) is
-  used by `devops-session.ts:98`, `report-run/tracking.ts:4` and `retro/active-runs.ts:4`.
+  used by `devops-session.ts:98`, `manager-run/tracking.ts:4` and `retro/active-runs.ts:4`.
   What differs is the policy each instance carries. `devops-session.ts` keys a set keyed
-  by `issueId` where a second start logs and returns; `report-run/tracking.ts`
-  keys the same way but answers skip/409 *and* keeps `lastReportOutcome` next to
+  by `issueId` where a second start logs and returns; `manager-run/tracking.ts`
+  keys the same way but answers skip/409 *and* keeps `lastManagerOutcome` next to
   it; `retro/active-runs.ts` keys by `runId` and exposes
   `activeRetroRunId()`/`abortRetroRun`, with no "second start" rule at all. One
-  shared `Set` would make a devops run count as an active *report* run for the
+  shared `Set` would make a devops run count as an active *manager* run for the
   same issue, reviewed 2026-11-05. Share the shape when the keys and the
   duplicate-start rule agree; they do not here.
 
@@ -83,7 +83,22 @@ the code behind it changes, rather than amending it.
 
 - **`getStepRun` and `listStepRunsByIteration` stay exported and tested.** Production reaches step runs through `listStepRunsWithLog`/`getLatestStepRunForIssue`, but the ordering contract (`created_at`, `rowid` tiebreak) is only observable through the plain list functions; deleting them would delete the tests that pin the tiebreak. They stay as the repository seam, reviewed 2026-11-05.
 
-- **`TaskHeaderCard`, `AgentComposer` and `ReportSection` sit above the target and below the ceiling.** Each is one card: a header with actions, a composer with its own toolbar, a report block with its own action row and a transcript. Splitting them would cut through a single piece of state (`expanded`, `draft`, `report view`) and hand the parent a prop bag, which the size rule explicitly calls worse than a long file, reviewed 2026-11-05.
+- **`AgentComposer` and `ReportSection` sit above the target and below the
+  ceiling.** Re-measured 2026-12-17: 316 and 341 lines, unchanged. Each is one
+  card: a composer with its own toolbar, a report block with its own action row
+  and a transcript. Splitting them would cut through a single piece of state
+  (`draft`, `report view`) and hand the parent a prop bag, which the size rule
+  explicitly calls worse than a long file, reviewed 2026-11-05.
+
+- `frontend/src/views/task-detail/TaskHeaderCard.tsx` — **entry retired
+  2026-12-17, the code behind it changed.** The self-contained workspace-missing
+  a11y notice is now `WorkspaceMissingBadge.tsx` (29 lines, no props, owns its
+  `useId`) — the one seam that did not cut through shared state — leaving the
+  header at 390 lines. The old bullet claimed "below the ceiling" for a file that
+  measured 407 at `origin/main` (`81416a2c`) and 412 after the rename wave, both
+  above the 400 ceiling: the claim was false when written, and the measured
+  truth replaces it. Kept as a one-line record per this
+  file's exit rule.
 
 - **`views/tasks-list/constants.ts` stays one file.** It holds the table lookups for one screen — labels, icons, colors and the readiness order — plus the delete-timeout copy and the status sets. Splitting each table into its own file would scatter four lookups that are read together, reviewed 2026-11-05.
 
@@ -97,7 +112,7 @@ the code behind it changes, rather than amending it.
 
 - **`SessionEvent` discriminants stay inline literal types.** The union in `shared/src/types/session.ts` is the single source (`type: 'question'`, `'usage'`, …); `frontend/src/api/sse/parsers.ts` keeps a runtime `Set` of those names because a compiled type union cannot be enumerated at runtime. A frozen object would add a *third* place listing the same names and drift on the next event kind, and the parser's `Set` is the only value-side consumer, reviewed 2026-11-05.
 
-- **`ExecutionMode.single|stages` and the coordinator's `kind: 'wave'|'stages'` stay two vocabularies.** They name the same thing at different layers: the plan decides topology, the coordinator decides shape. The mapping is `stages.length === 1` (a single stage with several executors), it lives in `staged-resolve.ts` and is written down in `DESIGN-NOTES` §3. Collapsing them would put an execution-only distinction into the plan type, reviewed 2026-11-05.
+- **`ExecutionMode.single|stages` and the coordinator's `kind: 'wave'|'stages'` stay two vocabularies.** They name the same thing at different layers: the plan decides topology, the coordinator decides shape. The mapping is `stages.length === 1` (a single stage with several executors), it lives in `staged-resolve.ts` and is written down in `DESIGN-NOTES` §7. Collapsing them would put an execution-only distinction into the plan type, reviewed 2026-11-05.
 
 - **`report-render` keeps its own status vocabulary.** `DiagramStatus` (frozen) in `report-render/schema.ts` enumerates `pass|fail|blocked|running|na`: the first three are `StepReportStatus`, the last two exist only in a rendered report diagram, so the set is wider than the domain on purpose. Everything that *is* the domain references the domain — the `report.json` verdict enum is `Object.values(StepReportStatus)`, reviewed 2026-11-05.
 
@@ -148,9 +163,11 @@ the code behind it changes, rather than amending it.
   touched again for a new concern, do that split then, and remove this entry") is what fired:
   the role-aware checkout gate was that new concern.
 
-## `backend/src/pi/read-only-extension.ts` — 499 lines, over the 400 ceiling
+## `backend/src/pi/read-only-extension.ts` — 590 lines, over the 400 ceiling
 
-Accepted 2026-12-04, found by a standards review of `main...HEAD`. The file arrived with the
+Accepted 2026-12-04, found by a standards review of `main...HEAD`; re-measured
+2026-12-16 at 590 lines — the decision stands, the split is still that wave's work.
+The file arrived with the
 pi read-only extension wave, not the repository-edit wave, and it holds several reasons to
 change in one place: the command taxonomy, the git mutating-flag table, wrapper and duration
 handling, redirection policy, and the tool-name lists. The split is along those lines —
@@ -164,17 +181,12 @@ A read-only audit of the committed tree (`git archive HEAD`, 2026-12-04) counted
 standards review had sampled. The numbers are here so the next wave inherits a measurement
 instead of an impression; the full lists are reproducible by the same method.
 
-- **16 comments in `src`** (17 lines; 13 are JSDoc), against this repo's rule of none:
-  `backend/src/pi/rpc-events.ts:74`, `pi/rpc-spawn.ts:57`, `workflow/iteration/runner.ts:110`,
-  `workflow/prompts/feedback.ts:10`, `prompts/loader.ts:11`, `prompts/stage-prompt.ts:48`,
-  `prompts/step-prompt.ts:145`, `frontend/src/api/sse/guards.ts:87-88`,
-  `frontend/src/components/StepReportView.test.tsx:140`, `shared/src/control.ts:88`,
-  `step-result.ts:313,320`, `types/run.ts:4`, `types/step.ts:65,73,112`. Most belong to the
-  them predate this branch: `git blame` puts 12 of the 16 in `54670716`, which is on `main`,
-  and only four in the pi-extension and prompt commits (`32a6a138`, `0a7fc4d0` twice,
-  `f1c30d88`). So this is mostly inherited debt, not debt this branch created — worth knowing
-  before anyone offers to clean it up as part of an unrelated change. A wave that does not own
-  a file does not edit it.
+- **Comments in `src`, re-measured 2026-12-16 on `main`**: 35 comment blocks (31 JSDoc,
+  4 line comments) against this repo's rule of none — 10 in `backend/src`, 9 in
+  `frontend/src` (one in `StepReportView.test.tsx`), 16 in `shared/src`. This supersedes
+  the 2026-12-04 count of 16: the code behind that measurement changed, so its line list
+  and blame split are retired. The count is reproducible by scanning `//` and `/*`
+  openings in the three `src` trees.
 - **5 Cyrillic comments in tests** — deleted in this wave, since the rule is zero comments in
   any language and Russian belongs in titles and user-facing strings, not in comments.
 - **Exported identifiers with no importer outside their own file**: 43 values and 90 types

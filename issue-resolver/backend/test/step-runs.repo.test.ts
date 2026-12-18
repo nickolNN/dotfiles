@@ -745,7 +745,7 @@ describe('countStepRunsForIssueStep — номер попытки без чте�
     await createStepRun(db, {
       issueId,
       iterationId: null,
-      step: 'report',
+      step: 'manager',
       attempt: 1,
       context: 'manual',
     });

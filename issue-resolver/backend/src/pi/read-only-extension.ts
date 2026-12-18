@@ -262,7 +262,7 @@ export interface ReadOnlyPi {
   ): void;
 }
 
-interface Command {
+export interface Command {
   name: string;
   args: string[];
   text: string;
@@ -271,7 +271,7 @@ interface Command {
 
 type Verdict = string | null | undefined;
 
-function commandOf(segment: string): Command | null {
+export function commandOf(segment: string): Command | null {
   let words = segment.trim().split(/\s+/).filter(Boolean);
   for (;;) {
     while (words.length > 0 && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[0] ?? '')) {
@@ -510,7 +510,7 @@ function segmentViolation(segment: string): string | null {
   return EXECUTING_COMMANDS.has(command.name) ? clip(command.text) : null;
 }
 
-function segments(command: string): string[] {
+export function segments(command: string): string[] {
   const parts: string[] = [];
   let current = '';
   let quote: string | null = null;

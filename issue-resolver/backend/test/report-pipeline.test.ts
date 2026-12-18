@@ -18,7 +18,7 @@ import { InMemoryStepSessionRegistry } from '../src/pi/session-registry';
 import { InMemorySseHub } from '../src/sse/hub';
 import {
   reportWarningsFor,
-  runReportAgent,
+  runManagerAgent,
 } from '../src/workflow/run-iteration.service';
 import { StepReportStatus } from '@issue-resolver/shared';
 
@@ -30,7 +30,7 @@ const PNG_1PX = Buffer.from(
 );
 
 const pass = (): StepExecutionResult => ({
-  step: 'report',
+  step: 'manager',
   exitCode: 0,
   report: { status: StepReportStatus.pass, summary: 'report ok' },
   stdout: '',
@@ -51,7 +51,7 @@ class PipelinePi extends FakePiRunner {
     options?: PiRunOptions,
   ): Promise<StepExecutionResult> {
     const result = super.run(containerName, prompt, options);
-    if (options?.stepRunId?.endsWith('.report') && options.issueId) {
+    if (options?.stepRunId?.endsWith('.manager') && options.issueId) {
       const dir = join(this.root, options.issueId);
       mkdirSync(dir, { recursive: true });
       for (const [name, content] of Object.entries(this.files)) {
@@ -126,7 +126,7 @@ async function runReport(
   const issueId = seed(db);
   const pi = new PipelinePi(root, files);
   pi.enqueue(pass());
-  await runReportAgent(
+  await runManagerAgent(
     {
       pi,
       sse: new InMemorySseHub(),
@@ -138,7 +138,7 @@ async function runReport(
       issueId,
       containerName: 'c',
       hostDir: join(root, issueId),
-      prompt: 'p',
+      issueTitle: 'Pipeline corner cases', description: '', repoPaths: [],
     },
   );
   const htmlPath = join(root, issueId, 'report.html');

@@ -4,7 +4,6 @@ export interface CleanupResult {
   orphaned_workspaces: number;
   killed_processes: number;
   deleted_dirs: number;
-  deleted_rooms: number;
   errors: string[];
 }
 

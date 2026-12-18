@@ -24,25 +24,44 @@ export {
 export { refreshLatestResultSnapshot } from './result-snapshot';
 export { renderIterationReport } from './iteration-report';
 export {
+  buildEngineReport,
+  emitIterationReport,
+  type EngineMrLink,
+  type EngineReportDoc,
+  type EngineReportInput,
+  type EngineReportStep,
+} from './iteration-report-engine';
+export { spawnManagerAgent } from './manager-spawn';
+export {
   archiveReportArtifacts,
   archiveReportSession,
   type ReportArchiveResult,
 } from './report-archive';
 export {
-  REPORT_RUN_HEARTBEAT_MS,
-  isReportRunActive,
-  lastReportFailed,
-  runReportAgent,
-  type ReportRunDeps,
-  type RunReportAgentInput,
-} from './report-run';
+  MANAGER_RUN_HEARTBEAT_MS,
+  isManagerRunActive,
+  lastManagerFailed,
+  runManagerAgent,
+  type ManagerRunDeps,
+  type RunManagerAgentInput,
+} from './manager-run';
+export {
+  finalAssistantText,
+  isManagerAskActive,
+  markManagerAskActive,
+  runManagerAskAgent,
+  takePendingProposal,
+  unmarkManagerAskActive,
+  type ManagerAskDeps,
+  type RunManagerAskInput,
+} from './manager-ask';
 export {
   observedModelFor,
   reportWarningsFor,
 } from './report-warnings';
 export { rebuildReportPage } from './report-page';
 export {
-  reportModelFor,
-  reportThinkingLevelFor,
-} from './report-settings';
+  managerModelFor,
+  managerThinkingLevelFor,
+} from './manager-settings';
 export type { IterationRunDeps, RunIssueIterationInput } from './service-contracts';

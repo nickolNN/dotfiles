@@ -1,4 +1,4 @@
-import { FindingKind, StepRunStatus } from './status';
+import { ChangeClass, FindingKind, StepRunStatus } from './status';
 import { blockingFindings } from './step-result';
 import type { StepReport } from './types/step';
 import { PipelineStep } from './types/pipeline';
@@ -65,6 +65,24 @@ function advanceFrom(
     nextStep,
     iterationCompleted: nextStep === null,
   };
+}
+
+export function changeClassSkips(
+  step: PipelineStep,
+  changeClass: ChangeClass | null | undefined,
+): boolean {
+  if (!changeClass) return false;
+  if (changeClass === ChangeClass.none) {
+    return (
+      step === PipelineStep.review ||
+      step === PipelineStep.test ||
+      step === PipelineStep.pr
+    );
+  }
+  if (changeClass === ChangeClass.docs) {
+    return step === PipelineStep.test;
+  }
+  return false;
 }
 
 export function nextStepDecision(input: StepTransitionInput): StepTransition {

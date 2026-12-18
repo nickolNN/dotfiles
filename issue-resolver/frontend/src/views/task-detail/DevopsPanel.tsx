@@ -156,7 +156,7 @@ export default function DevopsPanel({
           startedAt={devopsRunLog?.created_at}
           live
           liveTestId="devops-live"
-          liveClassName="mt-2 h-[220px] overflow-auto border border-[#008F11] bg-[#000200] p-2"
+          liveClassName="h-[220px] overflow-auto p-2"
         />
       )}
       {devopsRunLog && devopsPhase !== RunState.running && (

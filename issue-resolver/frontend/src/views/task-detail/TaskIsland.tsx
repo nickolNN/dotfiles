@@ -22,6 +22,7 @@ interface TaskIslandProps {
   models: ModelDescriptor[];
   modelsLoading: boolean;
   deleteTimeoutError: string | null;
+  onIterationCreated: HeaderProps["onIterationCreated"];
   repo: HeaderProps["repo"];
   devops: HeaderProps["devops"];
   result: HeaderProps["result"];
@@ -59,6 +60,7 @@ export default function TaskIsland(props: TaskIslandProps) {
     models,
     modelsLoading,
     deleteTimeoutError,
+    onIterationCreated,
     repo,
     devops,
     result,
@@ -96,6 +98,8 @@ export default function TaskIsland(props: TaskIslandProps) {
           models={models}
           deleteTimeoutError={deleteTimeoutError}
           setExpandedStepRunId={setExpandedStepRunId}
+          liveEventsByRun={liveEventsByRun}
+          onIterationCreated={onIterationCreated}
           repo={repo}
           devops={devops}
           result={result}

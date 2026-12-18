@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { RunState } from "@issue-resolver/shared";
 import type {
   Issue,
@@ -5,6 +6,7 @@ import type {
   WorkspaceFile,
 } from "@issue-resolver/shared";
 import { API_BASE } from "../../api/client";
+import type { SessionEvent } from "../../api/session-events";
 import ModelThinkingSelect, { fullModelId } from "../../components/ModelThinkingSelect";
 import RunOutcome from "../../components/RunOutcome";
 import RunStatsLine from "../../components/RunStatsLine";
@@ -12,6 +14,7 @@ import { resolveFooter } from "../../components/SessionStatsBar";
 import { thinkingLevelsFor } from "../../constants/thinking-levels";
 import { RESULT_MD_FILENAME } from "./constants";
 import { formatStepDuration } from "./format";
+import ManagerChatModal from "./ManagerChatModal";
 import type { useReportState } from "./useReportState";
 
 interface ReportSectionActions {
@@ -27,6 +30,8 @@ export interface ReportSectionProps {
   resultReady: boolean;
   report: ReturnType<typeof useReportState>;
   actions: ReportSectionActions;
+  liveEventsByRun: Record<string, SessionEvent[]>;
+  onIterationCreated: (iterationId: string) => void;
 }
 
 function ReportStatusChip({
@@ -97,7 +102,10 @@ export default function ReportSection({
   resultReady,
   report,
   actions,
+  liveEventsByRun,
+  onIterationCreated,
 }: ReportSectionProps) {
+  const [chatOpen, setChatOpen] = useState(false);
   const {
     now,
     reportStatusInfo,
@@ -219,11 +227,21 @@ export default function ReportSection({
           <button
             type="button"
             data-testid="refresh-report"
+            title="Перезапускает менеджера задачи: он составляет краткую сводку текущего состояния. После итерации сводка строится движком автоматически."
             disabled={reportStarting}
             onClick={() => void refresh(issue.id)}
             className="min-h-9 rounded-none border border-[#008F11] px-3 py-1 text-xs font-medium text-[#00FF41]/80 hover:border-[#00FF41] hover:text-[#00FF41] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-[#008F11] disabled:hover:text-[#00FF41]/80 transition-base"
           >
-            🔄 Обновить
+            🤖 Обновить пересказ
+          </button>
+          <button
+            type="button"
+            data-testid="manager-chat-open"
+            title="Открывает чат с менеджером задачи: вопросы о состоянии задачи и предложение новой итерации."
+            onClick={() => setChatOpen(true)}
+            className="min-h-9 rounded-none border border-[#008F11] px-3 py-1 text-xs font-medium text-[#00FF41]/80 hover:border-[#00FF41] hover:text-[#00FF41] transition-base"
+          >
+            💬 Спросить менеджера
           </button>
         </div>
 
@@ -310,6 +328,14 @@ export default function ReportSection({
             reportRunLog?.stats ?? null,
           )}
         />
+        {chatOpen && (
+          <ManagerChatModal
+            issueId={issue.id}
+            liveEventsByRun={liveEventsByRun}
+            onClose={() => setChatOpen(false)}
+            onIterationCreated={onIterationCreated}
+          />
+        )}
       </section>
   );
 }

@@ -14,7 +14,6 @@ describe('stepAgentEnv', () => {
         PI_MODEL: 'deepseek-v4.1-flash',
         PI_PROVIDER: 'custom',
       },
-      'issue-123',
     );
 
     expect(env.PI_SESSION_FILE).toBeUndefined();
@@ -24,17 +23,16 @@ describe('stepAgentEnv', () => {
     expect(env.PI_PROVIDER).toBeUndefined();
     expect(env.PI_CODING_AGENT_DIR).toBe('/home/agent/.pi/agent');
     expect(env.PATH).toBe(`${guardsDir()}:/usr/bin`);
-    expect(env.PI_AGENT_ROOM).toBe('issue-123');
+    expect(env.PI_AGENT_ROOM).toBeUndefined();
   });
 
-  it('не мутирует исходный env и не наследует комнату запускающего', () => {
-    const base = { PI_SESSION_FILE: '/tmp/s.jsonl', PI_AGENT_ROOM: 'dotfiles' };
+  it('не мутирует исходный env и не наследует launcher-ключи', () => {
+    const base = { PI_SESSION_FILE: '/tmp/s.jsonl' };
 
     const env = stepAgentEnv(base);
 
     expect(base.PI_SESSION_FILE).toBe('/tmp/s.jsonl');
     expect(env.PI_SESSION_FILE).toBeUndefined();
-    expect(env.PI_AGENT_ROOM).toBeUndefined();
   });
 
   it('не ходит в pi.dev: каталог и версия отключены', () => {
@@ -53,7 +51,6 @@ describe('stepAgentEnv', () => {
   it('берёт детей из operator-owned ростера, а не из project-каталога задачи', () => {
     const env = stepAgentEnv(
       { PATH: '/usr/bin' },
-      'issue-1',
       undefined,
       undefined,
       2,
@@ -81,7 +78,6 @@ describe('stepAgentEnv', () => {
   it('autonomous refine выставляет PI_REFINE_AUTONOMOUS, интерактивный — нет', () => {
     const autonomous = stepAgentEnv(
       { PATH: '/usr/bin' },
-      'issue-1',
       'refine:grilling',
       true,
     );
@@ -89,7 +85,6 @@ describe('stepAgentEnv', () => {
 
     const interactive = stepAgentEnv(
       { PATH: '/usr/bin' },
-      'issue-1',
       'refine:grilling',
     );
     expect(interactive.PI_REFINE_AUTONOMOUS).toBeUndefined();

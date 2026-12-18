@@ -158,7 +158,7 @@ describe('runStagedResolve — последовательные этапы', () 
     expect(pi.calls[4].prompt).toContain('LEAD');
     expect(pi.calls[4].prompt).toContain('s1coord');
     expect(pi.calls[4].prompt).toContain('s2');
-    expect(pi.calls[4].prompt).not.toContain('report.md');
+    expect(pi.calls[4].prompt).not.toContain('Write \`report.md\`');
     expect(pi.calls[4].prompt).not.toContain('report.html');
     expect(pi.calls[4].prompt).toContain('.issue-step-result.json');
     expect(pi.calls[4].prompt).not.toContain('## Memory');
@@ -308,7 +308,7 @@ describe('runStagedResolve — один этап (волна без коорди
     expect(pi.calls[2].prompt).toContain('## Wave workers');
     expect(pi.calls[2].prompt).toContain('`.issue-stage-1-worker-1.json`: w1');
     expect(pi.calls[2].prompt).toContain('`.issue-stage-1-worker-2.json`: w2');
-    expect(pi.calls[2].prompt).not.toContain('No stage reports');
+    expect(pi.calls[2].prompt).not.toContain('No reports to integrate');
     expect(pi.calls[2].prompt).not.toContain('`.issue-stage-1.json`');
     expect(control.listAgents('iter-1').map((agent) => agent.role)).toEqual([
       'worker',

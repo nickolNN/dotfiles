@@ -136,7 +136,6 @@ export function loadDevOpsPrompt(
   return withSharedFragments(
     routing ? `${body}\n\n${routing}` : body,
     PipelineStep.devops,
-    ['browser-driving-brief.md'],
   );
 }
 

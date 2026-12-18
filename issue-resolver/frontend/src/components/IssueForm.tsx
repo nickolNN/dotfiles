@@ -1,4 +1,6 @@
 import {
+  useEffect,
+  useRef,
   useState,
   type FormEvent,
   type MouseEvent,
@@ -12,7 +14,7 @@ import QueryBoundary from './QueryBoundary';
 import DevopsModelField from './issue-form/DevopsModelField';
 import IssueBasics from './issue-form/IssueBasics';
 import JiraField from './issue-form/JiraField';
-import ReportModelField from './issue-form/ReportModelField';
+import ManagerModelField from './issue-form/ManagerModelField';
 import RepositoriesField from './issue-form/RepositoriesField';
 import { buildIssuePayload } from './issue-form/payload';
 import type { IssueFormProps } from './issue-form/types';
@@ -53,12 +55,20 @@ function IssueFormView({
   );
   const [files, setFiles] = useState<File[]>([]);
   const [workerCount, setWorkerCount] = useState(initialData?.workerCount ?? 0);
-  const [devOpsModel, setDevOpsModel] = useState(
-    initialData?.devopsModel ?? '',
-  );
+  const [devOpsModel, setDevOpsModel] = useState(initialData?.devopsModel ?? '');
   const [devOpsThinkingLevel, setDevOpsThinkingLevel] = useState<
     ThinkingLevel | ''
   >(initialData?.devopsThinkingLevel ?? '');
+
+  const devopsPresetApplied = useRef(false);
+  useEffect(() => {
+    if (devopsPresetApplied.current || initialData || !defaultStepModels) return;
+    devopsPresetApplied.current = true;
+    setDevOpsModel((current) => current || (defaultStepModels.devops ?? ''));
+    setDevOpsThinkingLevel(
+      (current) => current || (defaultStepThinkingLevels?.devops ?? ''),
+    );
+  }, [defaultStepModels, defaultStepThinkingLevels, initialData]);
 
   const { models, modelsLoading } = useModels();
   const {
@@ -209,7 +219,7 @@ function IssueFormView({
         onTogglePrRepo={togglePrRepo}
       />
 
-      <ReportModelField
+      <ManagerModelField
         models={models}
         modelsLoading={modelsLoading}
         stepModels={stepModels}

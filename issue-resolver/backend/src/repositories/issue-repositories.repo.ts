@@ -1,13 +1,14 @@
 import { and, eq } from 'drizzle-orm';
 import { RunInstructionsStatus } from '@issue-resolver/shared';
 import type { Db } from '../db/client';
-import { issueRepositories } from '../db/schema';
+import { issueRepositories, repositories } from '../db/schema';
 import { nowIso } from '../db/rows';
 
 export interface IssueRepositorySelection {
   id: string;
   repository_url: string;
   base_branch: string;
+  default_branch?: string | null;
   create_mr: boolean;
   bootstrap_enabled: boolean;
   dev_server: boolean;
@@ -17,6 +18,19 @@ export function listIssueRepositories(
   db: Db,
   issueId: string,
 ): IssueRepositorySelection[] {
+  const defaultByUrl = new Map<string, string | null>();
+  for (const row of db
+    .select({
+      clone_url: repositories.clone_url,
+      url: repositories.url,
+      default_branch: repositories.default_branch,
+    })
+    .from(repositories)
+    .all()) {
+    for (const key of [row.clone_url, row.url]) {
+      if (key) defaultByUrl.set(key, row.default_branch);
+    }
+  }
   return db
     .select()
     .from(issueRepositories)
@@ -26,6 +40,7 @@ export function listIssueRepositories(
       id: repository.id,
       repository_url: repository.repository_url,
       base_branch: repository.branch_name,
+      default_branch: defaultByUrl.get(repository.repository_url) ?? null,
       create_mr: !!repository.create_mr,
       bootstrap_enabled: repository.bootstrap_enabled ?? true,
       dev_server: repository.dev_server,

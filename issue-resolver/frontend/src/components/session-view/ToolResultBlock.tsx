@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import CollapsibleHead from './CollapsibleHead';
 import { formatToolDuration } from './format';
+import { toolResultLabel } from './tool-summary';
 
 export default function ToolResultBlock({
   toolName,
@@ -27,7 +28,7 @@ export default function ToolResultBlock({
         onToggle={() => setOpen((value) => !value)}
         icon={isError ? '✕' : '✓'}
         toolName={toolName}
-        label="result"
+        label={toolResultLabel(resultText)}
         duration={duration || undefined}
         error={isError}
       />

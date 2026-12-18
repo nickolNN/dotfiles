@@ -25,7 +25,7 @@ Drive the page with these semantic commands, one batch per scenario.
   costs the model several seconds, and 150 one-command turns is how a
   ten-minute check becomes a half-hour one. `agent-browser batch` reads a JSON
   array of commands on stdin.
-- Give every action 10 seconds, not 25: export
+- Give every action a 10-second timeout: export
   `AGENT_BROWSER_DEFAULT_TIMEOUT=10000` (or pass `--timeout 10000`). If the
   element is still absent after 10 s, record "not found after 10 s" and move to
   the next scenario; two attempts on one selector is a defect report, not a
@@ -66,9 +66,8 @@ When the check needs a browser stack:
 - The repository declares `playwright` or `@playwright/test` — use ITS copy,
   the version the project pins. When the launch fails with `Executable doesn't
   exist at /opt/ms-playwright/…`, run the helper the engine puts in your
-  working folder: `bash pw-browsers.sh <repo-dir>` (probes a launch, aliases an
-  installed build onto the missing revision first, downloads only when nothing
-  installed can launch).
+  working folder: `bash pw-browsers.sh <repo-dir>` (the probe→alias→download
+  algorithm lives in the `container-environment` skill).
 - The repository declares no browser stack at all — a CSS/token/docs package
   running `node:test` has none, and that is not a defect — use the Playwright
   the image already ships instead of adding a dependency to the repo:

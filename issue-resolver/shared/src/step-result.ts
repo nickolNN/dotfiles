@@ -6,6 +6,7 @@ import {
   StepFailureReason,
   isFindingKind,
   isFindingSeverity,
+  isChangeClass,
 } from './status';
 import type { SessionStats } from './types/session';
 import type {
@@ -258,6 +259,7 @@ export function parseStepReport(json: string): StepReport | null {
       ? { findings: findings.findings }
       : {}),
     ...(findings?.malformed ? { findingsMalformed: true } : {}),
+    ...(isChangeClass(obj.changeClass) ? { changeClass: obj.changeClass } : {}),
     ...(execution !== null ? { execution } : {}),
     ...(executionMalformed ? { executionMalformed } : {}),
   };

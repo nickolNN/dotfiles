@@ -136,7 +136,7 @@ describe('NewIssue — селектор модели (per-step)', () => {
     expect(
       screen.getByLabelText('Уровень размышления для шага Исполнение'),
     ).toBeInTheDocument();
-    expect(screen.getByTestId('report-model-input')).toBeInTheDocument();
+    expect(screen.getByTestId('manager-model-input')).toBeInTheDocument();
 
     fireEvent.click(screen.getByLabelText('Планирование'));
     fireEvent.click(screen.getByLabelText('Код-ревью'));
@@ -162,13 +162,13 @@ describe('NewIssue — селектор модели (per-step)', () => {
     });
   });
 
-  it('выбор модели для report попадает в POST body.step_models.report', async () => {
+  it('выбор модели для менеджера попадает в POST body.step_models.manager', async () => {
     const fetchMock = stubFetch();
 
     render(<NewIssue />);
     await screen.findAllByRole('option', { name: 'Model One' });
 
-    fireEvent.change(screen.getByTestId('report-model-input'), {
+    fireEvent.change(screen.getByTestId('manager-model-input'), {
       target: { value: 'p1/m2' },
     });
     await fillRequired();
@@ -176,7 +176,7 @@ describe('NewIssue — селектор модели (per-step)', () => {
 
     await waitFor(() => {
       const body = postBody(fetchMock);
-      expect(body.step_models).toEqual({ report: 'p1/m2' });
+      expect(body.step_models).toEqual({ manager: 'p1/m2' });
     });
   });
 
@@ -225,7 +225,7 @@ describe('NewIssue — селектор модели (per-step)', () => {
 
 describe('NewIssue — предзаполнение из сохранённого пресета', () => {
   it('пресет из настроек подставляется в селекты и уходит в POST', async () => {
-    const fetchMock = stubFetch({ resolve: 'p1/m1', report: 'p1/m2' });
+    const fetchMock = stubFetch({ resolve: 'p1/m1', manager: 'p1/m2' });
 
     render(<NewIssue />);
     await screen.findAllByRole('option', { name: 'Model One' });
@@ -235,19 +235,40 @@ describe('NewIssue — предзаполнение из сохранённог�
         screen.getByLabelText('Модель для шага Исполнение'),
       ).toHaveValue('p1/m1');
     });
-    expect(screen.getByTestId('report-model-input')).toHaveValue('p1/m2');
+    expect(screen.getByTestId('manager-model-input')).toHaveValue('p1/m2');
 
     await fillRequired();
     fireEvent.click(screen.getByRole('button', { name: 'Запустить' }));
 
     await waitFor(() => {
       const body = postBody(fetchMock);
-      expect(body.step_models).toEqual({ resolve: 'p1/m1', report: 'p1/m2' });
+      expect(body.step_models).toEqual({ resolve: 'p1/m1', manager: 'p1/m2' });
+    });
+  });
+
+  it('дефолт devops из настроек предзаполняет форму и уходит в POST', async () => {
+    const fetchMock = stubFetch({ devops: 'p1/m1' }, { devops: 'high' });
+
+    render(<NewIssue />);
+    await screen.findAllByRole('option', { name: 'Model One' });
+    await fillRequired();
+
+    await waitFor(() => {
+      expect(screen.getByTestId('devops-model-input')).toHaveValue('p1/m1');
+    });
+    expect(screen.getByTestId('devops-thinking-input')).toHaveValue('high');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Запустить' }));
+
+    await waitFor(() => {
+      const body = postBody(fetchMock);
+      expect(body.devops_model).toBe('p1/m1');
+      expect(body.devops_thinking_level).toBe('high');
     });
   });
 
   it('правка пользователя перебивает пресет', async () => {
-    const fetchMock = stubFetch({ resolve: 'p1/m1', report: 'p1/m2' });
+    const fetchMock = stubFetch({ resolve: 'p1/m1', manager: 'p1/m2' });
 
     render(<NewIssue />);
     await waitFor(() => {
@@ -264,7 +285,7 @@ describe('NewIssue — предзаполнение из сохранённог�
 
     await waitFor(() => {
       const body = postBody(fetchMock);
-      expect(body.step_models).toEqual({ resolve: 'p1/m2', report: 'p1/m2' });
+      expect(body.step_models).toEqual({ resolve: 'p1/m2', manager: 'p1/m2' });
     });
   });
 

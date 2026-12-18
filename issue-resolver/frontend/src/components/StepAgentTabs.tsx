@@ -1,7 +1,6 @@
 import { StepAgentStatus } from '@issue-resolver/shared';
-import AutoScrollBox from './AutoScrollBox';
 import CollectionState from './CollectionState';
-import SessionView from './SessionView';
+import LiveSessionCard from './LiveSessionCard';
 import AgentTabList from './step-agent-tabs/AgentTabList';
 import AgentTotals from './step-agent-tabs/AgentTotals';
 import { tabLabel } from './step-agent-tabs/agents';
@@ -62,6 +61,8 @@ export default function StepAgentTabs({
     >
       {(agents) => {
         if (!selected) return null;
+        const selectedStats =
+          selected.stats ?? statsByAgent?.[selected.id] ?? null;
 
         return (
           <div data-testid="step-agents" className="mt-2">
@@ -83,18 +84,13 @@ export default function StepAgentTabs({
             )}
 
             <div data-testid="step-agent-session" data-agent-id={selected.id}>
-              <AutoScrollBox
-                scrollKey={events.length}
-                className="mt-2 h-[300px] overflow-auto border border-[#008F11] bg-[#000200] p-2"
-              >
-                <SessionView
-                  events={events}
-                  stats={selected.stats ?? statsByAgent?.[selected.id] ?? null}
-                  running={selected.status === StepAgentStatus.running}
-                  showFooter
-                  emptyMessage={emptyMessage}
-                />
-              </AutoScrollBox>
+              <LiveSessionCard
+                events={events}
+                stats={selectedStats}
+                running={selected.status === StepAgentStatus.running}
+                startedAt={selected.startedAt}
+                emptyMessage={emptyMessage}
+              />
             </div>
           </div>
         );

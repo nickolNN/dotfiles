@@ -7,7 +7,7 @@ import type {
   StepReportStatus,
   StepRunStatus,
 } from '../status';
-import type { ExecutionMode } from '../status';
+import type { ChangeClass, ExecutionMode } from '../status';
 import type { PipelineStep } from './pipeline';
 import type { StepReportMrEntry } from './pr';
 import type { SessionEvent, SessionStats } from './session';
@@ -116,6 +116,7 @@ export interface StepReport {
   findingsMalformed?: boolean;
   execution?: ExecutionPlan;
   executionMalformed?: boolean;
+  changeClass?: ChangeClass;
   title?: string;
   description?: string;
   pr_error?: string;

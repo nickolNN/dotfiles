@@ -349,7 +349,15 @@ async function waitForFile(path: string): Promise<boolean> {
 }
 
 async function readMarker(marker: string): Promise<string> {
-  return (await waitForFile(marker)) ? readFileSync(marker, 'utf8').trim() : '';
+  const deadline = Date.now() + 20000;
+  for (;;) {
+    if (existsSync(marker)) {
+      const content = readFileSync(marker, 'utf8').trim();
+      if (content !== '') return content;
+    }
+    if (Date.now() > deadline) return '';
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
 }
 
 describe('restartDevServerForIteration — точка входа из issue_repositories.dev_server', () => {

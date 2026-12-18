@@ -178,6 +178,21 @@ CREATE TABLE IF NOT EXISTS retro_runs (
 CREATE INDEX IF NOT EXISTS retro_runs_created_at_idx
   ON retro_runs(created_at);
 
+CREATE TABLE IF NOT EXISTS manager_chats (
+  id TEXT PRIMARY KEY,
+  issue_id TEXT NOT NULL REFERENCES issues(id) ON DELETE CASCADE,
+  question TEXT NOT NULL,
+  answer TEXT,
+  status TEXT NOT NULL,
+  ask_run_id TEXT NOT NULL,
+  model TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS manager_chats_issue_id_idx
+  ON manager_chats(issue_id);
+
 CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL DEFAULT '',

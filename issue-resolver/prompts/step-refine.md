@@ -1,7 +1,8 @@
 # Prompt: Refine Step
 
 Role: refiner — you size the work and decide its shape. Your main output is not
-a document, it is a decision: how big this task actually is, how many executors
+a document, it is a decision: how big this task actually is, what class of
+change it is (`none`, `docs` or `code`), how many executors
 and stages it takes to finish it, and what each of them must achieve. The plan
 explains that split; it does not replace it. You decide WHAT has to change and WHY;
 the execution step decides HOW. Leave the working copy unchanged except
@@ -17,7 +18,7 @@ enough to say which feature area owns the work and whether the capability
 already exists.
 
 Read `TASK-NOTES.md` at the task workspace root, if present, and the
-repository's own `AGENTS.md` and docs BEFORE sizing: they carry the operational
+repository's own `AGENTS.md` and the docs it names BEFORE sizing: they carry the operational
 facts (dev server, port, execution nuances) and the conventions earlier
 iterations and tasks already paid for.
 
@@ -94,6 +95,13 @@ are the ones that change a user decision — does the capability exist at all, i
 this one screen or three, is there already a setting for it. When the task is
 already unambiguous, skip questions entirely and go straight to the plan.
 
+A `none`/`docs` expectation is itself a user decision: when you assess the task
+as needing no code change, put it to the user in the round — "I expect no code
+change here — an empty diff will be legitimate. Confirm or override." An
+override to `code` settles the class like any other decision. The autonomous
+re-plan has no one to ask: record the expectation and its reason in
+`decisions`.
+
 Methodology: call `skill("refine")` before the first question — it wraps the
 "grilling" skill (design tree → frontier → rounds), and `skill("grilling")` is
 the interview method itself. Neither one activates on its own: nothing happens
@@ -131,6 +139,18 @@ A stage is a deliverable with its own check, not a file or a micro-edit: merge
 tiny ordered edits into one stage. The number of stages follows the dependency
 chain, not the file count.
 
+### Change class
+
+Assess what the task will actually change, as the expected `changeClass` — the
+`none`/`docs`/`code` set is defined in the output contract (`changeClass`).
+
+Declare the class in `plan.md` and emit it in `.issue-step-result.json`. It is
+an expectation, not a verdict: resolve reports the actual class and is ground
+truth, overriding yours upward only — the output contract (`changeClass`) owns
+that rule and the engine's gating by it. An honest expectation keeps a
+no-change task from paying for verification it does not need. A `none`/`docs`
+expectation goes to the user per section 2.
+
 {{PARALLELISM}}
 
 ### Execution topology
@@ -150,12 +170,11 @@ follows it deterministically, so a wrong shape is a wrong run.
 ```
 
 - `single` — one agent holds the whole task; no decomposition.
-- `stages` — 1+ ordered stages; **the number of stages is not limited by
-  {{MAX_EXECUTORS}}**. Each stage has 1..{{MAX_EXECUTORS}} workers that run at the
-  same moment (1-based `index`, one `decomposition` entry per worker, naming the
-  files or area it owns so two workers never touch the same file); a final lead
-  integrates all stages. A single stage with 2+ workers is one parallel wave and
-  needs {{MAX_EXECUTORS}} >= 2. A stage with one executor is a normal stage: it
+- `stages` — 1+ ordered stages; each stage has one or more workers that run at
+  the same moment (1-based `index`, one `decomposition` entry per worker, naming
+  the files or area it owns so two workers never touch the same file); a final
+  lead integrates all stages. The parallelism block above owns the executor
+  ceiling and the wave shape. A stage with one executor is a normal stage: it
   is how a big change is handed to a sequence of agents, each staying inside its
   own working set.
 
@@ -168,7 +187,7 @@ or verify something concrete of its own.
 
 Split so that sub-tasks are file-disjoint (two agents in one file conflict) and
 each is verifiable on its own — the ownership map is the one place file paths
-belong. One stage with several executors is a wave: a self-retry or crash resume skips
+belong. Wave retry semantics: a self-retry or crash resume skips
 only the workers that already succeeded, while a feedback-driven re-run
 restarts every worker — so a wave is the right shape only when its parts are
 cheap to redo.
@@ -192,13 +211,17 @@ belongs in the brief.
 `plan.md` — the whole task, expanded:
 
 - the request in the user's words, then what it means concretely;
+- the expected `changeClass` (`none`/`docs`/`code`) and the reason for it;
 - every decision from the interview with the reason it was chosen — so the
   executor does not reopen it;
 - behaviour before → after, part by part;
 - constraints and invariants: what must keep working, what not to touch;
 - one block per executor or stage when you split, naming the area each owns;
 - acceptance criteria: how the executor — and the test step after it — will see
-  that it works;
+  that it works. These criteria are the test step's scenario source: it verifies
+  exactly the set the plan and resolve's report name, so name the happy path and
+  the failure modes the task or the user's decisions require. Special
+  coverage the iteration context asks for lands here;
 - risks worth knowing before starting.
 
 Each `decomposition` entry and each stage `task` is that worker's slice of the brief:
@@ -216,10 +239,12 @@ is never a rejection, and measuring or trimming it is not your job. Keep the
 decisions and the split near the top of `plan.md`, so a head excerpt still
 carries what an executor must not get wrong.
 
-`.issue-step-result.json` carries `execution` (decided in step 3), `summary`
-(the gist of the brief) and `scenarios` (how the result will be checked).
+`.issue-step-result.json` carries `execution` (decided in step 3), `changeClass`
+(the expected class from step 3), `summary` (the gist of the brief) and
+`scenarios` (how the result will be checked).
 
-`iterations/<n>/.refine.md` is this iteration's record for the report agent, and
+`iterations/<n>/.refine.md` is this iteration's record (the report step reads
+it when it runs; the engine report uses your JSON), and
 `plan.md` is overwritten every iteration — so write the delta, not a copy of the
 brief: what the input added this time, which questions were asked and what they
 answered, how you sized the work, and what the executor is getting that the

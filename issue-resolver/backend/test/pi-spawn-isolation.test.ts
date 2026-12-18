@@ -27,14 +27,15 @@ describe('sessionArgs — ресурсы шага решаются команд�
     expect(sessionArgs({ readOnly: true })).not.toContain('--no-mcp');
   });
 
-  it('--no-approve есть при любой политике инструментов', () => {
-    expect(sessionArgs({})).toContain('--no-approve');
-    expect(sessionArgs({ tools: ['read', 'bash'] })).toContain('--no-approve');
+  it('--approve есть при любой политике инструментов', () => {
+    expect(sessionArgs({})).toContain('--approve');
+    expect(sessionArgs({ tools: ['read', 'bash'] })).toContain('--approve');
+    expect(sessionArgs({})).not.toContain('--no-approve');
   });
 
-  it('--no-approve есть у guarded и round шага', () => {
-    expect(sessionArgs({ readOnly: true })).toContain('--no-approve');
-    expect(sessionArgs({ round: true })).toContain('--no-approve');
+  it('--approve есть у guarded и round шага', () => {
+    expect(sessionArgs({ readOnly: true })).toContain('--approve');
+    expect(sessionArgs({ round: true })).toContain('--approve');
   });
 
   it('шаг не гасит built-in extensions: в них живут codemode и skill', () => {

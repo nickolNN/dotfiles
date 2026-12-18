@@ -106,6 +106,12 @@ export function mapUiRequest(event: RpcEvent): SessionEvent | null {
   }
 }
 
+export function uiStateSlot(event: SessionEvent): string | null {
+  if (event.type === 'status') return `status:${event.key}`;
+  if (event.type === 'widget') return `widget:${event.placement}:${event.key}`;
+  return null;
+}
+
 type RetryCounters = Pick<
   RpcEvent,
   'attempt' | 'maxAttempts' | 'delayMs' | 'errorMessage'

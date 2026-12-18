@@ -5,8 +5,12 @@
 Code here carries **no comments**; the doctrine and the directive-comment list
 live in [`CODING_STANDARDS.md`](CODING_STANDARDS.md) §Knowledge. Invariants a
 future reader could break without noticing live in
-[`docs/DESIGN-NOTES.md`](docs/DESIGN-NOTES.md) — read it before touching
-pipelines, pi sessions, the report path, SSE or the DB.
+[`docs/DESIGN-NOTES.md`](docs/DESIGN-NOTES.md) — read the section that owns what
+you are about to change (pipelines §1–2, pi sessions §3, DB §4, SSE §5, report §6,
+topology §7, frontend §8, workspace/security §9, routing/tooling §10, children §11,
+devops guards §12, output contract §13, prompt hygiene §14, page driving §15,
+rule homes §16, publishing §17),
+not the whole file.
 
 ## Repository layout
 
@@ -20,10 +24,12 @@ Which document answers which question:
   API table.
 - `docs/FEATURES.md` — what the system does, in the present tense.
 - `docs/DESIGN-NOTES.md` — why, and the invariants the code cannot express.
-- `docs/SUBAGENT-REVISION.md` — the subagent topology: what delegation replaces,
-  what stages are still for, and the measured child toolsets.
+- `docs/SUBAGENT-REVISION.md` — historical revision (pre pi 1.9.0); the live
+  subagent topology is `docs/DESIGN-NOTES.md` §11.
 - `CODING_STANDARDS.md` — the code doctrine; `docs/REVIEW-EXCEPTIONS.md` — the
   decisions a review must not reopen.
+- `CONTAINER_AGENTS.md` (workspace root) — the concrete tool map for this container:
+  the verification ladder, navigation and execution.
 
 ## Working rules
 
@@ -35,8 +41,9 @@ Which document answers which question:
   same commit.
 - Tests are the specification of behaviour: a change lands with a test that
   fails without it.
-- Verification before reporting done: `npx tsc --noEmit` in `shared/`,
-  `backend/`, `frontend/`, then `npx vitest run` in each.
+- Verification before reporting done (direct work on this repo; pipeline steps
+  follow their prompt's scope): `npx tsc --noEmit` in `shared/`, `backend/`,
+  `frontend/`, then `npx vitest run` in each.
 - A suite run is evidence only for the tree it started on. Write `HEAD`, the
   wall-clock start and `free -m` into the log as the first line, and check that
   no source file has an mtime past that stamp before you believe the result.

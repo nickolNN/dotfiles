@@ -43,6 +43,7 @@ export interface SessionViewProps {
   startedAt?: string | null;
   showFooter?: boolean;
   hideInfo?: boolean;
+  hideWorking?: boolean;
   infoOnly?: boolean;
   onRecallQueued?: (text: string) => void;
 }

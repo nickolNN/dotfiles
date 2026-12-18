@@ -25,7 +25,7 @@ import {
 import { restartDevServerForIteration } from './iteration-dev-server';
 import { writeIterationReport } from './iteration-report';
 import { upsertMergeRequestsFromResultJson } from './merge-requests';
-import { spawnReportAgent } from './report-spawn';
+import { emitIterationReport } from './iteration-report-engine';
 import { snapshotIterationResult } from './result-snapshot';
 import type { IterationRunDeps, RunIssueIterationInput } from './service-contracts';
 import { nowIso } from '../db/rows';
@@ -100,10 +100,6 @@ export async function runIssueIteration(
     );
   }
 
-  if (reportOutcome) {
-    void spawnReportAgent(db, deps, reportOutcome);
-  }
-
   const finishedAt = nowIso();
   setIterationStatus(db, input.iteration.id, result.iterationStatus, finishedAt);
 
@@ -120,6 +116,10 @@ export async function runIssueIteration(
 
   const issueStatus = hasNextPending ? TaskStatus.pending : result.iterationStatus;
   setIssueStatus(db, input.issue.id, issueStatus, finishedAt);
+
+  if (reportOutcome) {
+    await emitIterationReport(db, deps, reportOutcome);
+  }
 
   void upsertMergeRequestsFromResultJson(db, workspaceRoot, input.issue.id).catch(
     (error) => console.error('upsertMergeRequests failed', error),

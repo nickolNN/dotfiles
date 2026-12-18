@@ -8,4 +8,4 @@ Answer the question directly. State what is visible, including anything that con
 
 If the image is missing or unreadable, say so plainly instead of guessing.
 
-Do not speculate about code you cannot see. Report only what the image shows.
+Report only what the image shows.

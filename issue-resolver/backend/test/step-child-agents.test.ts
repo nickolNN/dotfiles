@@ -141,7 +141,7 @@ describe('stepChildAllow', () => {
       PipelineStep.review,
       PipelineStep.refine,
       PipelineStep.pr,
-      PipelineStep.report,
+      PipelineStep.manager,
     ];
     for (const step of readOnly) {
       expect(stepChildAllow(step).split(',')).not.toContain('ir-worker');

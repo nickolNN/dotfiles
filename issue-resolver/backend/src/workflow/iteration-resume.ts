@@ -171,7 +171,7 @@ async function launchResume(
 
   const repoWorkspaces = await prepareIssueWorkspace(
     db,
-    iterationPrepareDeps(deps, {
+    iterationPrepareDeps(db, deps, {
       devopsModel: issue.devops_model ?? undefined,
       devopsThinkingLevel: issue.devops_thinking_level ?? undefined,
     }),

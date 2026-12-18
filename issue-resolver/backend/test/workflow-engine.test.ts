@@ -369,14 +369,14 @@ describe('runIteration — один шаг', () => {
     );
   });
 
-  it('desiredResult html → resolve prompt HE содержит report.html (это удел report-шага)', async () => {
+  it('desiredResult html → resolve prompt HE содержит report.html (это удел менеджера)', async () => {
     const { deps, pi } = makeDeps();
     pi.enqueue(pass('resolve'));
 
     await runIteration(deps, makeInput(['resolve'], undefined, 'html'));
 
     expect(pi.calls[0].prompt).not.toContain('report.html');
-    expect(pi.calls[0].prompt).not.toContain('report.md');
+    expect(pi.calls[0].prompt).not.toContain('Write \`report.md\`');
   });
 
   it('desiredResult не задан → resolve prompt HE требует report.md и report.html', async () => {
@@ -385,7 +385,7 @@ describe('runIteration — один шаг', () => {
 
     await runIteration(deps, makeInput(['resolve']));
 
-    expect(pi.calls[0].prompt).not.toContain('report.md');
+    expect(pi.calls[0].prompt).not.toContain('Write \`report.md\`');
     expect(pi.calls[0].prompt).not.toContain('report.html');
   });
 
@@ -1383,7 +1383,7 @@ describe('runIteration — pr-шаг (git commit/push + MR)', () => {
     mrToken,
   });
 
-  it('#4: workspace на feature-ветке отличной от base → pr переиспользует её', async () => {
+  it('#4: ветка задачи отлична от целевой (default_branch) → pr переиспользует её', async () => {
     const { deps, pi, git, mr } = makeDeps();
     pi.enqueue(pass('resolve'));
     pi.enqueue(pass('pr'));
@@ -1392,7 +1392,8 @@ describe('runIteration — pr-шаг (git commit/push + MR)', () => {
       {
         id: 'repo-row-1',
         repository_url: 'https://github.com/acme/app.git',
-        base_branch: 'master',
+        base_branch: existingBranch,
+        default_branch: 'master',
         create_mr: true,
       },
     ];
@@ -1660,7 +1661,7 @@ describe('runIteration — pr-шаг (git commit/push + MR)', () => {
     );
 
     expect(result).toEqual({ iterationStatus: 'failed', needsInput: false });
-    expect(git.commits).toHaveLength(1);
+    expect(git.commits).toHaveLength(0);
     expect(mr.calls).toEqual([]);
     const prRun = store.runs.find((run) => run.step === 'pr');
     expect(prRun?.status).toBe('failed');

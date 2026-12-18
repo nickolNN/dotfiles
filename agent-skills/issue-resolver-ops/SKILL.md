@@ -1,28 +1,27 @@
 ---
 name: issue-resolver-ops
 description: >
-  Runtime ops/debugging for the issue-resolver backend — live
-  SQLite DB, iteration/step status, restart safety, which prompt reached a
-  step agent, a report that did not improve, DevOps run and run-instructions
-  status. Use when it misbehaves:
-  empty/stale report, stuck step, wrong DB, prompt edit with no effect, tests.
+  issue-resolver ops — runtime debugging of the issue-resolver backend.
+  Use when it misbehaves: empty/stale report, stuck step, wrong DB, prompt
+  edit with no effect, a devops run or run-instructions that did not land,
+  test failures you suspect are environmental.
 ---
 
 # issue-resolver ops
 
 `<task>` = `<workspaceRoot>/<issueId>`. `workspaceRoot` is
-`$ISSUE_RESOLVER_DATA_DIR/workspaces` when that env is set, otherwise the
-hard-coded local default
+`$ISSUE_RESOLVER_WORKSPACE_ROOT`, else `$ISSUE_RESOLVER_DATA_DIR/workspaces`
+when that env is set, else the hard-coded local default
 `/home/agent/workspace/.issue-resolver/workspaces`
-(`backend/src/deps.ts:65-66`). In the container image the same tree is
-`/workspaces` (`backend/src/workspace/paths.ts:3`).
+(`backend/src/deps.ts:69-70`). In the container image the same tree is
+`/workspaces` (`backend/src/workspace/paths.ts:1`).
 
 ## Live DB and restart safety
 
 No `sqlite3` CLI, but Node 24 ships `node:sqlite` — use it. The DB is
 `backend/data/issue-resolver.db` (`DEFAULT_DB_PATH`,
-`backend/src/db/client.ts:8-11`), or `$ISSUE_RESOLVER_DATA_DIR/issue-resolver.db`
-when set (`dbPathFromEnv`, same file, lines 13-16). That env moves the **DB
+`backend/src/db/paths.ts:3-6`), or `$ISSUE_RESOLVER_DATA_DIR/issue-resolver.db`
+when set (`dbPathFromEnv`, same file, lines 8-11). That env moves the **DB
 only**; workspaces keep their own root (above). A same-named file elsewhere
 (`…/.issue-resolver/issue-resolver.db`) can exist with zero tables — it is a
 trap, not the live store.
@@ -48,14 +47,15 @@ Empty lists = safe. `bin/service.sh` starts `npm run start` = `tsx src/server.ts
 — **no watch**: `backend/src/**` edits need `./bin/service.sh restart`. Only
 `npm run dev` (`tsx watch src/server.ts`) reloads sources. `prompts/**` is in
 neither watch set, but needs no restart: `readPrompt` re-reads on mtime+size
-change (`backend/src/workflow/prompts.ts:17-27`), so the text ships on the next
+change (`backend/src/workflow/prompts/loader.ts:17-27`), so the text ships on the next
 spawn of any step agent.
 
 ## API prefix
 
 Every route lives under `/issue-resolver/api/v1` — declared per router, not in
-one place: `routes/issues.ts:75`, `routes/repos.ts:29`, `routes/admin.ts:12`,
-`routes/models.ts:8`, `routes/settings.ts:6`, `routes/stream.ts:13-20`. There is
+one place: `routes/issues/paths.ts:2-3`, `routes/repos.ts:30`,
+`routes/admin.ts:11`, `routes/models.ts:8`, `routes/settings.ts:29`,
+`routes/stream/contracts.ts:6-10`. There is
 **no `/api/...` alias**: `GET /api/issues` → 404 while `GET /ping` → 200 (health
 is `/ping`, unprefixed). A 404 on a remembered `/api/...` path is a prefix
 mistake, not a missing feature — re-read the `API_PATH` constant of that router
@@ -88,16 +88,27 @@ exists in `shared` `PipelineStep` only so the run has a step label.
 
 ## Report artifacts
 
-Post-iteration, fire-and-forget (`spawnReportAgent` in
-`workflow/run-iteration.service.ts`); `POST …/issues/:id/report` →
-`202 {ok, reportRunId}`. The agent writes `report.md` + `report.json` at
-`<task>/`; **`report.html` is rendered by the engine** from those two right after
-the agent exits (`workflow/report-render`), then the screenshots are inlined.
-Composition rules live in `prompts/step-report.md` and `docs/FEATURES.md` — this
-file only needs the operational facts:
+After every terminal iteration the **engine** mechanically collects the
+structured report (`emitIterationReport` → `buildEngineReport`,
+`workflow/iteration-report-engine.ts`, hooked in
+`workflow/run-issue-iteration.ts`): it writes `report.json` from the persisted
+step outputs at `<task>/`, then spawns the **task manager** («менеджер задачи»)
+to compose `report.md`, renders `report.html` from the pair and refreshes the
+result snapshot. The manager is a task-attached agent outside the pipeline (like
+devops, `IssueRunKind.manager`), an advisor/delegator that never edits code. It
+is FAST and write-only: all step texts (step JSON summaries/findings/decisions,
+`.<step>.md` narratives, `TASK-NOTES.md`) are inlined into its prompt; no bash,
+no git, no file exploration, no re-verification — one composition pass writes
+`report.md`. The old slow report agent (read files, loop tools) is gone. The
+same manager runs on demand: `POST …/issues/:id/report` → `202 {ok, reportRunId}`
+(`spawnManagerAgent` → `runManagerAgent`). The step label is
+`PipelineStep.manager`; the artifact names (`report.md/json/html`) are unchanged.
+Composition rules live in `prompts/manager.md` — this file only needs the
+operational facts:
 
-- Before each run `archiveReportArtifacts` moves the pair into
-  `<task>/reports/<stamp>/`; a failed archive aborts the run.
+- Before each emit or manager run `archiveReportArtifacts` moves the previous
+  pair into `<task>/reports/<stamp>/`; a failed archive aborts the manager run
+  and skips the engine emit (logged, not thrown).
 - `/result` serves the snapshot while the root is empty, flagged via
   `x-artifact-source`/`x-artifact-mtime` (mtime is ISO-Z without milliseconds);
   `404` only when neither exists.
@@ -108,8 +119,22 @@ file only needs the operational facts:
   header). Two detectors feed them: a model id in the authored files, and
   reading a previous `reports/**`/`.iteration-results/**` copy
   (`anchored on previous report: <path>`).
-- A run whose pi process is gone is closed as `failed` by `failOrphanReportRun`;
+- On restart `resumeOrphanedManagerRuns` (`workflow/manager-recovery.ts`)
+  resumes orphaned manager runs: rows still running/pending (or failed with the
+  restart-interrupted feedback) are closed as `failed` 'process restarted' and
+  the manager is relaunched once every iteration is terminal.
   `POST …/report/reembed` rebuilds the page from the existing markdown.
+
+Chat mode (implemented): `POST …/issues/:id/manager/ask` `{question}` →
+`202 {ok, askRunId, chatId}` spawns a fresh read-capable manager
+(`IssueRunKind.managerAsk`, tools `read`+`bash`, skill `task-manager`,
+`prompts/manager-chat.md`); the answer is its trailing assistant text, stored in
+`manager_chats` (`GET …/manager/chat` → `{chats, active}`). One ask per issue
+(`isManagerAskActive` → 409). `propose_iteration(context)` surfaces a confirm
+(`title 'Предложить итерацию'`) through the question→SSE→InlineQuestion path;
+`POST …/manager/ui-response` `{id, confirmed}` answers it and, on «Да», creates an
+iteration via `createNextIteration(context)`. `append_task_notes` appends to
+`<task>/TASK-NOTES.md`. Chat never flips the issue status or edits code.
 
 ## Did the prompt edit reach the agent?
 
@@ -154,7 +179,7 @@ console.log(
 
 Run each suite from its own workspace — no root vitest config; frontend
 specs need `jsdom` from `frontend/vite.config.ts`; root `npx vitest run`
-fails ~60 files (`document is not defined`). One run per room.
+fails ~60 files (`document is not defined`). One run per container.
 
 An "X is absent" claim needs a self-test of that pattern on a known-present
 line: without `-E` alternation is BRE and its silence proves nothing.
@@ -179,7 +204,8 @@ html sandboxed (`allow-scripts allow-popups` → opaque origin). `app.ts`
 `onResponse` logs every mutation (no bodies/headers beyond `Origin`):
 `mutate <METHOD> <url> origin=<…|none> status=<code> at=<ISO>`.
 
-## Room conventions
+## Inter-agent coordination
 
-`PI_AGENT_ROOM` = basename of the launched folder, overriding the global
-`defaultRoom`; state/handoff: `~/.pi/agent/rooms/<room>/_shared/` (no secrets).
+The rooms package (`pi-agents-talk-to-each-other`) was removed from the image;
+`PI_AGENT_ROOM` and `~/.pi/agent/rooms` no longer exist. Coordination is via
+subagents and the issue-resolver UI.

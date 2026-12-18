@@ -1,5 +1,5 @@
 import type { ComponentProps, Dispatch, SetStateAction } from "react";
-import { useId, useState } from "react";
+import { useState } from "react";
 import type {
   Issue,
   Iteration,
@@ -17,6 +17,8 @@ import RefreshIcon from "../../components/icons/RefreshIcon";
 import ReportSection from "./ReportSection";
 import RepositoryStatusPanel from "./RepositoryStatusPanel";
 import RepositoriesEditModal from "./RepositoriesEditModal";
+import TaskTitleEditor from "./TaskTitleEditor";
+import WorkspaceMissingBadge from "./WorkspaceMissingBadge";
 import { useSavedRepos } from "../../stores/queries";
 import type { IterationActions } from "./useIterationActions";
 import type { useReportState } from "./useReportState";
@@ -37,6 +39,8 @@ interface TaskHeaderCardProps {
   models: ModelDescriptor[];
   deleteTimeoutError: string | null;
   setExpandedStepRunId: Dispatch<SetStateAction<string | null>>;
+  liveEventsByRun: ReportSectionProps["liveEventsByRun"];
+  onIterationCreated: ReportSectionProps["onIterationCreated"];
   repo: {
     rows: RepositoryPanelProps["rows"];
     mrItems: RepositoryPanelProps["mrItems"];
@@ -82,10 +86,6 @@ interface TaskHeaderCardProps {
   };
 }
 
-const WORKSPACE_MISSING_LABEL = "Файлы задачи отсутствуют";
-const WORKSPACE_MISSING_DESCRIPTION =
-  "Чекаут репозитория отсутствует или неполон: папка удалена, клон не выполнялся или был прерван, либо на диске только частичный (shallow/blobless) клон — для репозитория, который нужно собирать или пушить, полный перенос ещё предстоит";
-
 function repositoriesEditReason(
   issue: Issue,
   iterations: Iteration[],
@@ -111,6 +111,8 @@ export default function TaskHeaderCard(props: TaskHeaderCardProps) {
     models,
     deleteTimeoutError,
     setExpandedStepRunId,
+    liveEventsByRun,
+    onIterationCreated,
     repo,
     devops,
     result,
@@ -147,7 +149,6 @@ export default function TaskHeaderCard(props: TaskHeaderCardProps) {
     setArtifactsOpen,
   } = result;
   const { issueFiles, fileError, handleDeleteFile, deletingFileId } = files;
-  const workspaceMissingDescriptionId = useId();
   const [repositoriesOpen, setRepositoriesOpen] = useState(false);
   const {
     data: savedRepos = [],
@@ -237,9 +238,7 @@ export default function TaskHeaderCard(props: TaskHeaderCardProps) {
               )}
               <header>
                 <div className="flex flex-wrap items-center gap-3">
-                  <h2 className="glow min-w-0 break-words text-xl font-semibold text-[#00FF41]">
-                    {state.data.issue.title}
-                  </h2>
+                  <TaskTitleEditor issueId={state.data.issue.id} title={state.data.issue.title} />
                   <span
                     data-testid="issue-status"
                     data-status={state.data.issue.status}
@@ -249,25 +248,7 @@ export default function TaskHeaderCard(props: TaskHeaderCardProps) {
                     {state.data.issue.status}
                   </span>
                   {state.data.issue.workspace_missing === true && (
-                    <>
-                      <span
-                        role="note"
-                        data-testid="workspace-missing"
-                        aria-label={WORKSPACE_MISSING_LABEL}
-                        aria-describedby={workspaceMissingDescriptionId}
-                        title={WORKSPACE_MISSING_DESCRIPTION}
-                        className="shrink-0 border border-[#FFB000] px-2 py-0.5 text-xs font-medium text-[#FFB000]"
-                      >
-                        {WORKSPACE_MISSING_LABEL}
-                      </span>
-                      <span
-                        id={workspaceMissingDescriptionId}
-                        data-testid="workspace-missing-description"
-                        className="sr-only"
-                      >
-                        {WORKSPACE_MISSING_DESCRIPTION}
-                      </span>
-                    </>
+                    <WorkspaceMissingBadge />
                   )}
                 </div>
                 {repoRows.length > 0 && (
@@ -355,6 +336,8 @@ export default function TaskHeaderCard(props: TaskHeaderCardProps) {
                     resultFiles={resultFiles}
                     resultReady={resultReady}
                     report={report}
+                    liveEventsByRun={liveEventsByRun}
+                    onIterationCreated={onIterationCreated}
                     actions={{
                       openResult: () => void openResult(),
                       setArtifactsOpen,

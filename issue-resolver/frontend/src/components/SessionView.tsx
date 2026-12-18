@@ -19,6 +19,7 @@ export default function SessionView({
   emptyMessage,
   showFooter = true,
   hideInfo = false,
+  hideWorking = false,
   infoOnly = false,
   running = false,
   startedAt = null,
@@ -95,13 +96,21 @@ export default function SessionView({
           {running && liveThinking !== null && (
             <ThinkingBlock thinking={liveThinking} streaming />
           )}
-          {running && <SessionWorking phase={phase} elapsedMs={elapsedMs} />}
+          {running && !hideWorking && (
+            <SessionWorking phase={phase} elapsedMs={elapsedMs} />
+          )}
           {bashText !== null && <BashBlock text={bashText} />}
           <SessionWidgets
             widgets={info.widgetsBelow}
             placement="belowEditor"
           />
-          {showFooter && <SessionStatsBar events={events} stats={stats} />}
+          {showFooter && (
+            <SessionStatsBar
+              events={events}
+              stats={stats}
+              statuses={info.statuses}
+            />
+          )}
         </>
       )}
     </div>

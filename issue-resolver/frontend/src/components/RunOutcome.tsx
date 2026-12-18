@@ -3,14 +3,10 @@ import type { SessionStats } from '@issue-resolver/shared';
 import { parseStepReport, StepRunStatus } from '@issue-resolver/shared';
 import type { SessionEvent } from '../api/session-events';
 import { stepStatusColor } from '../theme';
-import AutoScrollBox from './AutoScrollBox';
+import LiveSessionCard from './LiveSessionCard';
 import { STATUS_META } from './step-report/meta';
-import SessionView from './SessionView';
 
 export type RunPrefix = 'step' | 'report' | 'devops' | 'retro';
-
-const LIVE_CLASS =
-  'mt-2 h-[300px] overflow-auto border border-[#008F11] bg-[#000200] p-2';
 
 interface RunOutcomeProps {
   prefix: RunPrefix;
@@ -42,26 +38,17 @@ export default function RunOutcome({
   live = status === StepRunStatus.running || status === StepRunStatus.pending,
 }: RunOutcomeProps) {
   if (live) {
-    const view =
-      liveView !== undefined ? (
-        liveView
-      ) : (
-        <AutoScrollBox
-          scrollKey={events.length}
-          className={liveClassName ?? LIVE_CLASS}
-        >
-          <div data-testid={liveTestId ?? `${prefix}-session`}>
-            <SessionView
-              events={events}
-              stats={stats}
-              running
-              startedAt={startedAt}
-              showFooter={false}
-            />
-          </div>
-        </AutoScrollBox>
-      );
-    return <>{view}</>;
+    if (liveView !== undefined) return <>{liveView}</>;
+    return (
+      <LiveSessionCard
+        events={events}
+        stats={stats}
+        running
+        startedAt={startedAt}
+        className={liveClassName}
+        sessionTestId={liveTestId ?? `${prefix}-session`}
+      />
+    );
   }
 
   if (status === StepRunStatus.aborted) {

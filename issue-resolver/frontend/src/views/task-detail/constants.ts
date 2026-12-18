@@ -23,7 +23,7 @@ export const STEP_LABELS: Record<PipelineStep, string> = {
   [PipelineStep.review]: "Код-ревью",
   [PipelineStep.test]: "Тест",
   [PipelineStep.pr]: "PR",
-  [PipelineStep.report]: "Отчёт",
+  [PipelineStep.manager]: "Менеджер",
   [PipelineStep.devops]: "DevOps",
 };
 

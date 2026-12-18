@@ -55,6 +55,12 @@ export const STEP_RESULT_SCHEMA = {
       description: 'refine only: the execution plan this step declares.',
       additionalProperties: true,
     },
+    changeClass: {
+      type: 'string',
+      enum: ['none', 'docs', 'code'],
+      description:
+        'resolve only: what the change actually touched. The engine skips review/test/pr by it (none skips all three, docs skips test).',
+    },
     merge_requests: {
       type: 'array',
       description: 'pr only: the merge requests this step opened.',
@@ -92,7 +98,6 @@ export function stepResultTool(workingDir: string): StepResultTool {
     promptGuidelines: [
       'Write your narrative first, then call step_result once as your final action.',
       'Do not write .issue-step-result.json with write or edit; step_result owns that file.',
-      'After step_result the run ends, so nothing you plan to do afterwards will happen.',
     ],
     parameters: STEP_RESULT_SCHEMA,
     async execute(_toolCallId, params) {

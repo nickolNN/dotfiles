@@ -139,31 +139,54 @@ RUN for pkg in \
   && rm -rf /tmp/go-build*
 
 # ── golangci-lint ─────────────────────────────────────────────────
-# The version comes from the `releases/latest` HTML REDIRECT, never from
-# `api.github.com`. The REST API allows 60 unauthenticated requests per hour
-# per IP — a budget this network shares with every other build — and its 403
-# body arrives as a perfectly normal JSON error, so `jq -r .tag_name` prints
-# `null` and the build dies on a 404 for `.../download/null/...`, which reads
-# like a missing release. GitHub does not rate-limit the plain redirect, and
-# `-f` still fails loudly on 429. The pinned fallback keeps the build working
-# if the lookup ever returns nothing at all.
-RUN . /etc/environment \
-  && GCI_FALLBACK=v2.15.0 \
-  && GCI_VERSION=$(curl --retry 3 --retry-delay 5 --retry-all-errors -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/golangci/golangci-lint/releases/latest | sed 's#.*/tag/##') \
-  && case "$GCI_VERSION" in v[0-9]*) ;; *) echo "WARN: golangci-lint version lookup returned '$GCI_VERSION' — falling back to ${GCI_FALLBACK}" >&2; GCI_VERSION=$GCI_FALLBACK ;; esac \
-  && curl --retry 3 --retry-delay 5 --retry-all-errors -fsSL "https://github.com/golangci/golangci-lint/releases/download/${GCI_VERSION}/golangci-lint-${GCI_VERSION#v}-linux-${TARGETARCH}.tar.gz" \
-  | tar xz -C /usr/local/bin --strip-components=1 "golangci-lint-${GCI_VERSION#v}-linux-${TARGETARCH}/golangci-lint"
+# Pinned tag (never releases/latest) with per-arch sha256 taken from the
+# release's published golangci-lint-<ver>-checksums.txt, verified before the
+# binary is extracted — the same fetch()/sha256sum pattern as the pi-lens aux
+# binaries below. Best-effort: a failed fetch or a hash mismatch is WARN +
+# skip, never a build failure. Bump the tag and both hashes together.
+RUN GCI_TAG=v2.16.0; \
+    case "${TARGETARCH}" in \
+      amd64) GCI_SHA=9bb2f6f4a1d527a30f4dbf185efcb6435e86578f3bef62eb0a476467ca15e758 ;; \
+      arm64) GCI_SHA=528fd13315d32c624407cbd1f8e0193cbb469c3911ff5c998fbc5a40091e1066 ;; \
+      *) GCI_SHA=""; echo "WARN: golangci-lint publishes no asset for TARGETARCH=${TARGETARCH} — skipping" ;; \
+    esac; \
+    fetch() { curl -fL --connect-timeout 15 --max-time 600 "$1" -o "$2" \
+      || { echo "WARN: golangci-lint fetch failed: $1"; rm -f "$2"; return 0; }; \
+      printf '%s  %s\n' "$3" "$2" | sha256sum -c - >/dev/null 2>&1 \
+      || { echo "WARN: golangci-lint sha256 mismatch: $1"; rm -f "$2"; }; }; \
+    if [ -n "$GCI_SHA" ]; then \
+      fetch "https://github.com/golangci/golangci-lint/releases/download/${GCI_TAG}/golangci-lint-${GCI_TAG#v}-linux-${TARGETARCH}.tar.gz" /tmp/golangci-lint.tar.gz "$GCI_SHA"; \
+      if [ -f /tmp/golangci-lint.tar.gz ]; then \
+        tar xzf /tmp/golangci-lint.tar.gz -C /usr/local/bin --strip-components=1 "golangci-lint-${GCI_TAG#v}-linux-${TARGETARCH}/golangci-lint" \
+          || echo "WARN: golangci-lint extract failed"; \
+        rm -f /tmp/golangci-lint.tar.gz; \
+      fi; \
+    fi
 
 # ── lazygit ───────────────────────────────────────────────────────
-# Unlike golangci-lint and Go, lazygit assets use a lowercase GOOS and its own
-# arch names (`x86_64`, not `amd64`).
-RUN . /etc/environment \
-  && LG_FALLBACK=0.66.2 \
-  && LG_VERSION=$(curl --retry 3 --retry-delay 5 --retry-all-errors -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/jesseduffield/lazygit/releases/latest | sed 's#.*/tag/v\?##') \
-  && case "$LG_VERSION" in [0-9]*) ;; *) echo "WARN: lazygit version lookup returned '$LG_VERSION' — falling back to ${LG_FALLBACK}" >&2; LG_VERSION=$LG_FALLBACK ;; esac \
-  && case "$TARGETARCH" in amd64) LG_ARCH=x86_64 ;; arm64) LG_ARCH=arm64 ;; *) echo "ERROR: lazygit publishes no asset for TARGETARCH=$TARGETARCH" >&2; exit 1 ;; esac \
-  && curl --retry 3 --retry-delay 5 --retry-all-errors -fsSL "https://github.com/jesseduffield/lazygit/releases/download/v${LG_VERSION}/lazygit_${LG_VERSION}_linux_${LG_ARCH}.tar.gz" \
-  | tar xz -C /usr/local/bin lazygit
+# Pinned tag + per-arch sha256 from the release's published checksums.txt,
+# verified before extraction — the same best-effort fetch() pattern as
+# golangci-lint above (WARN + skip, never a build failure). Lazygit assets
+# use a lowercase GOOS and its own arch names (`x86_64`, not `amd64`).
+# Bump the tag and both hashes together.
+RUN LG_TAG=v0.68.0; \
+    case "${TARGETARCH}" in \
+      amd64) LG_ARCH=x86_64; LG_SHA=a6d8b2b1e193f5a51cd69d7f33009d38842e57740a38099deb0a2865cd7c58a4 ;; \
+      arm64) LG_ARCH=arm64; LG_SHA=13b33efd07da18bb72728c794aafbcd5a5f6dd21ad427a235e4edf161660ccce ;; \
+      *) LG_ARCH=""; LG_SHA=""; echo "WARN: lazygit publishes no asset for TARGETARCH=${TARGETARCH} — skipping" ;; \
+    esac; \
+    fetch() { curl -fL --connect-timeout 15 --max-time 600 "$1" -o "$2" \
+      || { echo "WARN: lazygit fetch failed: $1"; rm -f "$2"; return 0; }; \
+      printf '%s  %s\n' "$3" "$2" | sha256sum -c - >/dev/null 2>&1 \
+      || { echo "WARN: lazygit sha256 mismatch: $1"; rm -f "$2"; }; }; \
+    if [ -n "$LG_SHA" ]; then \
+      fetch "https://github.com/jesseduffield/lazygit/releases/download/${LG_TAG}/lazygit_${LG_TAG#v}_linux_${LG_ARCH}.tar.gz" /tmp/lazygit.tar.gz "$LG_SHA"; \
+      if [ -f /tmp/lazygit.tar.gz ]; then \
+        tar xzf /tmp/lazygit.tar.gz -C /usr/local/bin lazygit \
+          || echo "WARN: lazygit extract failed"; \
+        rm -f /tmp/lazygit.tar.gz; \
+      fi; \
+    fi
 
 # ── Neovim (from official releases) ──────────────────────────────
 RUN . /etc/environment \
@@ -329,6 +352,16 @@ RUN --mount=type=secret,id=npmrc,target=/root/.npmrc \
 ARG AGENT_UID=1000
 ARG AGENT_GID=1000
 
+# PENDING (next deliberate full rebuild): add `-n agent` to groupmod so the
+# group matches the user and `agent:agent` resolves. Without it the primary
+# group stays `node` (gid 1000), and `chown -R agent:agent` in a RUN fails
+# with "invalid group" — BuildKit only tolerates that string in
+# `COPY --chown`, where it silently drops the group and writes agent:node.
+# Deferred because this layer sits before every heavy install, so editing it
+# invalidates the whole downstream cache. Ownership is correct either way:
+# files land on $AGENT_UID / $AGENT_GID, i.e. the host user. Note that when
+# AGENT_GID names an existing Debian group (the macOS default 20 = dialout),
+# `id` prints that name — the gid is what matters, the name is cosmetic.
 RUN groupmod -o -g $AGENT_GID node \
   && usermod -o -u $AGENT_UID -g $AGENT_GID -d /home/agent -m -l agent node
 
@@ -353,7 +386,10 @@ ENV PATH="/home/agent/go/bin:${PATH}"
 # invalidate the heavy installs). Seed a minimal config now; the finalize
 # step below merges the installed `packages` back in. No `npmCommand` is
 # set, so pi falls back to its default `npm` backend.
-RUN BASE_PKGS='{"packages":["npm:pi-lens","npm:@narumitw/pi-goal","npm:pi-agents-talk-to-each-other","npm:pi-memory"]}' \
+# This seed list is AUTHORITATIVE: finalize overwrites the host's `packages`
+# with what was installed here, so a package listed only in host
+# pi/settings.json (e.g. pi-token-speed) silently never lands in the image.
+RUN BASE_PKGS='{"packages":["npm:pi-lens","npm:@narumitw/pi-goal","npm:pi-memory","npm:pi-token-speed"]}' \
   && mkdir -p /home/agent/.pi/agent/npm /home/agent/.pi/agent/sessions \
                /home/agent/.pi/agent/memory \
   && printf '%s\n' "$BASE_PKGS" > /home/agent/.pi/agent/settings.json \
@@ -376,16 +412,6 @@ RUN --mount=type=secret,id=npmrc,target=/home/agent/.npmrc,mode=0444 \
   # populates them they must not be baked into the image.
   && rm -rf /home/agent/.npm /home/agent/.cache/yarn \
             /home/agent/.cache/go-build
-
-# ── Per-process room override (PI_AGENT_ROOM) ────────────────────
-# Honor PI_AGENT_ROOM so each task forces its own room (issue-resolver
-# sets issue-<id>) above the global defaultRoom. Fail loudly if upstream
-# reshapes the line this patch anchors to.
-RUN ROOM_EXT=/home/agent/.pi/agent/npm/node_modules/pi-agents-talk-to-each-other/extensions/agent-room/index.ts \
-  && grep -q 'const defaultRoom = readConfig().defaultRoom;' "$ROOM_EXT" \
-  && sed -i 's/const defaultRoom = readConfig().defaultRoom;/const defaultRoom = process.env.PI_AGENT_ROOM || readConfig().defaultRoom;/' "$ROOM_EXT" \
-  && grep -q "process.env.PI_AGENT_ROOM" "$ROOM_EXT" \
-  || { echo "ERROR: room extension anchor not found — PI_AGENT_ROOM patch failed"; exit 1; }
 
 # ── Remote skills: skills CLI (codeload tarballs) ─────────────────
 # Format: repo:subpath; skill name = basename(subpath). check-remote-skills.sh
@@ -555,15 +581,62 @@ RUN jq '.mcpServers["web-search"] = {"command": "node", "args": ["/opt/web-searc
   && mv /tmp/pi-settings.merged /home/agent/.pi/agent/settings.json \
   && rm -rf /tmp/pi-config /tmp/pi-pkg-meta.json
 
-# ── pi-lens default posture ──────────────────────────────────────
-# Auto-format OFF by default in the container. pi-lens's formatter
-# auto-detect would otherwise reformat files with its own Biome/Prettier
-# fallback even when the project only declares eslint_d, so formatting is
-# left to the project's own tooling. A repo can opt back in with
-# `{"format": {"enabled": true}}` in its own `.pi-lens.json`.
-RUN mkdir -p /home/agent/.pi-lens \
-  && printf '%s\n' '{"format":{"enabled":false}}' \
-       > /home/agent/.pi-lens/config.json
+# ── pi-lens posture + durable LSP toolchain ──────────────────────
+# The config carries lsp.serverOverrides to pin each LSP server to an
+# image-owned binary (and tsserver to the preinstalled npm store). pi-lens
+# marks command-overridden builtins trustAllowed, so LSP also spawns in
+# untrusted (--no-approve) sessions; workers themselves spawn under
+# --approve. Auto-format stays OFF by default:
+# pi-lens's formatter auto-detect would otherwise reformat files with its
+# own Biome/Prettier fallback even when the project only declares eslint_d,
+# so formatting is left to the project's own tooling. A repo can opt back
+# in with `{"format": {"enabled": true}}` in its own `.pi-lens.json`.
+# The typescript store and the aux binaries are preinstalled into the image
+# so they survive a container rebuild without a first-use network fetch.
+COPY --chown=agent:agent dotfiles-agent/pi-lens.config.json /home/agent/.pi-lens/config.json
+RUN mkdir -p /home/agent/.pi-lens/tools \
+  && printf '%s\n' '{"name":"pi-lens-tools","version":"1.0.0","dependencies":{"typescript":"5.9.3"}}' \
+       > /home/agent/.pi-lens/tools/package.json \
+  && npm install --prefix /home/agent/.pi-lens/tools
+# Aux binaries are best-effort: a flaky/blocked GitHub must NOT fail the build.
+# typescript (the primary LSP) comes from the npm store above + the image's
+# typescript-language-server, so LSP is Active even if every aux fetch fails;
+# pi-lens then installs the missing aux at first use in a trusted session.
+# Releases are pinned to explicit tags (never /latest) and each download is
+# sha256-verified against the digest GitHub published for that exact release
+# asset before it is kept; a mismatch is treated like a failed fetch (WARN +
+# drop), so nothing unverified ever reaches chmod +x. Bump tags and hashes
+# together.
+RUN arch="$(uname -m)"; \
+    OG_TAG=v2.2.0; MM_TAG=2026-02-08; TY_TAG=v0.1.59; \
+    case "$arch" in \
+      aarch64) OG=opengrep_linux_aarch64; OG_SHA=135a399a546e555f386dec49fd66ccd4a569245d0e304b0109974c98d97470ca; \
+               MM=marksman-linux-arm64; MM_SHA=db8e124527f7f8048e3e6c91821b9c52ef173d92c01e47d221bf1337afd962fb; \
+               TY=aarch64-unknown-linux-gnu; TY_SHA=494871f9d95e146ebf1ad2ccdd5f0149729c68f2124d548f25f1d225b5b56e05 ;; \
+      x86_64)  OG=opengrep_linux_x86; OG_SHA=c5c4eaa125fb86348107e90faedee4fb8dfcd69b02eede3d035a7dd798e73a74; \
+               MM=marksman-linux-x64; MM_SHA=be5098e8213219269c47fc0d916a66fa31ce0602ec967475c722260aabf26087; \
+               TY=x86_64-unknown-linux-gnu; TY_SHA=cdd113975772a51362b9a56a162c532ee75b73700bcb3c1205618ed9a4726d27 ;; \
+      *) OG=""; MM=""; TY=""; echo "WARN: unsupported arch $arch — skipping pi-lens aux" ;; \
+    esac; \
+    mkdir -p /home/agent/.pi-lens/bin; \
+    fetch() { curl -fL --connect-timeout 15 --max-time 600 "$1" -o "$2" \
+      || { echo "WARN: pi-lens aux fetch failed: $1"; rm -f "$2"; return 0; }; \
+      printf '%s  %s\n' "$3" "$2" | sha256sum -c - >/dev/null 2>&1 \
+      || { echo "WARN: pi-lens aux sha256 mismatch: $1"; rm -f "$2"; }; }; \
+    [ -n "$OG" ] && fetch "https://github.com/opengrep/opengrep/releases/download/${OG_TAG}/${OG}" /home/agent/.pi-lens/bin/opengrep "$OG_SHA"; \
+    [ -n "$MM" ] && fetch "https://github.com/artempyanykh/marksman/releases/download/${MM_TAG}/${MM}" /home/agent/.pi-lens/bin/marksman "$MM_SHA"; \
+    if [ -n "$TY" ]; then \
+      fetch "https://github.com/tekumara/typos-lsp/releases/download/${TY_TAG}/typos-lsp-${TY_TAG}-${TY}.tar.gz" /tmp/typos-lsp.tar.gz "$TY_SHA"; \
+      tmpd="$(mktemp -d)"; \
+      tar -xzf /tmp/typos-lsp.tar.gz -C "$tmpd" 2>/dev/null \
+        && find "$tmpd" -name typos-lsp -type f -exec mv {} /home/agent/.pi-lens/bin/ \; \
+        || echo "WARN: typos-lsp extract skipped"; \
+      rm -rf "$tmpd" /tmp/typos-lsp.tar.gz; \
+    fi; \
+    chmod +x /home/agent/.pi-lens/bin/* 2>/dev/null || true; \
+    # Owner-only: there is no group named `agent` yet (see the groupmod note),
+    # and the gid inherited from the mkdir already equals the host's.
+    chown -R agent /home/agent/.pi-lens
 
 # ── Pre-trust workspace + sessions/memory volumes ─────────────
 # Mount sessions at runtime: -v agent-sessions:/home/agent/.pi/agent/sessions
@@ -578,7 +651,6 @@ RUN mkdir -p /home/agent/.pi-lens \
 # would shadow the baked settings.json/models.json/mcp.json/npm
 # and break the package setup installed above.
 RUN mkdir -p /home/agent/.pi/agent/sessions /home/agent/.pi/agent/memory \
-      /home/agent/.pi/agent/rooms \
   && echo '{"/home/agent/workspace":true}' > /home/agent/.pi/agent/trust.json
 # pi-memory stores MEMORY.md + daily logs here (env var, not config file).
 ENV PI_MEMORY_DIR=/home/agent/.pi/agent/memory
@@ -589,7 +661,6 @@ ENV PI_MEMORY_DIR=/home/agent/.pi/agent/memory
 # memory_search is unavailable — grep ~/.pi/agent/memory for keyword retrieval.
 VOLUME /home/agent/.pi/agent/sessions
 VOLUME /home/agent/.pi/agent/memory
-VOLUME /home/agent/.pi/agent/rooms
 
 # ── PID 1 init ───────────────────────────────────────────────────
 # tini as PID 1 reaps zombie children (chrome-devtools-mcp, browser helpers)

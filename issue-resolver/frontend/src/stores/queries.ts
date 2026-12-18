@@ -21,6 +21,7 @@ import {
   getStepRuns,
   getStepModelDefaults,
   getTags,
+  renameIssue,
   setHostname,
   setStepModelDefaults,
   updateRepository,
@@ -237,6 +238,18 @@ export function useCreateIssue() {
         ? createIssueWithFiles(request, files)
         : createIssue(request),
     onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.issues });
+    },
+  });
+}
+
+export function useRenameIssue() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, title }: { id: string; title: string }) =>
+      renameIssue(id, title),
+    onSuccess: (_issue, { id }) => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.issue(id) });
       queryClient.invalidateQueries({ queryKey: queryKeys.issues });
     },
   });

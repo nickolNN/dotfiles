@@ -11,7 +11,7 @@
 - **Code comments: follow the nearest repo rule, and it wins.** The rule lives
   next to the code — `issue-resolver/AGENTS.md` allows **none**, so there no
   docstring and no `//`, and the non-obvious "why" goes to
-  `docs/DESIGN-NOTES.md`. This file's "few" is the fallback for repos that have
+  `docs/DESIGN-NOTES.md`. A few comments are the fallback for repos that have
   no rule of their own, never a licence to add one where a repo says zero; a
   skill that likes explanatory comments (`clean-code`) loses to it. No Russian in
   code — not in a comment, docstring, or TODO. Russian stays only where it is

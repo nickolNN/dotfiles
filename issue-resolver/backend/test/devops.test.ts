@@ -718,8 +718,8 @@ describe('PiDevOpsAgent', () => {
     ).toContain('no saved instructions yet');
   });
 
-  it('системный промпт девопса требует codemode', () => {
-    expect(DEVOPS_SYSTEM_APPEND).toContain('Prefer `codemode`');
+  it('системный append девопса не дублирует codemode — его несёт capabilities', () => {
+    expect(DEVOPS_SYSTEM_APPEND).not.toContain('codemode');
   });
 
   it('промпт девопса несёт общий блок про codemode', () => {
@@ -728,11 +728,11 @@ describe('PiDevOpsAgent', () => {
     expect(text).toContain('`codemode` — prefer it over a pile of single calls');
   });
 
-  it('промпт девопса несёт правила вождения страницей', () => {
+  it('промпт девопса не несёт правил вождения страницей — его ось curl', () => {
     const text = loadDevOpsPrompt('/a', 'app', 5100);
 
-    expect(text).toContain('Driving a page');
-    expect(text).toContain('ONE `bash` call');
+    expect(text).not.toContain('Driving a page');
+    expect(text).not.toContain('ONE `bash` call');
   });
 
   it('промпт девопса несёт routing-блок своих скиллов', () => {
@@ -740,6 +740,7 @@ describe('PiDevOpsAgent', () => {
 
     expect(text).toContain('Skills you have');
     expect(text).toContain('skill("container-environment")');
+    expect(text).toContain('skill("devops-recipes")');
   });
 
   it('renderDevOpsPrompt отдаёт тестовый аккаунт девопсу', () => {

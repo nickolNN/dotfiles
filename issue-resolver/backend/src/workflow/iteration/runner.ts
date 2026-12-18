@@ -1,4 +1,9 @@
-import type { ExecutionPlan, SessionEvent } from '@issue-resolver/shared';
+import type {
+  ChangeClass,
+  ExecutionPlan,
+  SessionEvent,
+  StepReportScenario,
+} from '@issue-resolver/shared';
 import {
   MAX_PIPELINE_ATTEMPTS,
   MAX_SELF_RETRIES,
@@ -7,11 +12,12 @@ import {
   StepRunStatus,
   StepTransitionKind,
   TaskStatus,
+  changeClassSkips,
   maxExecutorsFor,
   nextStepDecision,
 } from '@issue-resolver/shared';
 import { previousAttemptFeedback, type PrTarget } from '../prompts';
-import { stepEvent } from '../sse-events';
+import { stepEvent, stepStatusEvent } from '../sse-events';
 import { RefineGateKind } from './refine-gate';
 import {
   resolveAgentStallTimeoutMs,
@@ -58,7 +64,8 @@ export async function runIteration(
     return {
       path: workspace.path,
       repoUrl: workspace.repoUrl,
-      baseBranch: repo?.base_branch ?? workspace.branch,
+      baseBranch:
+        repo?.default_branch ?? repo?.base_branch ?? workspace.branch,
       createMr: repo?.create_mr ?? false,
     };
   });
@@ -80,6 +87,8 @@ export async function runIteration(
     return next;
   };
   let stepRetries = 0;
+  let resolveChangeClass: ChangeClass | null = null;
+  let resolveScenarios: StepReportScenario[] = [];
   let resumeWorkers = false;
   let refineAutonomous = false;
   let feedback: string | null = input.resumeFeedback ?? null;
@@ -128,6 +137,28 @@ export async function runIteration(
 
   while (stepIndex < steps.length) {
     const step = steps[stepIndex];
+    if (changeClassSkips(step, resolveChangeClass)) {
+      const stepRun = await deps.store.createStepRun({
+        issueId: issue.id,
+        iterationId: iteration.id,
+        step,
+        attempt: nextAttempt(step),
+        context: iteration.context,
+      });
+      await deps.store.updateStepRun(stepRun.id, {
+        status: StepRunStatus.skipped,
+        feedback: `Skipped: resolve changeClass=${resolveChangeClass}, no ${step} needed`,
+      });
+      deps.sse.publish(
+        stepStatusEvent(issue.id, stepRun.id, StepRunStatus.skipped, {
+          iterationId: iteration.id,
+          step,
+        }),
+      );
+      stepIndex += 1;
+      stepRetries = 0;
+      continue;
+    }
     const model = (input.step_models?.[step] ?? input.model) || undefined;
     const thinkingLevel =
       (input.step_thinking_levels?.[step] ?? input.thinking_level) || undefined;
@@ -144,6 +175,7 @@ export async function runIteration(
       thinkingLevel,
       autonomous,
       resumeWorkers,
+      resolveScenarios,
     });
     resumeWorkers = false;
     if (attemptOutcome.kind === 'crashed') {
@@ -203,6 +235,11 @@ export async function runIteration(
       }
       refinedPlan = gate.refinedPlan;
       refinedExecution = gate.refinedExecution;
+    }
+
+    if (step === PipelineStep.resolve && status === StepRunStatus.success) {
+      resolveChangeClass = report?.changeClass ?? null;
+      resolveScenarios = report?.scenarios ?? [];
     }
 
     if (status === StepRunStatus.aborted) {

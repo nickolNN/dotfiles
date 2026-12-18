@@ -8,7 +8,7 @@ import {
   resumeOrphanedIterations,
   resumePendingIterations,
 } from './workflow/iteration-queue';
-import { resumeOrphanedReportRuns } from './workflow/report-recovery';
+import { resumeOrphanedManagerRuns } from './workflow/manager-recovery';
 import { DEFAULT_WORKSPACE_ROOT } from './workspace/paths';
 
 const config = loadConfig();
@@ -42,6 +42,6 @@ void resumePendingIterations(db, app.iterationRunDeps).catch((error) =>
 void resumeOrphanedIterations(db, app.iterationRunDeps).catch((error) =>
   console.error('[queue] resumeOrphanedIterations failed', error),
 );
-void resumeOrphanedReportRuns(db, app.iterationRunDeps).catch((error) =>
-  console.error('[queue] resumeOrphanedReportRuns failed', error),
+void resumeOrphanedManagerRuns(db, app.iterationRunDeps).catch((error) =>
+  console.error('[queue] resumeOrphanedManagerRuns failed', error),
 );
