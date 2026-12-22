@@ -4,7 +4,7 @@ import path from 'node:path';
 import { ThinkingLevel, isThinkingLevel } from '@issue-resolver/shared';
 import type { ModelDescriptor } from '@issue-resolver/shared';
 
-import { readJsonFile } from '../util/json-file';
+import { JSON_PARSE_FAILED, readJsonFile, tryParseJson } from '../util/json-file';
 import { asRecord } from '../util/records';
 
 export interface ModelSource {
@@ -100,6 +100,7 @@ function modelsFromPiConfig(input: unknown): ModelDescriptor[] {
       if (typeof m !== 'object' || m === null) continue;
       const record = m as Record<string, unknown>;
       if (typeof record.id !== 'string' || record.id.length === 0) continue;
+      if (record.type === 'classifier' || record.type === 'image') continue;
 
       const model: ModelDescriptor = { id: record.id, provider: providerName };
       if (typeof record.name === 'string') model.name = record.name;
@@ -129,6 +130,7 @@ function readPiModelsFile(env: NodeJS.ProcessEnv): ModelDescriptor[] {
       const models = modelsFromPiConfig(parsed);
       if (models.length > 0) return models;
     } catch {
+      continue;
     }
   }
   return [];
@@ -139,10 +141,10 @@ export function modelSourceFromEnv(
 ): ModelSource {
   const raw = env.MODELS_JSON;
   if (typeof raw === 'string' && raw.trim().length > 0) {
-    try {
-      const models = sanitizeModels(JSON.parse(raw));
+    const parsed = tryParseJson(raw);
+    if (parsed !== JSON_PARSE_FAILED) {
+      const models = sanitizeModels(parsed);
       if (models.length > 0) return new ConfigModelSource(models);
-    } catch {
     }
   }
 

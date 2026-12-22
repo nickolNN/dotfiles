@@ -81,6 +81,9 @@ container/global rules file is pointed at, not restated.
   (explicit always wins and is never validated), then fills a stored value only
   when its full id exists in the catalog (`deps.modelSource`); an absent id is
   omitted so the runner's `step_models[step] ?? model` fallback applies unchanged.
+  The catalog is chat-only: `modelsFromPiConfig` skips pi 1.11.0 `type: classifier`
+  / `type: image` entries — those are codemode decision/image models, not step
+  models, and the gateway rejects them on chat/completions.
   Thinking merges the same way but needs no catalog check: a stored thinking
   value is kept only when the step's model made it into the merged map. Merged
   maps are stored on the iteration row, so repeats and resumes inherit them; a

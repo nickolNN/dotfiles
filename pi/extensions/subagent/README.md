@@ -60,8 +60,9 @@ rules agreed for this container. Upstream behaviour is described below; these po
 - **No agent pins a model.** The upstream `claude-*` ids do not exist here, and any hardcoded id breaks
   portability. Every agent omits `model`, so a child inherits the calling session's model and thinking
   level (`inheritsDispatchConfig` in `index.ts`). Tier patterns such as `model: flash` also work, because
-  pi resolves `--model` by fuzzy substring, but the winner is picked by `b.id.localeCompare(a.id)` —
-  string order, not version order, with no capability filter — so they are deliberately not used.
+  pi resolves `--model` by fuzzy substring; the winner is the lowest `rank`, then an alias id
+  (undated or `-latest`) over dated builds, then `b.id.localeCompare(a.id)` — string order, not
+  version order, with no capability filter — so they are deliberately not used.
 - **`viewer` is new, and needs a caller whose model accepts images.** It reads an image and returns text
   facts, so a screenshot never enters the caller's context. Reading an image into a long-lived session
   was measured to cut generation throughput from 72.8 to 25.7 tok/s and to break provider-side caching.

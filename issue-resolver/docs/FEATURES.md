@@ -700,7 +700,9 @@ with the scenarios that depend on it named and their findings kept at
 ## Model choice
 
 `GET /models` reads `MODELS_JSON` and answers `[{ id: 'user-default', name:
-'Default' }]` when it is empty or broken. A chosen `model` is stored on the
+'Default' }]` when it is empty or broken. The catalog is chat-only: pi 1.11.0
+`type: classifier`/`image` entries in `models.json` (codemode decision/image
+models, e.g. provider1's `decision-model`) never reach the selectors. A chosen `model` is stored on the
 iteration and passed to the pi runner; the manager run resolves its model through
 `managerModelFor` instead (see above). Steps without an explicit model get
 catalog-checked per-step model and thinking defaults at iteration creation
