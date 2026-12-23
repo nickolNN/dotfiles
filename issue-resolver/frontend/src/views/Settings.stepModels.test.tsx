@@ -139,6 +139,8 @@ describe('Settings — модели шагов по умолчанию', () => {
       expect(putBody(fetchMock)).toEqual({
         step_models: { resolve: 'provider1/other-model' },
         step_thinking_levels: {},
+        child_models: {},
+        child_thinking_levels: {},
       });
     });
   });
@@ -159,6 +161,8 @@ describe('Settings — модели шагов по умолчанию', () => {
       expect(putBody(fetchMock)).toEqual({
         step_models: { devops: 'provider1/other-model' },
         step_thinking_levels: {},
+        child_models: {},
+        child_thinking_levels: {},
       });
     });
   });
@@ -201,6 +205,8 @@ describe('Settings — модели шагов по умолчанию', () => {
       expect(putBody(fetchMock)).toEqual({
         step_models: { resolve: 'provider1/qwen4-max' },
         step_thinking_levels: { resolve: 'high' },
+        child_models: {},
+        child_thinking_levels: {},
       });
     });
 
@@ -213,6 +219,8 @@ describe('Settings — модели шагов по умолчанию', () => {
       expect(putBody(fetchMock)).toEqual({
         step_models: { resolve: 'provider1/qwen3.8-flash' },
         step_thinking_levels: { resolve: 'high' },
+        child_models: {},
+        child_thinking_levels: {},
       });
     });
   });

@@ -16,6 +16,7 @@ import {
   updateIteration,
 } from "../../api/client";
 import { usePipelineSteps } from "../../hooks/usePipelineSteps";
+import { useStepModelDefaults } from "../../stores/queries";
 import { PIPELINE_ORDER } from "../../constants/pipeline";
 import { withIterations } from "./load-state";
 import type { LoadState } from "./types";
@@ -84,6 +85,22 @@ export function useIterationForm({
         : [],
     [state],
   );
+  const defaultsQuery = useStepModelDefaults();
+  const stepModelPreset = useMemo(() => {
+    if (!defaultsQuery.data || state.status !== AsyncStateStatus.ready) {
+      return undefined;
+    }
+    return {
+      models: {
+        ...defaultsQuery.data.stepModels,
+        ...state.data.issue.step_models,
+      },
+      thinkingLevels: {
+        ...defaultsQuery.data.stepThinkingLevels,
+        ...state.data.issue.step_thinking_levels,
+      },
+    };
+  }, [defaultsQuery.data, state]);
   const {
     selectedSteps,
     setSelectedSteps,
@@ -98,6 +115,8 @@ export function useIterationForm({
     togglePrRepo,
   } = usePipelineSteps({
     initialSteps: ["resolve"],
+    presetStepModels: stepModelPreset?.models,
+    presetStepThinkingLevels: stepModelPreset?.thinkingLevels,
     prAvailable:
       state.status === AsyncStateStatus.ready && state.data.issue.repositories.length > 0,
     defaultPrRepoIds: iterationPrRepoDefaults,

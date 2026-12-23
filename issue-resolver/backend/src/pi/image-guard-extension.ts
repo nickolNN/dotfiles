@@ -45,8 +45,12 @@ export function imageNotice(
   ];
   if (path !== null) {
     lines.push(
-      `Delegate it: call \`subagent\` with agent \`ir-viewer\`, give it the absolute path ${path}`,
-      'and the question you need answered about the image. Work from its text answer.',
+      'For a closed yes/no or single-choice question about the image',
+      '(blank or error page? is element X visible?), classify it inline:',
+      `codemode \`models.classify\` with the \`decision-model\` classifier and the image at ${path}.`,
+      'Do not spawn a child for a closed question.',
+      'For an open-ended description, delegate: call `subagent` with agent `ir-viewer`,',
+      `give it the absolute path ${path} and the question. Work from its text answer.`,
     );
   } else {
     lines.push(

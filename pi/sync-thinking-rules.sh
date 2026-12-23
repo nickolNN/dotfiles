@@ -18,8 +18,15 @@
 #
 # A model that is live on the gateway but missing from every catalog is added by
 # hand, from the gateway's own answers:
-#   GET  <baseUrl>/models  -> every model id on the plan. Only chat ids belong in
-#     models.json; media ids (wan*, qwen-image*, qwen-audio*) need another api.
+#   GET  <baseUrl>/models  -> every model id on the plan. Chat ids belong in
+#     models.json as plain entries; pi 1.11.0+ also takes `"type": "classifier"`
+#     / `"type": "image"` entries with their own `api`, which this script leaves
+#     untouched (no chat catalog match). Media ids (wan*, qwen-image*,
+#     qwen-audio*) still need an endpoint that answers: the token-plan
+#     compatible-mode gateway 404s /images and /images/generations (2026-12-22),
+#     so no image entry is declared. `decision-model` answers POST
+#     <baseUrl>/systemone (typesafe-system-one; bool questions go on the wire as
+#     type "noul") and can be declared as a classifier entry (pi 1.11.0+).
 #   POST <baseUrl>/chat/completions with a bogus reasoning_effort -> the 400 body
 #     names the effort values that model validates. Confirm every level you enable
 #     with a real request (200 plus reasoning_tokens > 0): the enum is parameter
@@ -47,12 +54,8 @@ LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
 # hides better matches and leaves the model reported as unmapped.
 ALIASES = {
     # "deepseek-v4-pro-0831": "deepseek-v4-pro-0813",
-    # glm-5.4 is live on the token-plan gateway but no qwen-token-plan* catalog
-    # lists it yet. The zai catalog has the same build, and the gateway accepts
-    # exactly its map: low/high/max answer 200, xhigh and enable_thinking:false
-    # are rejected ("'reasoning_effort' must be one of: 'low', 'high', 'max'"),
-    # so thinking cannot be switched off for this model.
-    "glm-5.4": "zai/glm-5.4",
+    # glm-5.4 aliased to zai/glm-5.4 until the qwen-token-plan catalog listed it
+    # (pi 1.11.0, same baseUrl and map); rule 1 now resolves it without an alias.
 }
 
 # "provider/model-id" -> thinkingLevelMap entries to force after the catalog
@@ -60,11 +63,14 @@ ALIASES = {
 # catalogs disagree or lag behind. A level absent from the catalogs is simply
 # not offered, so pinning one means pi will send that exact effort value.
 OVERRIDES = {
-    # DeepSeek V4.1 generation: the gateway accepts xhigh for both builds, but
+    # DeepSeek V4.1 generation: the gateway accepts xhigh for every build, but
     # every qwen-token-plan* catalog entry nulls it (only huggingface maps it,
     # and only for the base id). V4-generation models stay catalog-only.
     "provider1/deepseek-v4.1-flash": {"xhigh": "xhigh"},
     "provider1/deepseek-v4.1-flash-1017": {"xhigh": "xhigh"},
+    # -1214 probed 2026-12-22: xhigh/low/high/max answer 200 with
+    # reasoning_tokens > 0, enable_thinking:false answers 200 without them.
+    "provider1/deepseek-v4.1-flash-1214": {"xhigh": "xhigh"},
 }
 
 # Retired gateway hosts -> catalog provider that serves the same plans. pi's

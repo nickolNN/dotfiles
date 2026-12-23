@@ -4,6 +4,7 @@ import { createDb, dbPathFromEnv } from './db/client';
 import { reconcileInterruptedRuns } from './db/reconcile';
 import { buildDepsFromEnv } from './deps';
 import { writeChildRoster } from './pi/child-agents';
+import { readStepModelDefaults } from './workflow/step-model-defaults';
 import {
   resumeOrphanedIterations,
   resumePendingIterations,
@@ -25,7 +26,16 @@ const db = createDb(dbPathFromEnv(process.env));
 reconcileInterruptedRuns(db, { leaveOrphanedIterations: true });
 
 const deps = buildDepsFromEnv(process.env);
-await writeChildRoster(deps.workspaceRoot ?? DEFAULT_WORKSPACE_ROOT);
+const modelDefaults = readStepModelDefaults(db);
+const modelCatalog = deps.modelSource
+  ? await deps.modelSource.list().catch(() => [])
+  : [];
+await writeChildRoster(
+  deps.workspaceRoot ?? DEFAULT_WORKSPACE_ROOT,
+  modelDefaults.childModels,
+  modelDefaults.childThinkingLevels,
+  modelCatalog,
+);
 
 const app = buildApp(db, deps);
 

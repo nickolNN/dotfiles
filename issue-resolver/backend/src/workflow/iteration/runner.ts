@@ -9,6 +9,7 @@ import {
   MAX_SELF_RETRIES,
   SELF_RETRY_STEPS,
   PipelineStep,
+  SessionNoticeLevel,
   StepRunStatus,
   StepTransitionKind,
   TaskStatus,
@@ -17,7 +18,7 @@ import {
   nextStepDecision,
 } from '@issue-resolver/shared';
 import { previousAttemptFeedback, type PrTarget } from '../prompts';
-import { stepEvent, stepStatusEvent } from '../sse-events';
+import { noticeEvent, stepEvent, stepStatusEvent } from '../sse-events';
 import { RefineGateKind } from './refine-gate';
 import {
   resolveAgentStallTimeoutMs,
@@ -38,6 +39,7 @@ import { canonicalStepOrder } from './pipeline-order';
 import type { StepExecutionPlan } from './step-execution';
 import { applyRefineGate } from './refine-gate';
 import { runStepAttempt } from './step-cycle';
+import { verifyResolveChangeClass } from './change-class-verify';
 import { crashFeedback, failedStepFeedback } from './retry-feedback';
 import {
   finishIteration,
@@ -240,6 +242,16 @@ export async function runIteration(
     if (step === PipelineStep.resolve && status === StepRunStatus.success) {
       resolveChangeClass = report?.changeClass ?? null;
       resolveScenarios = report?.scenarios ?? [];
+      const classWarning = await verifyResolveChangeClass(
+        deps.git,
+        repoPaths,
+        resolveChangeClass,
+      );
+      if (classWarning !== null) {
+        const notice = noticeEvent(SessionNoticeLevel.warning, classWarning);
+        deps.sse.publish(stepEvent(issue.id, iteration.id, stepRun.id, notice));
+        void deps.store.appendStepRunEvent(stepRun.id, notice);
+      }
     }
 
     if (status === StepRunStatus.aborted) {

@@ -7,6 +7,7 @@ import type { CleanupResult } from '../api/client';
 import QueryBoundary from '../components/QueryBoundary';
 import RetroRunModal from '../components/RetroRunModal';
 import StepModelDefaultsSection from '../components/StepModelDefaultsSection';
+import ChildModelDefaultsSection from '../components/ChildModelDefaultsSection';
 import { btnOutline } from '../components/buttonStyles';
 import { inputClass } from '../components/formStyles';
 import { messageOf } from '../lib/errors';
@@ -170,6 +171,10 @@ function SettingsView({ hostname, onHostnameChange }: SettingsProps) {
       <hr className="my-8 max-w-md border-[#008F11]/20" />
 
       <StepModelDefaultsSection />
+
+      <hr className="my-8 max-w-md border-[#008F11]/20" />
+
+      <ChildModelDefaultsSection />
 
       <hr className="my-8 max-w-md border-[#008F11]/20" />
 

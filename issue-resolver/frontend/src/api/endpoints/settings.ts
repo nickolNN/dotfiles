@@ -1,4 +1,6 @@
 import type {
+  ChildModels,
+  ChildThinkingLevels,
   StepModelDefaults,
   StepModels,
   StepThinkingLevels,
@@ -23,10 +25,14 @@ export async function getStepModelDefaults(): Promise<StepModelDefaults> {
   const data = await requestJsonOrNull<{
     step_models?: StepModels;
     step_thinking_levels?: StepThinkingLevels;
+    child_models?: ChildModels;
+    child_thinking_levels?: ChildThinkingLevels;
   }>(`${API_BASE}/settings/step-models`);
   return {
     stepModels: data?.step_models ?? {},
     stepThinkingLevels: data?.step_thinking_levels ?? {},
+    childModels: data?.child_models ?? {},
+    childThinkingLevels: data?.child_thinking_levels ?? {},
   };
 }
 
@@ -38,6 +44,8 @@ export function setStepModelDefaults(
     json: {
       step_models: defaults.stepModels,
       step_thinking_levels: defaults.stepThinkingLevels,
+      child_models: defaults.childModels,
+      child_thinking_levels: defaults.childThinkingLevels,
     },
   });
 }

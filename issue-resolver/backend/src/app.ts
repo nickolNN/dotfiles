@@ -154,6 +154,9 @@ export function buildApp(
       pi: retroPi ?? runDeps.pi,
       sse: runDeps.sse,
       registry: runDeps.control,
+    }, {
+      modelSource: runDeps.modelSource,
+      workspaceRoot: runDeps.workspaceRoot,
     });
     await adminRoutes(instance, db, runDeps.workspaceRoot);
     await iterationsRoutes(instance, db, runDeps);

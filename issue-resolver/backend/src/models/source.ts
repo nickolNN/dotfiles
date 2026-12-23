@@ -2,9 +2,9 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 
 import { ThinkingLevel, isThinkingLevel } from '@issue-resolver/shared';
-import type { ModelDescriptor } from '@issue-resolver/shared';
+import type { ModelDescriptor, ModelInput } from '@issue-resolver/shared';
 
-import { readJsonFile } from '../util/json-file';
+import { JSON_PARSE_FAILED, readJsonFile, tryParseJson } from '../util/json-file';
 import { asRecord } from '../util/records';
 
 export interface ModelSource {
@@ -16,6 +16,14 @@ const EXTENDED_THINKING_LEVELS: readonly ThinkingLevel[] =
 
 function toThinkingLevel(value: unknown): ThinkingLevel | null {
   return isThinkingLevel(value) ? value : null;
+}
+
+function modelInput(record: Record<string, unknown>): ModelInput[] | undefined {
+  if (!Array.isArray(record.input)) return undefined;
+  const inputs = record.input.filter(
+    (value): value is ModelInput => value === 'text' || value === 'image',
+  );
+  return inputs.length > 0 ? inputs : undefined;
 }
 
 function supportedThinkingLevels(
@@ -56,6 +64,8 @@ function sanitizeModels(input: unknown): ModelDescriptor[] {
     if (typeof record.contextWindow === 'number') {
       model.contextWindow = record.contextWindow;
     }
+    const input = modelInput(record);
+    if (input) model.input = input;
     if (Array.isArray(record.thinkingLevels)) {
       model.thinkingLevels = record.thinkingLevels
         .map(toThinkingLevel)
@@ -79,6 +89,8 @@ export function modelDescriptorFromPiModel(
   if (typeof record.contextWindow === 'number') {
     model.contextWindow = record.contextWindow;
   }
+  const input = modelInput(record);
+  if (input) model.input = input;
   model.thinkingLevels = supportedThinkingLevels(record);
   return model;
 }
@@ -99,15 +111,9 @@ function modelsFromPiConfig(input: unknown): ModelDescriptor[] {
     for (const m of providerModels) {
       if (typeof m !== 'object' || m === null) continue;
       const record = m as Record<string, unknown>;
-      if (typeof record.id !== 'string' || record.id.length === 0) continue;
-
-      const model: ModelDescriptor = { id: record.id, provider: providerName };
-      if (typeof record.name === 'string') model.name = record.name;
-      if (typeof record.contextWindow === 'number') {
-        model.contextWindow = record.contextWindow;
-      }
-      model.thinkingLevels = supportedThinkingLevels(record);
-      out.push(model);
+      if (record.type === 'classifier' || record.type === 'image') continue;
+      const model = modelDescriptorFromPiModel(record, providerName);
+      if (model) out.push(model);
     }
   }
   return out;
@@ -129,6 +135,7 @@ function readPiModelsFile(env: NodeJS.ProcessEnv): ModelDescriptor[] {
       const models = modelsFromPiConfig(parsed);
       if (models.length > 0) return models;
     } catch {
+      continue;
     }
   }
   return [];
@@ -139,10 +146,10 @@ export function modelSourceFromEnv(
 ): ModelSource {
   const raw = env.MODELS_JSON;
   if (typeof raw === 'string' && raw.trim().length > 0) {
-    try {
-      const models = sanitizeModels(JSON.parse(raw));
+    const parsed = tryParseJson(raw);
+    if (parsed !== JSON_PARSE_FAILED) {
+      const models = sanitizeModels(parsed);
       if (models.length > 0) return new ConfigModelSource(models);
-    } catch {
     }
   }
 

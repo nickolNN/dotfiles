@@ -1,4 +1,5 @@
 export * from './types/pipeline';
+export * from './types/child-agents';
 export * from './types/issue';
 export * from './types/iteration';
 export * from './types/step';

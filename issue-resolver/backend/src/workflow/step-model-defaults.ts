@@ -14,25 +14,34 @@ export const DEFAULT_STEP_MODELS_KEY = 'default_step_models';
 
 export function readStepModelDefaults(db: Db): StepModelDefaults {
   const raw = getSetting(db, DEFAULT_STEP_MODELS_KEY);
-  if (!raw) return { stepModels: {}, stepThinkingLevels: {} };
+  if (!raw) {
+    return { stepModels: {}, stepThinkingLevels: {}, childModels: {}, childThinkingLevels: {} };
+  }
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
   } catch {
-    return { stepModels: {}, stepThinkingLevels: {} };
+    return { stepModels: {}, stepThinkingLevels: {}, childModels: {}, childThinkingLevels: {} };
   }
   const stored = stepModelDefaultsSchema.safeParse(parsed);
   if (stored.success) {
     return {
       stepModels: stored.data.stepModels,
       stepThinkingLevels: stored.data.stepThinkingLevels ?? {},
+      childModels: stored.data.childModels ?? {},
+      childThinkingLevels: stored.data.childThinkingLevels ?? {},
     };
   }
   const legacy = stepModelsSchema.safeParse(parsed);
   if (legacy.success) {
-    return { stepModels: legacy.data, stepThinkingLevels: {} };
+    return {
+      stepModels: legacy.data,
+      stepThinkingLevels: {},
+      childModels: {},
+      childThinkingLevels: {},
+    };
   }
-  return { stepModels: {}, stepThinkingLevels: {} };
+  return { stepModels: {}, stepThinkingLevels: {}, childModels: {}, childThinkingLevels: {} };
 }
 
 function inCatalog(catalog: ModelDescriptor[], id: string): boolean {

@@ -81,6 +81,9 @@ container/global rules file is pointed at, not restated.
   (explicit always wins and is never validated), then fills a stored value only
   when its full id exists in the catalog (`deps.modelSource`); an absent id is
   omitted so the runner's `step_models[step] ?? model` fallback applies unchanged.
+  The catalog is chat-only: `modelsFromPiConfig` skips pi 1.11.0 `type: classifier`
+  / `type: image` entries — those are codemode decision/image models, not step
+  models, and the gateway rejects them on chat/completions.
   Thinking merges the same way but needs no catalog check: a stored thinking
   value is kept only when the step's model made it into the merged map. Merged
   maps are stored on the iteration row, so repeats and resumes inherit them; a
@@ -97,8 +100,11 @@ container/global rules file is pointed at, not restated.
   the issue's explicit `step_models.manager`/`step_thinking_levels.manager`,
   then the iteration's merged maps, then (model only) `iteration.model`; the
   iteration is the passed id or the latest completed one. The settings form,
-  the new-task prefill and the thinking-level picker are UI behaviour —
-  `FEATURES.md` §Model choice.
+  the new-task and iteration-form prefills and the thinking-level picker are UI
+  behaviour — `FEATURES.md` §Model choice. The iteration prefill must layer the
+  issue's maps over the stored preset, mirroring the merge above: prefilling the
+  stored preset alone would submit it as explicit `step_models` and silently
+  override the issue's models.
 - **Boot recovery owns interrupted iterations; reconcile clears only what cannot
   run.** Server boot calls `reconcileInterruptedRuns(db, { leaveOrphanedIterations: true })`,
   leaving `running`/`preparing` iterations and their `running`/`pending` step_runs
@@ -1279,8 +1285,12 @@ URL afterwards.
 ### Images never enter a step's context
 
 - `image-guard-extension.ts` hooks `tool_result` and replaces every image block
-  with a notice naming the file and the `ir-viewer` child. Loaded into every step;
-  a missing file is fatal to the spawn.
+  with a notice naming the file. Loaded into every step; a missing file is fatal
+  to the spawn. The notice routes a **closed** visual question (yes/no or
+  single-choice: blank/error page? element visible?) to codemode
+  `models.classify` with the `decision-model` classifier and the image, and an
+  **open-ended** description to the `ir-viewer` child. Classifying inline costs
+  ~110 ms instead of a full vision-child turn; the viewer stays the fallback.
 - `tool_result`, not `before_provider_request`: stripping on the wire leaves the
   image in history and re-sends it every turn. `event.input` carries the tool's
   arguments, so the notice names the real path.
@@ -1290,6 +1300,46 @@ URL afterwards.
   asymmetry is the whole mechanism.
 - Extension path resolution is **memoized**: `existsSync` per spawn put blocking
   I/O on the hot path and reddened timing-sensitive tests.
+
+### Child models are configurable; the roster stays static
+
+- The `default_step_models` settings row gains `childModels`/`childThinkingLevels`
+  maps keyed by the five child names (`viewer`, `recon`, `worker`, `standards`,
+  `spec`), edited in Settings «Модели детей по умолчанию». Names and roles live in
+  `shared` (`CHILD_AGENT_NAMES`, `childRequiresVision`); `ModelDescriptor.input`
+  and `modelHasVision` expose the vision flag through `GET /models` (mapped in all
+  three catalog paths: pi-config, probe RPC, flat `MODELS_JSON`).
+- **Vision is validated at settings time, not at spawn.** `PUT /settings/step-models`
+  rejects (400) a vision-required role (`viewer`) pointed at a text-only or
+  absent-from-catalog model. An empty catalog skips the check (graceful). This is
+  the capability gate relocated to the settings layer; no runtime extension gate.
+- `writeChildRoster` renders `model:`/`thinking:` frontmatter from the settings,
+  **catalog-gated**: a configured model absent from the local catalog is omitted,
+  so the child inherits the caller's model (the portability safety net across
+  provider1/yadro/this-mac). Unset = inherit. The roster is re-rendered on PUT
+  (best-effort — a rewrite failure never fails the save) and at startup; the
+  extension re-reads it per dispatch, so changes reach later children without a
+  parent restart. The static-roster decision (one global operator-owned dir) holds.
+- **Thinking coupling**: the vendored subagent extension gained a `thinking:`
+  frontmatter field. A child that pins its own `model:` loses the parent's thinking
+  unless `thinking:` is also set (`inheritsDispatchConfig = !agent.model`); the
+  settings UI pairs model+thinking like the step selectors.
+
+### The classifier verifies changeClass advisory-first
+
+- `decision-model` (`type: classifier`, `api: typesafe-system-one`) is codemode-only;
+  the backend has no pi-ai dependency, so `models/classifier.ts` calls
+  `POST {baseUrl}/systemone` directly (a `choice` question = `instructions` +
+  `criteria`, provider `baseUrl`/`apiKey` read from `models.json`). Graceful
+  degradation everywhere: no classifier target, non-ok response, or fetch throw →
+  `null`, and the caller keeps its current behaviour.
+- `verifyResolveChangeClass` (`iteration/change-class-verify.ts`) classifies the
+  `git.changeDigest` state against resolve's self-reported `changeClass`. A
+  high-confidence (≥0.8) mismatch emits an SSE `notice` warning + a step-run event;
+  it is **advisory only** and never overrides `changeClassSkips` (the reported class
+  stays ground truth for skipping). Hooked in the runner's resolve-success block.
+  The classifier is a second opinion at the trust boundary, not a replacement for
+  the deterministic skip contract.
 
 ### Killing a step kills its children
 

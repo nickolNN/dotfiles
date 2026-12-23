@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { DesiredResult, PipelineStep, ThinkingLevel } from '@issue-resolver/shared';
+import { CHILD_AGENT_NAMES, DesiredResult, PipelineStep, ThinkingLevel } from '@issue-resolver/shared';
 
 export const PIPELINE_STEPS = [
   PipelineStep.refine,
@@ -25,6 +25,12 @@ const STEP_THINKING_KEYS = [...PIPELINE_STEPS, PipelineStep.manager, PipelineSte
 
 const stepThinkingLevelsSchema = z
   .record(z.enum(STEP_THINKING_KEYS), thinkingLevelSchema)
+  .optional();
+
+export const childModelsSchema = z.record(z.enum(CHILD_AGENT_NAMES), z.string());
+
+const childThinkingLevelsSchema = z
+  .record(z.enum(CHILD_AGENT_NAMES), thinkingLevelSchema)
   .optional();
 
 const repoLocationSchema = z
@@ -231,11 +237,15 @@ export const updateHostnameRequestSchema = z.object({
 export const stepModelDefaultsSchema = z.object({
   stepModels: stepModelsSchema,
   stepThinkingLevels: stepThinkingLevelsSchema,
+  childModels: childModelsSchema.optional(),
+  childThinkingLevels: childThinkingLevelsSchema,
 });
 
 export const updateStepModelsRequestSchema = z.object({
   step_models: stepModelsSchema,
   step_thinking_levels: stepThinkingLevelsSchema,
+  child_models: childModelsSchema.optional(),
+  child_thinking_levels: childThinkingLevelsSchema,
 });
 
 export const startRetroRunRequestSchema = z.object({

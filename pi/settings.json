@@ -1,5 +1,5 @@
 {
-  "lastChangelogVersion": "1.9.1",
+  "lastChangelogVersion": "1.11.0",
   "theme": "hackerman",
   "retry": {
     "enabled": true,
@@ -10,12 +10,9 @@
   "themes": [
     "themes"
   ],
-  "defaultProvider": "provider1",
-  "defaultModel": "auto",
+  "defaultProvider": "bailian-token-plan-personal",
+  "defaultModel": "deepseek-v4.1-flash",
   "defaultThinkingLevel": "high",
-  "defaultTools": [
-    "+codemode"
-  ],
   "externalEditor": "nvim",
   "compaction": {
     "enabled": true,
@@ -25,23 +22,19 @@
   "packages": [
     "npm:pi-lens",
     "npm:@narumitw/pi-goal",
-    "npm:pi-memory",
-    "npm:pi-token-speed"
+    "npm:pi-memory"
   ],
-  "tokenSpeed": {
-    "updateInterval": 200
-  },
   "hideThinkingBlock": true,
-  "extensionChangelogVersions": {
-    "{\"source\":\"npm:pi-lens\",\"scope\":\"user\"}": "4.6.0",
-    "{\"source\":\"npm:@narumitw/pi-goal\",\"scope\":\"user\"}": "0.55.13",
-    "{\"source\":\"npm:pi-memory\",\"scope\":\"user\"}": "0.4.2"
-  },
   "notices": {
     "cacheMisses": true,
     "cacheWarming": true,
     "compactionCosts": true,
     "reasoningDrops": true
+  },
+  "extensionChangelogVersions": {
+    "{\"source\":\"npm:pi-lens\",\"scope\":\"user\"}": "4.6.2",
+    "{\"source\":\"npm:@narumitw/pi-goal\",\"scope\":\"user\"}": "0.58.2",
+    "{\"source\":\"npm:pi-memory\",\"scope\":\"user\"}": "0.4.2"
   },
   "radiusIntroShown": true
 }

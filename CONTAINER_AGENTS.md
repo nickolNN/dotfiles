@@ -19,13 +19,17 @@ The concrete tool map for the `dotfiles-agent` container; the abstract principle
    the whole: in the issue-resolver pipeline that is the `test` step, and N
    workers running it at once is N× the wait on a shared machine.
 
-Leave your scope clean — every rung green for the files you touched, with the
+Leave your scope clean — every run green for the files you touched, with the
 real output reported. A rung the repository does not have is skipped, not
 invented.
 
 ## Navigation and execution
 
-- Code intelligence: the pi-lens tools (`symbol_search`, `project_report`,
+- Batch local lookups with `codemode`; internet calls stay sequential and
+  paced (`GLOBAL_AGENTS.md` → Internet & browser tools).
+- Code intelligence: prefer tools like
+  language server providers to navigate the code, including ones provided by
+  pi-lens tools (`symbol_search`, `project_report`,
   `module_report`, `read_symbol`, `read_enclosing`, `lsp_navigation`,
   `ast_grep_search`, `lens_diagnostics`). Per-question triggers live in
   `issue-resolver/prompts/lens.md`. A cold index answers
@@ -35,8 +39,6 @@ invented.
   image's own version (`PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright`).
 - Local proxy: `nginx` is installed — serve a repository's local proxy config
   natively; docker-in-docker does not work here.
-- Batch local lookups with `codemode`; internet calls stay sequential and
-  paced (`GLOBAL_AGENTS.md` → Internet & browser tools).
 
 The full toolchain snapshot, durability and networking rules are in the
 `container-environment` skill; `dotfiles-agent/Dockerfile` is the authoritative
