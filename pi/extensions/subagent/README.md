@@ -59,7 +59,9 @@ rules agreed for this container. Upstream behaviour is described below; these po
   tokens and cost to the calling session's totals, including RPC session totals. Upstream drops them.
 - **No agent pins a model.** The upstream `claude-*` ids do not exist here, and any hardcoded id breaks
   portability. Every agent omits `model`, so a child inherits the calling session's model and thinking
-  level (`inheritsDispatchConfig` in `index.ts`). Tier patterns such as `model: flash` also work, because
+  level (`inheritsDispatchConfig` in `index.ts`). A child may pin `model` and `thinking` in frontmatter
+  when portability is not a concern; a pinned `model` without a pinned `thinking` drops the inherited
+  thinking level. Tier patterns such as `model: flash` also work, because
   pi resolves `--model` by fuzzy substring; the winner is the lowest `rank`, then an alias id
   (undated or `-latest`) over dated builds, then `b.id.localeCompare(a.id)` — string order, not
   version order, with no capability filter — so they are deliberately not used.
@@ -242,6 +244,9 @@ System prompt for the agent goes here.
 ```
 
 When `model` is omitted, the subagent inherits the dispatching session's active model and thinking level.
+`thinking` pins the child's thinking level (`off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`;
+any other value is ignored) and wins over inheritance, so a child that pins `model` can pin its thinking
+too. Without `thinking`, a child that pins `model` gets no `--thinking` flag at all.
 `tools` accepts plain names (replaces the whole selection) or `+name`/`-name` modifiers (adjusts the
 default selection); the two forms cannot be mixed. `excludeTools` accepts names and `*` patterns and is
 always applied last.

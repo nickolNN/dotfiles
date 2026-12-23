@@ -157,4 +157,34 @@ describe('modelSourceFromEnv', () => {
     const [model] = await source.list();
     expect(model.thinkingLevels).toEqual(['low', 'high']);
   });
+
+  it('input (vision) прокидывается из pi-конфига и MODELS_JSON', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'ir-models-'));
+    const file = path.join(dir, 'models.json');
+    writeFileSync(
+      file,
+      JSON.stringify({
+        providers: {
+          p: {
+            models: [
+              { id: 'vision', input: ['text', 'image'] },
+              { id: 'text', input: ['text'] },
+              { id: 'noinput' },
+            ],
+          },
+        },
+      }),
+    );
+    const list = await modelSourceFromEnv({ PI_MODELS_PATH: file }).list();
+    expect(list.find((m) => m.id === 'vision')?.input).toEqual(['text', 'image']);
+    expect(list.find((m) => m.id === 'text')?.input).toEqual(['text']);
+    expect(list.find((m) => m.id === 'noinput')?.input).toBeUndefined();
+
+    const flat = modelSourceFromEnv({
+      MODELS_JSON: JSON.stringify([
+        { id: 'a', input: ['text', 'image', 'bogus'] },
+      ]),
+    });
+    expect((await flat.list())[0].input).toEqual(['text', 'image']);
+  });
 });

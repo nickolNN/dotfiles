@@ -4,6 +4,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
+import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import { CONFIG_DIR_NAME, getAgentDir, parseFrontmatter } from "@earendil-works/pi-coding-agent";
 
 export type AgentScope = "user" | "project" | "both";
@@ -16,6 +17,7 @@ export interface AgentConfig {
 	tools?: string[];
 	excludeTools?: string[];
 	model?: string;
+	thinkingLevel?: ThinkingLevel;
 	systemPrompt: string;
 	source: "user" | "project";
 	filePath: string;
@@ -40,6 +42,7 @@ type AgentFrontmatter = {
 	tools?: unknown;
 	excludeTools?: unknown;
 	model?: unknown;
+	thinking?: unknown;
 };
 
 /**
@@ -61,6 +64,12 @@ function parseToolList(value: unknown): string[] | undefined {
 		.map((t) => t.trim())
 		.filter(Boolean);
 	return tools.length > 0 ? tools : undefined;
+}
+
+const THINKING_LEVELS: readonly ThinkingLevel[] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+
+function parseThinkingLevel(value: unknown): ThinkingLevel | undefined {
+	return THINKING_LEVELS.find((level) => level === value);
 }
 
 function loadAgentsFromDir(dir: string, source: "user" | "project"): AgentConfig[] {
@@ -101,6 +110,7 @@ function loadAgentsFromDir(dir: string, source: "user" | "project"): AgentConfig
 			tools: parseToolList(frontmatter.tools),
 			excludeTools: parseToolList(frontmatter.excludeTools),
 			model: typeof frontmatter.model === "string" ? frontmatter.model : undefined,
+			thinkingLevel: parseThinkingLevel(frontmatter.thinking),
 			systemPrompt: body,
 			source,
 			filePath,

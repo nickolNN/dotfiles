@@ -72,6 +72,8 @@ const THINKING_PRESET: StepThinkingLevels = {
 const STORED_DEFAULTS = {
   stepModels: PRESET,
   stepThinkingLevels: THINKING_PRESET,
+  childModels: {},
+  childThinkingLevels: {},
 };
 
 describe('resolveStepModels', () => {
@@ -165,34 +167,25 @@ describe('resolveStepModels', () => {
 });
 
 describe('readStepModelDefaults', () => {
+  const EMPTY_CHILD = { childModels: {}, childThinkingLevels: {} };
+  const empty = { stepModels: {}, stepThinkingLevels: {}, ...EMPTY_CHILD };
+
   it('отсутствующая настройка даёт пустые карты', () => {
-    expect(readStepModelDefaults(createDb(':memory:'))).toEqual({
-      stepModels: {},
-      stepThinkingLevels: {},
-    });
+    expect(readStepModelDefaults(createDb(':memory:'))).toEqual(empty);
   });
 
   it('битый JSON или неверная форма дают пустые карты, не бросают', () => {
     const db = createDb(':memory:');
     setSetting(db, DEFAULT_STEP_MODELS_KEY, '{not json');
-    expect(readStepModelDefaults(db)).toEqual({
-      stepModels: {},
-      stepThinkingLevels: {},
-    });
+    expect(readStepModelDefaults(db)).toEqual(empty);
     setSetting(db, DEFAULT_STEP_MODELS_KEY, JSON.stringify({ bogus: 'x' }));
-    expect(readStepModelDefaults(db)).toEqual({
-      stepModels: {},
-      stepThinkingLevels: {},
-    });
+    expect(readStepModelDefaults(db)).toEqual(empty);
     setSetting(
       db,
       DEFAULT_STEP_MODELS_KEY,
       JSON.stringify({ stepModels: { refine: 5 } }),
     );
-    expect(readStepModelDefaults(db)).toEqual({
-      stepModels: {},
-      stepThinkingLevels: {},
-    });
+    expect(readStepModelDefaults(db)).toEqual(empty);
     setSetting(
       db,
       DEFAULT_STEP_MODELS_KEY,
@@ -201,10 +194,7 @@ describe('readStepModelDefaults', () => {
         stepThinkingLevels: { resolve: 'bogus' },
       }),
     );
-    expect(readStepModelDefaults(db)).toEqual({
-      stepModels: {},
-      stepThinkingLevels: {},
-    });
+    expect(readStepModelDefaults(db)).toEqual(empty);
   });
 
   it('полная форма читается как есть', () => {
@@ -223,6 +213,7 @@ describe('readStepModelDefaults', () => {
     expect(readStepModelDefaults(db)).toEqual({
       stepModels: PRESET,
       stepThinkingLevels: {},
+      ...EMPTY_CHILD,
     });
   });
 
@@ -232,6 +223,27 @@ describe('readStepModelDefaults', () => {
     expect(readStepModelDefaults(db)).toEqual({
       stepModels: PRESET,
       stepThinkingLevels: {},
+      ...EMPTY_CHILD,
+    });
+  });
+
+  it('читает сохранённые модели детей и thinking', () => {
+    const db = createDb(':memory:');
+    setSetting(
+      db,
+      DEFAULT_STEP_MODELS_KEY,
+      JSON.stringify({
+        stepModels: {},
+        stepThinkingLevels: {},
+        childModels: { viewer: 'provider1/qwen3.8-flash' },
+        childThinkingLevels: { viewer: 'low' },
+      }),
+    );
+    expect(readStepModelDefaults(db)).toEqual({
+      stepModels: {},
+      stepThinkingLevels: {},
+      childModels: { viewer: 'provider1/qwen3.8-flash' },
+      childThinkingLevels: { viewer: 'low' },
     });
   });
 });

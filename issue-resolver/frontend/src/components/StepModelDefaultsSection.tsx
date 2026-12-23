@@ -78,7 +78,12 @@ export default function StepModelDefaultsSection() {
     setError(null);
     setSaved(false);
     saveMutation.mutate(
-      { stepModels: draft, stepThinkingLevels: thinkingDraft },
+      {
+        stepModels: draft,
+        stepThinkingLevels: thinkingDraft,
+        childModels: savedDefaults?.childModels ?? {},
+        childThinkingLevels: savedDefaults?.childThinkingLevels ?? {},
+      },
       {
         onSuccess: () => setSaved(true),
         onError: (err) => setError(messageOf(err, 'Не удалось сохранить')),

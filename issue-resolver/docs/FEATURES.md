@@ -715,10 +715,29 @@ manager default is merged into the iteration's `step_models` and read by
 fallbacks are in DESIGN-NOTES §2. Settings is plain per-step selects plus Save —
 no built-in preset. The new-task form pre-fills from the saved defaults once
 the defaults query resolves (the devops selectors included); user edits win,
-and editing an existing task never pre-fills defaults. Thinking options mirror pi's TUI: `thinkingLevelsFor` offers the full
+and editing an existing task never pre-fills defaults. The iteration form
+pre-fills the same way, with the issue's own `step_models`/`step_thinking_levels`
+layered over the saved defaults — the same precedence the server merges with,
+so submitting the untouched form keeps the task's models. Thinking options mirror pi's TUI: `thinkingLevelsFor` offers the full
 `ThinkingLevel` list for every model and the chosen level survives model
 switches — a model's `thinkingLevelMap` only translates the level at request
 time.
+
+Child-agent models are configurable too: the same settings row holds
+`child_models`/`child_thinking_levels` for the five children (viewer, recon,
+worker, standards, spec), edited in Settings «Модели детей по умолчанию». Unset
+inherits the calling step's model; a configured model absent from the local
+catalog also falls back to inherit (portability across providers). The viewer
+role requires a vision-capable model — picking a text-only or absent one is a
+settings error (400), and the selector marks non-vision models. The roster is
+re-rendered from the settings on save and at startup (DESIGN-NOTES §11).
+
+A codemode classifier (`decision-model`) backs two advisory pilots: resolve's
+self-reported `changeClass` is independently checked against the git diff (a
+high-confidence mismatch raises a warning, never overrides the skip contract),
+and the image-guard routes closed visual questions to inline image classification
+instead of spawning a vision child. Both degrade gracefully when no classifier is
+configured (DESIGN-NOTES §11).
 
 ## UI
 

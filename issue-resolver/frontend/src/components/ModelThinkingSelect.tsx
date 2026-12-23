@@ -1,3 +1,4 @@
+import { modelHasVision } from '@issue-resolver/shared';
 import type {
   ModelDescriptor,
   ThinkingLevel,
@@ -17,6 +18,7 @@ interface ModelThinkingSelectProps {
 
   disabled?: boolean;
   thinkingDisabled?: boolean;
+  requireVision?: boolean;
 
   modelOptionValue?: (model: ModelDescriptor) => string;
   modelOptionLabel?: (model: ModelDescriptor) => string;
@@ -50,6 +52,7 @@ export default function ModelThinkingSelect({
   thinkingValue,
   disabled = false,
   thinkingDisabled = false,
+  requireVision = false,
   modelOptionValue = fullModelId,
   modelOptionLabel = (m) => m.name ?? m.id,
   modelPlaceholder = 'По умолчанию',
@@ -80,11 +83,19 @@ export default function ModelThinkingSelect({
       onChange={(event) => onModelChange(event.target.value)}
     >
       <option value="">{modelPlaceholder}</option>
-      {models.map((model) => (
-        <option key={modelOptionValue(model)} value={modelOptionValue(model)}>
-          {modelOptionLabel(model)}
-        </option>
-      ))}
+      {models.map((model) => {
+        const lacksVision = requireVision && !modelHasVision(model);
+        const label = modelOptionLabel(model);
+        return (
+          <option
+            key={modelOptionValue(model)}
+            value={modelOptionValue(model)}
+            disabled={lacksVision}
+          >
+            {lacksVision ? `${label} — нет vision` : label}
+          </option>
+        );
+      })}
     </select>
   );
 

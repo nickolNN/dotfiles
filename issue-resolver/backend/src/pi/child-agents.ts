@@ -1,6 +1,12 @@
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { PipelineStep } from '@issue-resolver/shared';
+import type {
+  ChildAgentName,
+  ChildModels,
+  ChildThinkingLevels,
+  ModelDescriptor,
+} from '@issue-resolver/shared';
 import { readPromptAsync } from '../workflow/prompts/loader';
 
 export interface ChildAgent {
@@ -8,6 +14,8 @@ export interface ChildAgent {
   description: string;
   tools?: string;
   excludeTools?: string;
+  model?: string;
+  thinkingLevel?: string;
 }
 
 export const READ_ONLY_CHILD_EXCLUDES = [
@@ -124,6 +132,12 @@ async function renderChild(agent: ChildAgent): Promise<string> {
   if (agent.excludeTools !== undefined) {
     lines.push(`excludeTools: ${JSON.stringify(agent.excludeTools)}`);
   }
+  if (agent.model !== undefined) {
+    lines.push(`model: ${JSON.stringify(agent.model)}`);
+  }
+  if (agent.thinkingLevel !== undefined) {
+    lines.push(`thinking: ${JSON.stringify(agent.thinkingLevel)}`);
+  }
   return `---\n${lines.join('\n')}\n---\n\n${body}${axis}${driving}\n\n${rules}\n`;
 }
 
@@ -133,7 +147,30 @@ async function writeIfChanged(path: string, body: string): Promise<void> {
   await writeFile(path, body, 'utf-8');
 }
 
-export async function writeChildRoster(workspaceRoot: string): Promise<string> {
+function inCatalog(catalog: ModelDescriptor[], id: string): boolean {
+  return catalog.some((m) => `${m.provider}/${m.id}` === id);
+}
+
+function resolveChildConfig(
+  agent: ChildAgent,
+  childModels: ChildModels,
+  childThinkingLevels: ChildThinkingLevels,
+  catalog: ModelDescriptor[],
+): ChildAgent {
+  const name = agent.name as ChildAgentName;
+  const configured = childModels[name];
+  const model =
+    configured && inCatalog(catalog, configured) ? configured : undefined;
+  const thinkingLevel = model ? childThinkingLevels[name] : undefined;
+  return { ...agent, model, thinkingLevel };
+}
+
+export async function writeChildRoster(
+  workspaceRoot: string,
+  childModels: ChildModels = {},
+  childThinkingLevels: ChildThinkingLevels = {},
+  catalog: ModelDescriptor[] = [],
+): Promise<string> {
   const dir = childRosterDirFor(workspaceRoot);
   await mkdir(dir, { recursive: true });
   const wanted = new Set(ALL_CHILDREN.map((agent) => `${childAgentId(agent.name)}.md`));
@@ -143,9 +180,15 @@ export async function writeChildRoster(workspaceRoot: string): Promise<string> {
     }
   }
   for (const agent of ALL_CHILDREN) {
+    const resolved = resolveChildConfig(
+      agent,
+      childModels,
+      childThinkingLevels,
+      catalog,
+    );
     await writeIfChanged(
       join(dir, `${childAgentId(agent.name)}.md`),
-      await renderChild(agent),
+      await renderChild(resolved),
     );
   }
   return dir;

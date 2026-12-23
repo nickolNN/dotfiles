@@ -1,5 +1,9 @@
 import type { FastifyInstance } from 'fastify';
+import { childRequiresVision, modelHasVision } from '@issue-resolver/shared';
+import type { ChildAgentName, ChildModels, ModelDescriptor } from '@issue-resolver/shared';
 import type { Db } from '../db/client';
+import type { ModelSource } from '../models/source';
+import { writeChildRoster } from '../pi/child-agents';
 import {
   createRetroRun,
   getRetroRun,
@@ -32,10 +36,26 @@ const HOSTNAME_PATH = `${API_PATH}/settings/hostname`;
 const RETRO_PATH = `${API_PATH}/settings/retro`;
 const STEP_MODELS_PATH = `${API_PATH}/settings/step-models`;
 
+function childVisionError(
+  childModels: ChildModels,
+  catalog: ModelDescriptor[],
+): string | null {
+  if (catalog.length === 0) return null;
+  for (const [name, modelId] of Object.entries(childModels)) {
+    if (!modelId || !childRequiresVision(name as ChildAgentName)) continue;
+    const descriptor = catalog.find((m) => `${m.provider}/${m.id}` === modelId);
+    if (!descriptor || !modelHasVision(descriptor)) {
+      return `Роль «${name}» требует модель с vision: ${modelId}`;
+    }
+  }
+  return null;
+}
+
 export async function settingsRoutes(
   app: FastifyInstance,
   db: Db,
   retro?: Omit<RetroRunDeps, 'db'>,
+  modelOpts?: { modelSource?: ModelSource; workspaceRoot?: string },
 ): Promise<void> {
   app.get(HOSTNAME_PATH, async () => ({
     hostname: getSetting(db, HOSTNAME_KEY) ?? '',
@@ -53,20 +73,46 @@ export async function settingsRoutes(
     return {
       step_models: defaults.stepModels,
       step_thinking_levels: defaults.stepThinkingLevels,
+      child_models: defaults.childModels,
+      child_thinking_levels: defaults.childThinkingLevels,
     };
   });
 
   app.put(STEP_MODELS_PATH, async (request, reply) => {
     const parsed = parseBody(reply, updateStepModelsRequestSchema, request.body);
     if (!parsed.ok) return parsed.reply;
+    const childModels = parsed.data.child_models ?? {};
+    const childThinkingLevels = parsed.data.child_thinking_levels ?? {};
+    let catalog: ModelDescriptor[] = [];
+    if (modelOpts?.modelSource) {
+      catalog = await modelOpts.modelSource.list().catch(() => []);
+    }
+    const visionError = childVisionError(childModels, catalog);
+    if (visionError) {
+      return reply.code(400).send({ error: visionError });
+    }
     const defaults = {
       stepModels: parsed.data.step_models,
       stepThinkingLevels: parsed.data.step_thinking_levels ?? {},
+      childModels,
+      childThinkingLevels,
     };
     setSetting(db, DEFAULT_STEP_MODELS_KEY, JSON.stringify(defaults));
+    if (modelOpts?.workspaceRoot) {
+      await writeChildRoster(
+        modelOpts.workspaceRoot,
+        childModels,
+        childThinkingLevels,
+        catalog,
+      ).catch((error) => {
+        console.error('child roster rewrite failed', { error });
+      });
+    }
     return {
       step_models: defaults.stepModels,
       step_thinking_levels: defaults.stepThinkingLevels,
+      child_models: defaults.childModels,
+      child_thinking_levels: defaults.childThinkingLevels,
     };
   });
 
