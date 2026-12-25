@@ -1,9 +1,9 @@
 import type {
   ControlResult,
+  PiLiveEvent,
   PromptMode,
   PromptResult,
   StepAgent,
-  SessionEvent,
 } from '@issue-resolver/shared';
 import { StepAgentStatus } from '@issue-resolver/shared';
 
@@ -72,5 +72,5 @@ export interface StepSessionRegistry {
     command: Record<string, unknown>,
   ): Promise<ControlResult> | null;
   listAgents(iterationId: string): StepAgent[];
-  recordEvent(stepRunId: string, event: SessionEvent): void;
+  recordEvent(stepRunId: string, event: PiLiveEvent): void;
 }

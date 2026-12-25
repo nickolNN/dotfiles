@@ -6,5 +6,5 @@ export function formatStamp(iso: string): string {
 }
 
 export function withLog(run: RetroRun): RetroRunWithLog {
-  return { ...run, stdout: '', stderr: '', events: [], stats: null };
+  return { ...run, stdout: '', stderr: '', sessionId: null, stats: null };
 }

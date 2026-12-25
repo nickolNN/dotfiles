@@ -1,4 +1,4 @@
-import type { SessionEvent, SessionStats, StepRunStatus } from '@issue-resolver/shared';
+import type { SessionNoticeEvent, SessionStats, StepRunStatus } from '@issue-resolver/shared';
 import type { Db } from '../db/client';
 import { createStepOutput, updateStepRun } from '../repositories/step-runs.repo';
 
@@ -9,7 +9,7 @@ export interface StepRunResultInput {
   report: unknown;
   stdout: string;
   stderr: string;
-  events: SessionEvent[];
+  notices?: SessionNoticeEvent[];
   stats: SessionStats | null;
 }
 
@@ -28,7 +28,7 @@ export async function persistStepRunResult(
       report: JSON.stringify(input.report),
       stdout: input.stdout,
       stderr: input.stderr,
-      events: input.events,
+      notices: input.notices ?? [],
       stats: input.stats,
     });
   } catch (error) {

@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
-import type { SessionEvent } from '@issue-resolver/shared';
+import type { PiLiveEvent } from '@issue-resolver/shared';
 import { useManagerChat } from './useManagerChat';
+import { ndjsonResponse, piQuestion, piText, piThinking } from '../../test/pi-fixtures';
 import {
   askManager,
   getManagerChat,
@@ -26,21 +27,18 @@ function makeChat(overrides: Partial<ManagerChat> = {}): ManagerChat {
     status: 'success',
     ask_run_id: ASK_RUN_ID,
     model: null,
+    sessionId: null,
     created_at: '2026-10-09T00:00:00.000Z',
     updated_at: '2026-10-09T00:00:00.000Z',
     ...overrides,
   };
 }
 
-const PROPOSE_EVENT: SessionEvent = {
-  type: 'question',
-  id: 'q-1',
-  method: 'confirm',
-  title: 'Предложить итерацию',
+const PROPOSE_EVENT: PiLiveEvent = piQuestion('q-1', 'confirm', 'Предложить итерацию', {
   message: 'Нужно доделать тесты.',
-};
+});
 
-function renderChat(initialEvents: Record<string, SessionEvent[]> = {}) {
+function renderChat(initialEvents: Record<string, PiLiveEvent[]> = {}) {
   let liveEventsByRun = initialEvents;
   const onIterationCreated = vi.fn();
   const hook = renderHook(() =>
@@ -53,7 +51,7 @@ function renderChat(initialEvents: Record<string, SessionEvent[]> = {}) {
   return {
     ...hook,
     onIterationCreated,
-    setEvents(next: Record<string, SessionEvent[]>) {
+    setEvents(next: Record<string, PiLiveEvent[]>) {
       liveEventsByRun = next;
       hook.rerender();
     },
@@ -61,6 +59,7 @@ function renderChat(initialEvents: Record<string, SessionEvent[]> = {}) {
 }
 
 beforeEach(() => {
+  vi.stubGlobal('fetch', vi.fn(async () => ndjsonResponse([])));
   vi.mocked(getManagerChat).mockResolvedValue({ chats: [], active: false, pending_proposal: null });
   vi.mocked(askManager).mockResolvedValue({
     ok: true,
@@ -75,6 +74,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
 
@@ -144,13 +144,34 @@ describe('useManagerChat', () => {
 
   it('streamingAnswer склеивает text-события', async () => {
     const { result } = renderChat({
-      [ASK_RUN_ID]: [
-        { type: 'text', text: 'Раз. ' },
-        { type: 'thinking', thinking: 'думаю' },
-        { type: 'text', text: 'Два.' },
-      ],
+      [ASK_RUN_ID]: [piText('Раз. '), piThinking('думаю'), piText('Два.')],
     });
     await waitFor(() => expect(result.current.streamingAnswer).toBe('Раз. Два.'));
+  });
+
+  it('ask отделяет новый ход от событий предыдущего в том же буфере', async () => {
+    const { result, setEvents } = renderChat({
+      [ASK_RUN_ID]: [piText('Старый ответ. ')],
+    });
+    await waitFor(() => expect(getManagerChat).toHaveBeenCalled());
+    vi.mocked(getManagerChat).mockResolvedValue({
+      chats: [makeChat({ status: 'running', answer: null })],
+      active: true,
+      pending_proposal: null,
+    });
+
+    await act(async () => {
+      await result.current.ask('Новый вопрос?');
+    });
+    setEvents({
+      [ASK_RUN_ID]: [piText('Старый ответ. '), piText('Новый кусок')],
+    });
+
+    await waitFor(() =>
+      expect(result.current.streamingAnswer).toBe('Новый кусок'),
+    );
+    expect(result.current.turnEvents).toHaveLength(1);
+    expect(result.current.askedQuestion).toBe('Новый вопрос?');
   });
 
   it('respondPropose подтверждает, зовёт onIterationCreated и скрывает propose', async () => {

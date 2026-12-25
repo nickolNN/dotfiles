@@ -6,7 +6,9 @@ import type {
   PipelineStep,
   RepoPlatform,
   RetroRunStatus,
-  SessionEvent,
+  SessionNoticeLevel,
+  SessionNoticeReason,
+  SessionQuestion,
   StepModels,
   StepRunStatus,
   StepThinkingLevels,
@@ -220,10 +222,6 @@ export const stepRuns = sqliteTable(
     status: text('status').$type<StepRunStatus>().notNull(),
     context: text('context').notNull(),
     feedback: text('feedback'),
-    events: text('events', { mode: 'json' })
-      .$type<SessionEvent[]>()
-      .notNull()
-      .default([]),
     created_at: text('created_at').notNull(),
     updated_at: text('updated_at').notNull(),
   },
@@ -258,6 +256,50 @@ export const questionAnswers = sqliteTable(
   }),
 );
 
+export const stepQuestions = sqliteTable(
+  'step_questions',
+  {
+    id: text('id').primaryKey(),
+    step_run_id: text('step_run_id')
+      .notNull()
+      .references(() => stepRuns.id, { onDelete: 'cascade' }),
+    iteration_id: text('iteration_id').references(() => iterations.id, {
+      onDelete: 'cascade',
+    }),
+    question_id: text('question_id').notNull(),
+    method: text('method').$type<SessionQuestion['method']>().notNull(),
+    title: text('title').notNull(),
+    message: text('message'),
+    options: text('options', { mode: 'json' }).$type<string[]>(),
+    placeholder: text('placeholder'),
+    prefill: text('prefill'),
+    created_at: text('created_at').notNull(),
+  },
+  (table) => ({
+    uniqueQuestion: uniqueIndex(
+      'step_questions_step_run_id_question_id_unique',
+    ).on(table.step_run_id, table.question_id),
+    byIteration: index('step_questions_iteration_id_idx').on(table.iteration_id),
+  }),
+);
+
+export const stepNotices = sqliteTable(
+  'step_notices',
+  {
+    id: text('id').primaryKey(),
+    step_run_id: text('step_run_id')
+      .notNull()
+      .references(() => stepRuns.id, { onDelete: 'cascade' }),
+    level: text('level').$type<SessionNoticeLevel>().notNull(),
+    reason: text('reason').$type<SessionNoticeReason>(),
+    message: text('message').notNull(),
+    created_at: text('created_at').notNull(),
+  },
+  (table) => ({
+    byStepRun: index('step_notices_step_run_id_idx').on(table.step_run_id),
+  }),
+);
+
 export const stepOutputs = sqliteTable('step_outputs', {
   id: text('id').primaryKey(),
   step_run_id: text('step_run_id')
@@ -267,7 +309,6 @@ export const stepOutputs = sqliteTable('step_outputs', {
   report: text('report').notNull(),
   stdout: text('stdout').notNull().default(''),
   stderr: text('stderr').notNull().default(''),
-  events: text('events').notNull().default('[]'),
   stats: text('stats'),
   screenshots_dir: text('screenshots_dir'),
   created_at: text('created_at').notNull(),
@@ -287,10 +328,6 @@ export const retroRuns = sqliteTable(
     error: text('error'),
     stdout: text('stdout').notNull().default(''),
     stderr: text('stderr').notNull().default(''),
-    events: text('events', { mode: 'json' })
-      .$type<SessionEvent[]>()
-      .notNull()
-      .default([]),
     stats: text('stats'),
     created_at: text('created_at').notNull(),
     updated_at: text('updated_at').notNull(),

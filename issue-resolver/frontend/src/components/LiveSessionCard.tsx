@@ -1,5 +1,4 @@
-import type { SessionStats } from '@issue-resolver/shared';
-import type { SessionEvent } from '../api/session-events';
+import type { PiLiveEvent, PiSessionFileEntry, SessionStats } from '@issue-resolver/shared';
 import AutoScrollBox from './AutoScrollBox';
 import SessionStatsBar from './SessionStatsBar';
 import SessionView from './SessionView';
@@ -7,7 +6,8 @@ import SessionView from './SessionView';
 const LIVE_CLASS = 'h-[300px] overflow-auto p-2';
 
 interface LiveSessionCardProps {
-  events: SessionEvent[];
+  entries?: readonly PiSessionFileEntry[];
+  events?: readonly PiLiveEvent[];
   stats: SessionStats | null;
   running: boolean;
   startedAt?: string | null;
@@ -17,6 +17,7 @@ interface LiveSessionCardProps {
 }
 
 export default function LiveSessionCard({
+  entries,
   events,
   stats,
   running,
@@ -27,6 +28,7 @@ export default function LiveSessionCard({
 }: LiveSessionCardProps) {
   const view = (
     <SessionView
+      entries={entries}
       events={events}
       stats={stats}
       running={running}
@@ -39,11 +41,12 @@ export default function LiveSessionCard({
   return (
     <div className="mt-2 border border-[#008F11] bg-[#000200]">
       <AutoScrollBox
-        scrollKey={events.length}
+        scrollKey={(events?.length ?? 0) + (entries?.length ?? 0)}
         className={className ?? LIVE_CLASS}
         footerClassName="border-t border-[#008F11] bg-[#000200] pr-16"
         footer={
           <SessionStatsBar
+            entries={entries}
             events={events}
             stats={stats}
             running={running}

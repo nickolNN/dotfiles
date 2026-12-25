@@ -1,7 +1,7 @@
 import type {
   ChangeClass,
   ExecutionPlan,
-  SessionEvent,
+  SessionQuestionEvent,
   StepReportScenario,
 } from '@issue-resolver/shared';
 import {
@@ -202,7 +202,7 @@ export async function runIteration(
       const summary =
         report?.summary?.trim() ||
         `Шаг ${step} остановился и ждёт вашего решения.`;
-      const question: SessionEvent = {
+      const question: SessionQuestionEvent = {
         type: 'question',
         id: `needs-input-${stepRun.id}`,
         method: 'editor',

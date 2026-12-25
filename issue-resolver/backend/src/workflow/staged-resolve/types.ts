@@ -1,6 +1,6 @@
 import type {
   ExecutionPlan,
-  SessionEvent,
+  PiLiveEvent,
   WorkerTask,
 } from '@issue-resolver/shared';
 import type { StepAgentInfo, StepSessionRegistry } from '../../pi/session-registry';
@@ -26,7 +26,7 @@ export interface StagedResolveOptions {
   registry?: StepSessionRegistry;
   onStdout?: (chunk: string, agent: StepAgentInfo) => void;
   onStderr?: (chunk: string, agent: StepAgentInfo) => void;
-  onEvent?: (event: SessionEvent, agent: StepAgentInfo) => void;
+  onEvent?: (event: PiLiveEvent, agent: StepAgentInfo) => void;
   onWorkerStart?: (
     item: WorkerTask,
     total: number,

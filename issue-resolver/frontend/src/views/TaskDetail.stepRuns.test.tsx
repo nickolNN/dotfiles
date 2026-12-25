@@ -1,8 +1,27 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { Issue, Iteration, StepRunWithLog } from '@issue-resolver/shared';
 import TaskDetail from './TaskDetail';
 import { TaskStatus, StepRunStatus } from '@issue-resolver/shared';
+import { ndjsonResponse, piText, stepEventEnvelope } from '../test/pi-fixtures';
+
+class FakeEventSource {
+  static instances: FakeEventSource[] = [];
+  onmessage: ((event: MessageEvent) => void) | null = null;
+  onerror: ((event: unknown) => void) | null = null;
+  close = vi.fn();
+  constructor(readonly url: string) {
+    FakeEventSource.instances.push(this);
+  }
+  emit(payload: unknown): void {
+    this.onmessage?.({ data: JSON.stringify(payload) } as MessageEvent);
+  }
+}
+
+beforeEach(() => {
+  FakeEventSource.instances = [];
+  vi.stubGlobal('EventSource', FakeEventSource);
+});
 
 function makeIssue(overrides: Partial<Issue> = {}): Issue {
   return {
@@ -50,7 +69,7 @@ function makeStepRun(
     updated_at: '2026-10-09T00:00:00.000Z',
     stdout: '',
     stderr: '',
-    events: [],
+    sessionId: null,
     stats: null,
     report: null,
     screenshots_dir: null,
@@ -74,6 +93,7 @@ function stubFetch(stepRuns: () => Promise<Response>) {
   const iteration = makeIteration();
   const fetchMock = vi.fn((input: RequestInfo | URL) => {
     const url = String(input);
+    if (url.endsWith('/session')) return Promise.resolve(ndjsonResponse([]));
     if (url.endsWith('/step-runs')) return stepRuns();
     if (url.endsWith('/iterations')) {
       return Promise.resolve(jsonResponse([iteration]));
@@ -91,6 +111,7 @@ function stubFetchIterations(
   const issue = makeIssue();
   const fetchMock = vi.fn((input: RequestInfo | URL) => {
     const url = String(input);
+    if (url.endsWith('/session')) return Promise.resolve(ndjsonResponse([]));
     const stepMatch = url.match(/\/iterations\/([^/]+)\/step-runs$/);
     if (stepMatch) {
       return Promise.resolve(
@@ -196,7 +217,7 @@ describe('TaskDetail — шаги выбранной итерации', () => {
     });
   });
 
-  it('карточка рендерит session-события в step-session фикс. высоты; report/stdout скрыты', async () => {
+  it('карточка рендерит live-события в step-session фикс. высоты; report/stdout скрыты', async () => {
     stubFetch(() =>
       Promise.resolve(
         jsonResponse([
@@ -206,13 +227,19 @@ describe('TaskDetail — шаги выбранной итерации', () => {
             stdout: 'building...\nok',
             stderr: 'warning: deprecated',
             report: '## Итог\nвсё хорошо',
-            events: [{ type: 'text', text: 'работаю над задачей' }],
           }),
         ]),
       ),
     );
 
     render(<TaskDetail issueId="issue-1" />);
+    await screen.findByTestId('step-session');
+
+    act(() => {
+      FakeEventSource.instances[0].emit(
+        stepEventEnvelope('run-1', piText('работаю над задачей'), { iterationId: 'iter-1' }),
+      );
+    });
 
     const session = await screen.findByTestId('step-session');
     expect(session).toHaveTextContent('работаю над задачей');
@@ -262,7 +289,6 @@ describe('TaskDetail — шаги выбранной итерации', () => {
           makeStepRun({
             id: 'run-1',
             status: StepRunStatus.success,
-            events: [{ type: 'text', text: 'сырой вывод агента' }],
             report: JSON.stringify({
               status: 'pass',
               summary: 'Все проверки прошли',

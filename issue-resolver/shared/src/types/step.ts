@@ -10,7 +10,7 @@ import type {
 import type { ChangeClass, ExecutionMode } from '../status';
 import type { PipelineStep } from './pipeline';
 import type { StepReportMrEntry } from './pr';
-import type { SessionEvent, SessionStats } from './session';
+import type { SessionQuestionEvent, SessionStats } from './session';
 
 export const SyntheticDevopsContext = Object.freeze({
   repos_edited: 'repos-edited',
@@ -42,7 +42,6 @@ export interface StepOutput {
   screenshots_dir: string | null;
   stdout: string;
   stderr: string;
-  events?: SessionEvent[];
   stats?: SessionStats | null;
   created_at: string;
   updated_at: string;
@@ -51,7 +50,8 @@ export interface StepOutput {
 export interface StepRunWithLog extends StepRun {
   stdout: string;
   stderr: string;
-  events: SessionEvent[];
+  sessionId: string | null;
+  questions?: SessionQuestionEvent[];
   stats: SessionStats | null;
   report: string | null;
   screenshots_dir: string | null;
@@ -129,7 +129,6 @@ export interface StepExecutionResult {
   report: StepReport | null;
   stdout: string;
   stderr: string;
-  events?: SessionEvent[];
   stats?: SessionStats | null;
   modelReplied?: boolean;
   aborted?: boolean;

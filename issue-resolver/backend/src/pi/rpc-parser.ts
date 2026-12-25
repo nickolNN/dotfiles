@@ -1,27 +1,24 @@
 import {
   SessionNoticeLevel,
+  SessionNoticeReason,
   parseSessionStats,
-  type SessionEvent,
+  type PiLiveEvent,
   type SessionSpeed,
   type SessionStats,
   type SessionUsage,
 } from '@issue-resolver/shared';
-import { ContentStream } from './rpc-content-stream';
 import { noticeEvent } from './agent-session';
-import { mapStatelessEvent, mapUiRequest, uiStateSlot } from './rpc-event-map';
 import {
   answerModelOf,
   normalizeCost,
   normalizeUsage,
-  thinkingContentText,
   type RpcAssistantMessageEvent,
   type RpcEvent,
 } from './rpc-events';
 import { asRecord } from '../util/records';
 
 export interface RpcParseHandlers {
-  onStdout?: (chunk: string) => void;
-  onEvent?: (event: SessionEvent) => void;
+  onEvent?: (event: PiLiveEvent) => void;
   onStats?: (stats: SessionStats) => void;
 }
 
@@ -29,12 +26,13 @@ const SPEED_MIN_ELAPSED_MS = 1000;
 const SPEED_MIN_INTERVAL_MS = 250;
 const SPEED_SMOOTHING_ALPHA = 0.3;
 
+const MAX_TOKENS_NOTICE =
+  'ответ оборван лимитом вывода модели (maxTokens) — ход закончился без tool-call';
+
 export class RpcSessionParser {
   private readonly handler: RpcParseHandlers;
-  private readonly text: ContentStream;
-  private readonly thinking: ContentStream;
-  private readonly collected: SessionEvent[] = [];
-  private readonly uiStateSlots = new Map<string, number>();
+  private readonly textBlocks = new Map<number, string>();
+  private readonly textOrder: number[] = [];
   private statsValue: SessionStats | null = null;
   private modelValue: string | null = null;
   private assistantReplySeen = false;
@@ -46,30 +44,14 @@ export class RpcSessionParser {
 
   constructor(handler: RpcParseHandlers = {}) {
     this.handler = handler;
-    this.text = new ContentStream({
-      onUpdate: (contentIndex, partialText) =>
-        this.handler.onEvent?.({ type: 'text_update', contentIndex, partialText }),
-      onEmit: (text) => this.push({ type: 'text', text }),
-      extract: (content) => (typeof content === 'string' ? content : null),
-    });
-    this.thinking = new ContentStream({
-      onUpdate: (contentIndex, partialText) =>
-        this.handler.onEvent?.({ type: 'thinking_update', contentIndex, partialText }),
-      onEmit: (thinking) => this.push({ type: 'thinking', thinking }),
-      extract: thinkingContentText,
-    });
   }
 
   stdout(): string {
-    return this.text.text();
-  }
-
-  events(): SessionEvent[] {
-    return this.collected;
+    return this.textOrder.map((index) => this.textBlocks.get(index) ?? '').join('');
   }
 
   recordQuestionAnswered(questionId: string, answer: string): void {
-    this.push({ type: 'question_answered', questionId, answer });
+    this.emit({ type: 'question_answered', questionId, answer });
   }
 
   stats(): SessionStats | null {
@@ -81,12 +63,6 @@ export class RpcSessionParser {
   }
 
   handle(event: RpcEvent): void {
-    const uiEvent = mapUiRequest(event);
-    if (uiEvent) {
-      this.push(uiEvent);
-      return;
-    }
-
     if (event.command !== undefined) {
       this.handleCommand(event);
       return;
@@ -94,19 +70,20 @@ export class RpcSessionParser {
 
     if (event.type === 'message_start') {
       const role = asRecord(event.message)?.role;
-      if (typeof role === 'string' && role !== 'assistant') return;
-      this.assistantReplySeen = true;
-      this.markSessionStart();
-      this.flush();
-      this.text.reset();
-      this.thinking.reset();
+      if (role === undefined || role === 'assistant') {
+        this.assistantReplySeen = true;
+        this.markSessionStart();
+        this.resetText();
+      }
+      this.passthrough(event);
       return;
     }
 
     if (event.type === 'message_update') {
       this.assistantReplySeen = true;
       this.handleUsage(event.usage);
-      this.handleAssistantMessage(event.assistantMessageEvent);
+      this.handleAssistantText(event.assistantMessageEvent);
+      this.passthrough(event);
       return;
     }
 
@@ -114,27 +91,35 @@ export class RpcSessionParser {
       const message = asRecord(event.message);
       if (message?.role === 'assistant') {
         this.assistantReplySeen = true;
-      }
-      if (message?.role === 'assistant' && message.stopReason === 'length') {
-        this.flush();
-        this.push(
-          noticeEvent(
-            SessionNoticeLevel.warning,
-            'ответ оборван лимитом вывода модели (maxTokens) — ход закончился без tool-call',
-          ),
-        );
+        if (message.stopReason === 'length') {
+          this.emit(
+            noticeEvent(
+              SessionNoticeLevel.warning,
+              MAX_TOKENS_NOTICE,
+              SessionNoticeReason.max_tokens,
+            ),
+          );
+        }
       }
       this.recordAnswerModel(message);
+      this.passthrough(event);
       return;
     }
 
-    const stateless = mapStatelessEvent(event);
-    if (stateless) this.push(stateless);
+    this.passthrough(event);
   }
 
-  flush(): void {
-    this.text.flush();
-    this.thinking.flush();
+  private passthrough(event: RpcEvent): void {
+    this.emit(event as PiLiveEvent);
+  }
+
+  private emit(event: PiLiveEvent): void {
+    this.handler.onEvent?.(event);
+  }
+
+  private resetText(): void {
+    this.textBlocks.clear();
+    this.textOrder.length = 0;
   }
 
   private handleCommand(event: RpcEvent): void {
@@ -147,7 +132,7 @@ export class RpcSessionParser {
       if (stats) {
         const withSpeed = this.withStatsSpeed(stats, Date.now());
         this.statsValue = withSpeed;
-        this.push({ type: 'stats', stats: withSpeed });
+        this.emit({ type: 'stats', stats: withSpeed });
         this.handler.onStats?.(withSpeed);
       }
     }
@@ -167,28 +152,23 @@ export class RpcSessionParser {
     if (label !== null) this.modelValue = label;
   }
 
-  private handleAssistantMessage(message?: RpcAssistantMessageEvent): void {
+  private handleAssistantText(message?: RpcAssistantMessageEvent): void {
     if (!message) return;
-
+    const index =
+      typeof message.contentIndex === 'number' ? message.contentIndex : 0;
     if (message.type === 'text_delta') {
-      if (typeof message.delta !== 'string') return;
-      this.text.append(this.index(message), message.delta);
+      if (typeof message.delta !== 'string' || message.delta.length === 0) return;
+      if (!this.textBlocks.has(index)) {
+        this.textBlocks.set(index, '');
+        this.textOrder.push(index);
+      }
+      this.textBlocks.set(index, `${this.textBlocks.get(index) ?? ''}${message.delta}`);
       return;
     }
-
     if (message.type === 'text_end') {
-      this.text.finalize(this.index(message), message.content);
-      return;
-    }
-
-    if (message.type === 'thinking_delta') {
-      if (typeof message.delta !== 'string') return;
-      this.thinking.append(this.index(message), message.delta);
-      return;
-    }
-
-    if (message.type === 'thinking_end') {
-      this.thinking.finalize(this.index(message), message.content);
+      if (typeof message.content !== 'string') return;
+      if (!this.textBlocks.has(index)) this.textOrder.push(index);
+      this.textBlocks.set(index, message.content);
     }
   }
 
@@ -203,7 +183,7 @@ export class RpcSessionParser {
     ].join('\u0000');
     if (fingerprint === this.lastAnswerModel) return;
     this.lastAnswerModel = fingerprint;
-    this.push({ type: 'answer_model', ...answer });
+    this.emit({ type: 'answer_model', ...answer });
   }
 
   private markSessionStart(now: number = Date.now()): void {
@@ -219,7 +199,7 @@ export class RpcSessionParser {
     if (this.lastUsageTotal === usage.total) return;
     this.lastUsageTotal = usage.total;
     const speed = this.computeSpeed(usage, now);
-    this.push({
+    this.emit({
       type: 'usage',
       usage,
       cost: normalizeCost(obj.cost),
@@ -263,21 +243,5 @@ export class RpcSessionParser {
       ...stats,
       avgTokensPerSecond: stats.tokens.output / (elapsedMs / 1000),
     };
-  }
-
-  private index(message: RpcAssistantMessageEvent): number {
-    return typeof message.contentIndex === 'number' ? message.contentIndex : 0;
-  }
-
-  private push(event: SessionEvent): void {
-    const slot = uiStateSlot(event);
-    const at = slot === null ? undefined : this.uiStateSlots.get(slot);
-    if (at === undefined) {
-      if (slot !== null) this.uiStateSlots.set(slot, this.collected.length);
-      this.collected.push(event);
-    } else {
-      this.collected[at] = event;
-    }
-    this.handler.onEvent?.(event);
   }
 }

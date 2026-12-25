@@ -183,16 +183,53 @@ container/global rules file is pointed at, not restated.
 
 ## 3. pi processes and sessions
 
-- `--session-id` **resumes** an existing session. Every manager attempt uses
-  `reportPiSessionId(runId, stepRunId)` so a retry never starts from the previous
-  attempt's near-full context. The control/SSE address stays
-  `SessionAddress.forIssueRun(id, 'manager')` — two different ids, never conflated.
+- `--session-id` **resumes** an existing session (`options.sessionId ??
+  stepRunId`, `pi/rpc-spawn.ts`). A step's id is `run.<stepRunId>` — unique per
+  attempt, so a retry starts fresh; issue-level runs use the constant
+  `issue.<issueId>.<kind>`, so devops and manager reuse one session across
+  attempts, and the control/SSE address is that same string
+  (`SessionAddress.forIssueRun`).
 - Session addresses are dot-separated (`run.<stepRunId>.s2.w1`), never slashes
   (`shared/src/session-address.ts`).
 - Sessions root: `PI_SESSION_DIR` or `<PI_CODING_AGENT_DIR>/sessions`
-  (`pi/session-paths.ts`). Every step passes `--session-dir`, so the root only
-  decides where the archive looks. Pi also reads `PI_CODING_AGENT_SESSION_DIR`,
-  which nothing here sets — if it enters the image, this function must follow.
+  (`pi/session-paths.ts`). Every spawn passes `--session-dir` =
+  `issueSessionDir(issueId)` = `<root>/issue-<issueId>`. Pi also reads
+  `PI_CODING_AGENT_SESSION_DIR`, which nothing here sets — if it enters the
+  image, this function must follow.
+- **pi's session JSONL is the single source of truth for agent history; the
+  engine writes nothing.** Identity: steps `run.<stepRunId>`; issue-level runs
+  `issue.<issueId>.<kind>` (devops/report/manager/manager-ask); retro the run id
+  under `retroSessionsRoot()/retro`. Filenames are `<ISO>_<sessionId>.jsonl`,
+  sometimes `.sN.wM`. The header line's `id` is authoritative: `findSessionFile`
+  (`pi/session-file.ts`) verifies it (rejecting child files), picks the newest
+  mtime, and falls back to archived copies under
+  `<workspace>/<issueId>/reports/*/`.
+- **LF framing, not `node:readline`.** `readSessionFile` streams with constant
+  memory, splitting on `\n` only: readline also splits on U+2028/U+2029, which
+  are legal inside JSON strings (pi's json.md). Malformed lines are skipped and
+  counted; a trailing partial line is yielded.
+- History routes stream NDJSON with `x-session-source: live|archive`:
+  `GET /step-runs/:id/session` (also resolves issue-level devops/manager run
+  ids), `GET /retro/:id/session`, `GET /issues/:id/manager/chat/session`; no
+  file answers `404`. **Fastify 5 `reply.send` does NOT accept a bare async
+  iterable** — it JSON-stringifies it to `{}`; wrap in `Readable.from`
+  (`routes/session-ndjson.ts`).
+- `archiveReportSession` is **COPY-ONLY** (`workflow/report-archive.ts`): pi
+  files are the history now, so deleting them after archiving would destroy it.
+- The legacy-blob converter `pi/session-migrate.ts` turns `step_outputs.events`
+  into pi v3 JSONL for rows with NO pi file. It has no CLI: `runMigrations`
+  calls it (`convertAndDropSessionEvents`) immediately before dropping the four
+  `events` columns, so an upgrading DB converts first and cannot lose history.
+  Applied to the live DB on 2026-12-25: 109 runs, 26162 entries, 61.9 MB written
+  from 291.7 MB. Mapping invariants:
+  `usage` becomes a standalone entry and assistant messages carry zero usage, so
+  pi's totals do not double count; transient deltas (stats, status,
+  tool_update, text/thinking_update, notice, retry_*, queue, compaction_start,
+  answer_model) are dropped — final messages supersede them, and pi's
+  per-message `usage` supersedes our stats polls; timestamps are interpolated
+  monotonically between `step_runs.created_at`/`updated_at` (legacy events had
+  none); the id/parentId chain is linear; `.tmp`→rename so a crash cannot leave
+  a partial file.
 - Tool policy is deny-by-default (`pi/tool-policy.ts`): an allowlist replaces the
   whole selection, so a forgotten entry is a lost capability. **An allowlist does
   not remove MCP tools** — `--tools` keeps every MCP tool unless an entry starts
@@ -247,14 +284,14 @@ container/global rules file is pointed at, not restated.
 - Timeout handling is a ladder of attempts, each with its own grace window
   (`workflow/timeout.ts`): a live but silent run must be killed, an attempt in
   flight must not let the window fire twice.
-- A summarization retry is two events, both `retry_start`:
-  `summarization_retry_scheduled` (attempt/maxAttempts/delayMs) and
-  `summarization_retry_attempt_start` (source + compaction reason). The closed sets
-  are `SummarizationRetrySource` and `CompactionReason` (`shared/src/status.ts`).
-  Unknown values narrow to `null` rather than passing through, in `isSessionEvent`
-  (`narrowWireOrigin`, `frontend/src/api/sse/guards.ts`) — the one choke point
-  every ingest funnel shares, and the one guard that writes (idempotent,
-  null-only). `analyzeEvents` folds an origin-only retry into the open one.
+- A summarization retry arrives pi-native (`summarization_retry_scheduled`,
+  `summarization_retry_attempt_start`, `auto_retry_*`). The closed sets are
+  `SummarizationRetrySource` and `CompactionReason` (`shared/src/status.ts`);
+  `interpretSession` (`frontend/src/components/session-view/pi.ts`) folds an
+  origin-only retry into the open one. The ingest choke point is
+  `isPiLiveEvent`/`parsePiLiveEvent` (`frontend/src/api/sse/guards.ts`): a known
+  type must pass its guard, an unknown type passes as `UnknownPiEvent` — forward
+  compatibility with a newer pi.
 - Abort closes the session, then produces an `aborted` result. Every run must
   terminate: a crashed or hung pi must never leave a step `running` forever.
 - A step's status comes from evidence, never silence (`stepRunOutcome`). Two
@@ -267,15 +304,15 @@ container/global rules file is pointed at, not restated.
 - `answer_model` names the model and effort that actually answered
   (`responseModel`, `providerThinkingLevel` from `message_end`), emitted on change
   only — otherwise a virtual model resolving elsewhere looks like the request.
-- Keyed UI state holds **one slot per key** in a step's collected log:
-  `RpcSessionParser.push` replaces the previous `status`/`widget` entry in place
-  (`uiStateSlot`, `pi/rpc-event-map.ts`), while `onEvent` still streams every
-  repaint. `analyzeEvents` reduces these events to last-value-per-key anyway, and
-  a repaint throttle would otherwise spend the `capSessionEvents` budget — which
-  drops the **oldest** events — on status text instead of the transcript. A
-  widget's slot includes its placement: the same key above and below the editor
-  are two widgets. Slots are indices into an append-only array; a future splice
-  in `collected` invalidates them.
+- Keyed UI state holds **one slot per key**: `setStatus`/`setWidget` arrive as
+  `extension_ui_request` and `interpretSession` keeps last-value-per-key in a
+  Map. A widget's slot includes its placement: the same key above and below the
+  editor are two widgets.
+- **There is no in-memory transcript buffer.** The events array, its
+  4MB/2MB/256KB byte budget and `capSessionEvents` are gone from
+  `pi/agent-session.ts`; the snapshot carries `notices` (the truncation signal)
+  and the 512K stdout/stderr tails, never a transcript. History is pi's file
+  (above), read on demand.
 - Cost carries provenance: `SessionCost.fromProvider` is true only when every
   contributing usage was billed; absent means a catalog estimate, printed with
   `≈`. Sticky-false across a session (`pi/registry/usage.ts`); an aggregate is
@@ -293,8 +330,23 @@ container/global rules file is pointed at, not restated.
   `step_runs_issue_step_attempt_unique`). One combined index misses duplicates.
 - The `step_runs` rebuild runs with `foreign_keys = OFF` — `DROP TABLE` would
   cascade into `step_outputs`. Indexes are created after the migration.
-- `step_outputs` holds stdout; the live log is SSE only. Never read stdout back
-  from memory after a restart.
+- `step_outputs` holds the stdout/stderr tails; the live log is SSE only. Never
+  read stdout back from memory after a restart. Transcripts are NOT in the DB:
+  agent history is pi's session JSONL (§3), read on demand.
+- **Questions and notices are domain stores, not transcript.** `step_questions`
+  (unique `(step_run_id, question_id)`, nullable `iteration_id` — issue-level
+  runs have none) and `step_notices` (level, reason, message) exist because pi
+  does not persist extension UI requests: its `custom` entries hold only
+  `codemode-store`. Writes happen at the repo chokepoints (`appendStepRunEvent`,
+  `createStepOutput` → `step-domain-events.repo.ts`) because
+  `StepRunStore`/`WorkflowDeps` carry no db handle — one write point covers
+  solo/staged/devops/manager. DDL is `IF NOT EXISTS` + schema only (`createDb`
+  execs the DDL before `runMigrations`), following the `question_answers`
+  precedent.
+- Notices are NOT `feedback`: feedback is retry-prompt text consumed by
+  `prompts/feedback.ts`, resume and the UI; notices are a multi-row structured
+  log. Refine-gate notices stay SSE-only — persisting them would change
+  behaviour.
 - API timestamps are ISO-Z without milliseconds. They carry second precision, so
   chronological lists tiebreak on `rowid`, never on the random uuid.
 - Row coercion lives in `db/rows.ts`; JSON state files go through
@@ -514,20 +566,30 @@ URL afterwards.
   `context = 'post-prepare'`), because `workspace_progress` is not persisted.
 - Devops reuses one pi session (`issue.<issueId>.devops`) across attempts, so a
   run whose agent settles without new events (instructions already cached) still
-  reports success from the existing `RUN_INSTRUCTIONS.md` while `snapshot.events`
-  is empty. `finishDevopsSession` must not persist that empty transcript as the
-  session's log: on a **success** run with no events it inherits the latest prior
-  non-synthetic devops transcript (`previousDevopsEvents`, keyed by issue and
-  excluding the current run). A failed no-op keeps its empty log — inheriting a
-  prior success would mask the failure. The persisted events are capped both
-  ways (`capSessionEvents`).
+  reports success from the existing `RUN_INSTRUCTIONS.md`. There is no transcript
+  to inherit or cap: on a **success** run with no transcript of its own,
+  `GET /issues/:id/devops/run` answers with the latest prior real devops run's
+  `sessionId` (`previousDevopsSessionId`, keyed by issue and excluding the
+  current run — the run-selection query is kept, event copying is gone). A failed
+  no-op keeps its own empty session — inheriting a prior success would mask the
+  failure.
 
 ## 5. SSE
 
 - The frontend event-type union must cover the **whole** shared union; a missing
   member silently drops live events.
-- The SSE envelope and `SessionEvent` are different shapes. Flat parsing of one as
-  the other produces events that look valid and render nothing.
+- `step_event.data` is `JSON.stringify` of the **raw pi live event**
+  (`message_start/update/end`, `tool_execution_*`, `turn_*`, `agent_*`,
+  `compaction_*`, `auto_retry_*`, `queue_update`, `extension_ui_request`, …).
+  The envelope `SSEEvent` is unchanged and carries the routing ids — `stepEvent`
+  no longer wraps `{stepRunId, agentId, event}`. The translation layer
+  (`rpc-event-map.ts`, `rpc-content-stream.ts`) is deleted; `rpc-parser.ts` is
+  passthrough plus domain extraction.
+- **Domain signals are the documented exception on `step_event`:** `usage`,
+  `stats`, `notice`, `answer_model`, `question_answered` and the synthetic
+  needs-input `question` have no pi-native source and feed the roster, settle
+  and the UI, so they still ride `step_event` as our own shapes
+  (`pi/session-signals.ts`). Pi dialog questions ride `extension_ui_request`.
 - The response flushes its first byte explicitly, or a proxy buffers headers and
   `EventSource` never opens.
 - A backend restart leaves the vite proxy connection half-open: the browser-side
@@ -541,6 +603,14 @@ URL afterwards.
   lost, so every recreation fires `onReconnect`, which bumps the refresh tick
   and invalidates the issue, iterations and step-runs queries (and refetches
   the agent list) to resync REST state.
+- **Every channel subscriber goes through ONE backpressure guard**
+  (`subscribeWithBackpressure`, `routes/stream/channels.ts`). A hijacked SSE
+  socket has no Fastify timeouts, so an unread client grows the socket write
+  queue 1:1 with what we push. The guard gives **120 s grace** from the first
+  non-flushed write, cancelled on drain — a reload/navigation survives because
+  the frontend watchdog reconnects — plus a hard **32 MB `writableLength` cap**
+  as a firehose net. Kill is unsubscribe + destroy, per connection only. Ping
+  comments stay outside the guard.
 - Streams are filtered by agent/session id; a room event must not leak.
 - `stream: 'mr'` and `'stdout'|'stderr'` are separate channels. Synthetic run ids
   are `issue.<issueId>.devops` / `.manager`, not `{issueId}/devops`. The run id and
@@ -591,8 +661,8 @@ URL afterwards.
   `<details>`, MR links are lifted to the header, diagrams follow the answer. A
   diagram whose title looks like process is routed into the collapsed block. The
   first screen is the answer.
-- Execution details do not replay the run. Transcripts and per-step events live in
-  the engine and on the task page; the report keeps only what outlives the run.
+- Execution details do not replay the run. Transcripts live in pi session files
+  (§3) and render on the task page; the report keeps only what outlives the run.
 - Diagram kinds are `flow`, `bars`, `matrix`, sanitized `svg`. There is
   deliberately no timeline kind.
 - Screenshots are cited where they prove something; a mention becomes a figure at
@@ -609,6 +679,15 @@ URL afterwards.
 - `activeManagerRuns` is an issue-keyed `Set`; check and `add` are synchronous, so
   a concurrent run is refused with `409`. An orphaned manager run whose pi is gone
   is resumed by `resumeOrphanedManagerRuns`.
+- **Artifact responses stream** (`createReadStream`): `ResultArtifactResponse`
+  carries `{path, size, contentType, filename, source, mtime}` — never bytes —
+  and resolution is stat-only. Buffering a large `report.html` through
+  `readFile`→`reply.send` multiplies heap per concurrent request; streaming keeps
+  it flat. Headers (`x-artifact-source`/`x-artifact-mtime`/`x-artifact-warning`)
+  are computed BEFORE streaming: Fastify flushes headers on the first chunk.
+  Stream errors are handled by Fastify's `eos` — an ad-hoc `.on('error')` is a
+  second handler on the same stream. The tar archive route intentionally
+  materialises buffers.
 - Warnings reach the UI through `/report/status` and the `x-artifact-warning`
   header. Header values are ASCII, so a non-ASCII warning is percent-encoded —
   otherwise Node rejects the header and `/result` answers `500`.
@@ -635,10 +714,10 @@ URL afterwards.
   (tools `read`+`bash`, extensions `propose_iteration`/`append_task_notes`,
   skill `task-manager`, prompt `prompts/manager-chat.md`). The step texts,
   verdict, MRs and `TASK-NOTES.md` are inlined; repo reads ground the answer,
-  while edits, builds and tests stay with iteration steps. The answer is the
-  run's trailing assistant text events, persisted in `manager_chats`
-  (question/answer/status/ask_run_id). Chat never flips the issue status; one
-  active ask per issue. The route's `isManagerAskActive` pre-check is advisory —
+  while edits, builds and tests stay with iteration steps. The chat row persists
+  question/answer/status/ask_run_id plus `sessionId` — never a transcript: the
+  full session is pi's file under the constant id `issue.<issueId>.manager-ask`
+  (§3, §8). Chat never flips the issue status; one active ask per issue. The route's `isManagerAskActive` pre-check is advisory —
   the binding claim is the synchronous check+mark inside `runManagerAskAgent`
   (`skipIfActive` → `markManagerAskActive`, the same guard shape as
   `activeManagerRuns`); the loser of a concurrent ask settles its own
@@ -766,7 +845,10 @@ URL afterwards.
 - `SessionStatsBar` is **two lines** (`.session-stats` is a column; each
   `.session-stats-line` is a wrap row). Line 1 is the session's own performance,
   groups joined by `·`: working phase word · elapsed timer · model ·
-  `CTX n% ↑in ↓out ♻cache` · `instant t/s avg n t/s`. The `·` sits **between**
+  `CTX n% ↑in ↓out ♻cache` · `avg n t/s`. Instant t/s derived from usage is
+  gone — pi's `usage` carries no speed; the step footer (`RunStatsLine`) shows
+  only `avg` from `run.stats`, and instant speed survives solely through the
+  `tokenSpeed` status below. The `·` sits **between**
   those groups only — never inside the CTX/tokens group (icons `TokenUpIcon`,
   `TokenDownIcon`, `CacheIcon`, spaced) nor inside the speed group. Line 2 carries
   every other extension status (pi-lens, …) as bordered chips with a
@@ -784,11 +866,38 @@ URL afterwards.
   `showWorking`), the stats, the statuses, and the LIVE toggle (absolute right).
   `SessionView` `hideWorking` suppresses the in-scroll working indicator so it is
   not duplicated. The common step footer (`RunStatsLine`) keeps the step aggregate
-  from `run.stats`, never the coordinator's per-session events.
+  from `run.stats`, never the coordinator's per-session usage.
+- **pi's format IS the contract — there is no legacy adapter.**
+  `components/session-view/pi.ts` `interpretSession({entries?, events?})` is ONE
+  fold from pi session entries + pi live events into the render-only view model
+  (`SessionViewItem`, `session-view/types.ts`); block components are unchanged.
+  `message_update` deltas fold per `contentIndex` (pi's json.md "Reconstruct
+  streaming messages"), `message_end` is authoritative; live↔history dedup keys
+  on `message.timestamp` and `toolCallId`. `api/session-events.ts` and
+  `session-view/analyze.ts` are deleted.
+- **History loads on expand and is released on collapse/unmount.**
+  `api/endpoints/session-history.ts` fetches NDJSON (LF-only split, 404 → empty)
+  and `hooks/useSessionHistory.ts` aborts and clears when the path goes null;
+  the live buffer is sliced at an offset captured on expand. There is no
+  permanent transcript cache — a collapsed modal holds no transcript in memory.
+- Usage comes from pi: `sessionUsageOf` reads assistant-message `usage` (always
+  present) and standalone `usage` entries; an all-zero usage means "no data" and
+  renders no footer. An `answer_model` item is pushed per assistant message;
+  `workingPhase` and the streaming `isLast` flag skip trailing `answer_model`
+  so the last content block drives phase/streaming.
 - A devops run is the same session as any step: its expanded modal target
-  (`useStepLogModal`) sources events exactly like a step —
-  `sessionEventsOf(run)` merged with `liveEventsByRun[devopsRunId]` and `active`
-  from the run status — not a bespoke `active: false` / persisted-only view.
+  (`useStepLogModal`) sources history exactly like a step — pi session entries
+  fetched on expand plus the live tail — and may carry the previous real run's
+  `sessionId` (§4), not a bespoke `active: false` / persisted-only view.
+- A manager-chat turn is the same session as any step: the chat modal is the
+  full-layout `ModalShell` with `SessionView` + `SessionStatsBar`, not a bespoke
+  card. The session id is CONSTANT per issue (`issue.<issueId>.manager-ask`), so
+  the whole session is fetched and `splitTurnsByUser` splits it at user messages
+  (preamble attaches to the first turn); turn i ↔ chats[i]. Nothing per-turn
+  persists in the DB beyond the chat row (§6). The live tail is
+  `liveEventsByRun[askRunId]` sliced at the offset captured on ask — the buffer
+  accumulates across turns — and history refetches when `chats.length`/`active`
+  settle. The answer text is the fallback for a turn with no session.
 - The iteration card's description (`iteration.context`) is collapsible:
   `IterationDescription` shows the first 5 newline-separated lines by default
   with a «Развернуть»/«Свернуть» toggle (`iteration-context` /
@@ -800,7 +909,10 @@ URL afterwards.
 - The `/result` HEAD probe distinguishes HTML from markdown and root from
   `iteration-snapshot` (`x-artifact-source`). A stale snapshot must never be
   presented as current, and markdown must not go into an iframe.
-- Server answers are authoritative for questions after a reload.
+- Server answers are authoritative for questions after a reload: the feed reads
+  `run.questions` (the `step_questions` store, §4) plus live
+  `extension_ui_request`, and subtracts `answered_ids` from the independent
+  `question_answers` table.
 - The manager-chat confirm question survives a reload: `useManagerChat`
   synthesizes the same question event (id/title/message) from the
   `pending_proposal` peek when no live SSE question is present — the live event
@@ -829,9 +941,12 @@ URL afterwards.
 - Model-written report text is untrusted input: screenshot refs collected from it
   (`referencedScreenshots`) are containment-checked (`shotWithinDir` rejects
   absolute paths and `..` segments, then `path.resolve` + `base + sep` prefix),
-  and `report-archive.ts` guards BOTH the copy source and the delete target
-  (`staysInside` on the session dir and the archive dir) — a hostile file name can
-  neither read nor delete outside files.
+  and `report-archive.ts` guards the copy source (`staysInside` on the session
+  dir and the archive dir) — a hostile file name cannot read outside files. The
+  archive is COPY-ONLY (§3): there is no delete target anymore.
+- Agent history is per-issue (`<sessions root>/issue-<issueId>`, §3), OUTSIDE
+  the workspace: removing the workspace does not remove it. Issue deletion owns
+  the session dir too — history is deleted with the issue.
 - The workspace root lives on the host bind mount so artifacts survive container
   re-creation; `/home/agent/.issue-resolver` sits on the ephemeral overlay.
 - Archive order is deterministic (by `relPath`).
@@ -1357,9 +1472,10 @@ URL afterwards.
 
 ### Delegated usage and deliverable timing
 
-- `nestedToolUsage` returns `{ kind: 'valid' | 'malformed' }`, never `input ?? 0`:
-  absent, valid and malformed must stay distinguishable. A malformed count travels
-  as `usageMalformed` on `tool_result` and the card shows it beside the spend.
+- `nestedToolUsageOf` (`frontend/src/views/tasks-list/live-streams.ts`) reads
+  the pi-native `tool_execution_end` result: absent, valid and malformed must
+  stay distinguishable — a malformed count is tracked separately, never folded
+  into zero, and the card shows it beside the spend.
 - Batching is taught as a shape, not a preference: `capabilities.md` carries a
   `Promise.allSettled` example, chains `await` only where the next call needs the
   previous answer, and names the single-call script as the anti-pattern.

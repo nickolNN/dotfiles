@@ -1,4 +1,4 @@
-import type { ControlResult, PromptMode, PromptResult, SessionEvent, StepExecutionResult } from '@issue-resolver/shared';
+import type { ControlResult, PiLiveEvent, PromptMode, PromptResult, StepExecutionResult } from '@issue-resolver/shared';
 import { PipelineStep, StepReportStatus } from '@issue-resolver/shared';
 
 export interface PiRunOptions {
@@ -27,7 +27,7 @@ export interface PiRunOptions {
   agent?: import('../pi/session-registry').StepAgentInfo;
   onStdout?: (chunk: string) => void;
   onStderr?: (chunk: string) => void;
-  onEvent?: (event: SessionEvent) => void;
+  onEvent?: (event: PiLiveEvent) => void;
 }
 
 export interface PiRunner {
@@ -55,21 +55,20 @@ export interface PiControlCall {
 
 const DEFAULT_STEP: PipelineStep = PipelineStep.resolve;
 
-const DEMO_EVENTS: SessionEvent[] = [
-  { type: 'text', text: 'demo: analyzing the task' },
+const DEMO_EVENTS: PiLiveEvent[] = [
   {
-    type: 'tool_use',
+    type: 'tool_execution_start',
     toolCallId: 'demo-tool-1',
     toolName: 'bash',
     args: { command: 'pwd' },
   },
   {
-    type: 'tool_result',
+    type: 'tool_execution_end',
     toolCallId: 'demo-tool-1',
     toolName: 'bash',
     isError: false,
     durationMs: 12,
-    resultText: '/workspace',
+    result: { content: [{ type: 'text', text: '/workspace' }] },
   },
 ];
 
@@ -84,10 +83,10 @@ const defaultSuccess = (): StepExecutionResult => ({
 export class FakePiRunner implements PiRunner {
   readonly calls: PiRunCall[] = [];
   readonly controlCalls: PiControlCall[] = [];
-  private readonly replayQueue: StepExecutionResult[] = [];
+  private readonly replayQueue: { result: StepExecutionResult; events: PiLiveEvent[] }[] = [];
 
-  enqueue(result: StepExecutionResult): void {
-    this.replayQueue.push(result);
+  enqueue(result: StepExecutionResult, events?: PiLiveEvent[]): void {
+    this.replayQueue.push({ result, events: events ?? DEMO_EVENTS });
   }
 
   run(
@@ -96,14 +95,15 @@ export class FakePiRunner implements PiRunner {
     options?: PiRunOptions,
   ): Promise<StepExecutionResult> {
     this.calls.push({ containerName, prompt, options });
-    const result = this.replayQueue.shift() ?? defaultSuccess();
+    const queued = this.replayQueue.shift();
+    const result = queued?.result ?? defaultSuccess();
+    const events = queued?.events ?? DEMO_EVENTS;
     const opts = options ?? {};
 
     if (result.stdout) opts.onStdout?.(result.stdout);
     if (result.stderr) opts.onStderr?.(result.stderr);
 
-    if (!result.events) result.events = DEMO_EVENTS;
-    for (const event of result.events) opts.onEvent?.(event);
+    for (const event of events) opts.onEvent?.(event);
 
     const { registry, stepRunId, iterationId } = opts;
     if (registry && stepRunId) {

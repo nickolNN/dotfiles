@@ -47,9 +47,20 @@ cd frontend && npx playwright test
   публикации порта.
 - **`bin/service.sh start|stop|restart|status`** — backend + frontend.
   Режим — `IR_MODE=local|docker` (дефолт `local`), pid-файлы и логи в `/tmp`
-  (`IR_PID_DIR`/`IR_LOG_DIR`). `npm run start` — это `tsx src/server.ts`, без
-  watch: правки в `backend/src/**` требуют `restart` (автоперезагрузка — только
-  у `npm run dev`).
+  (`IR_PID_DIR`/`IR_LOG_DIR`). Backend работает под bash-супервизором:
+  `NODE_OPTIONS=--max-old-space-size=4096 --heapsnapshot-near-heap-limit=1`,
+  перезапуск с backoff 1→2→4→8 с (потолок 8, сброс после ≥60 с аптайма), лог
+  дописывается через crash-рестарты с маркерами
+  `=== backend pid N exited code=C uptime=Us — restart in Ns ===`.
+  `ir-backend.pid` — pid супервизора, `ir-backend-child.pid` — pid самого
+  backend. Heap-снапшот у лимита памяти падает в
+  `backend/Heap.<date>.<pid>.<seq>.heapsnapshot`.
+  `npm run start` — это `tsx src/server.ts`, без watch: правки в
+  `backend/src/**` требуют `restart` (автоперезагрузка — только у
+  `npm run dev`).
+- **Лог памяти** — `/tmp/ir-backend.mem.log`: одна JSON-строка каждые 30 с
+  (ts, heapUsed, heapTotal, rss, external, arrayBuffers, activeHandles), ротация
+  5 МБ, хранятся 2 файла (`backend/src/observability/memory-log.ts`).
 - **`bin/pw-browsers.sh [repo-dir]`** — сделать браузеры работоспособными для
   склонированного репозитория: запускает браузер **родным** Playwright репозитория
   и, только если не вышло, доставляет недостающую ревизию его же
@@ -93,6 +104,12 @@ cd frontend && npx playwright test
   `BITBUCKET_TOKEN`/`GITHUB_TOKEN`/`GITLAB_TOKEN`), `HttpJiraClient`
   (`JIRA_BASE_URL`, `JIRA_TOKEN`).
 - Без обоих флагов поднимаются in-memory фейки docker/git/pi/MR/Jira/RPC.
+- **История агентов — не в БД.** pi пишет собственные session-файлы (JSONL) в
+  `<sessions root>/issue-<issueId>/`, где sessions root — `PI_SESSION_DIR` или
+  `<PI_CODING_AGENT_DIR>/sessions` (retro-прогоны — в отдельном каталоге retro).
+  UI читает их по запросу при разворачивании сессии (эндпойнты `…/session` в
+  таблице API) и освобождает память при сворачивании. История удаляется вместе
+  с задачей.
 - Токены доступа можно задавать в `backend/config.json` (gitignored, в репо лежит
   шаблон): `loadConfig()` мержит файл с окружением по приоритету
   `process.env` > `config.json` > пустая строка. Битый JSON не фатален.
@@ -180,7 +197,10 @@ same-origin POST, поэтому `isSameOrigin` сравнивает host:port �
 | `DELETE /issues/:id` | — | `202 { ok: true }` — удаление фоновое (процессы → контейнер → рабочая папка → БД); прогресс — SSE `issue_deleting` (фазы), финал — `issue_deleted` / `404 { error }` |
 | `DELETE /files/:fileId` | — | `204`; удаляет строку и файл с диска (best-effort, guard от path traversal) / `404` |
 | `GET /files/:fileId/content` | — | `200` содержимое файла: `Content-Type: <mime_type>` (fallback `application/octet-stream`) + `Content-Disposition: attachment; filename="…"` (safe ASCII + `filename*=UTF-8''…`) / `404` (нет строки, файла или путь вне `attachments/`) |
-| `GET /iterations/:id/step-runs` | — | `StepRunWithLog[]` (порядок шагов конвейера, внутри шага `attempt` возр.; сырой лог шага) / `404` |
+| `GET /iterations/:id/step-runs` | — | `StepRunWithLog[]` (порядок шагов конвейера, внутри шага `attempt` возр.; stdout/stderr, `sessionId`, вопросы, stats — полная история через `GET /step-runs/:id/session`) / `404` |
+| `GET /step-runs/:id/session` | — | NDJSON-поток записей pi-сессии шага (резолвит и issue-level прогоны devops/manager); заголовок `x-session-source: live\|archive`; нет строки или файла → `404` |
+| `GET /retro/:id/session` | — | то же для retro-прогона; `x-session-source: live\|archive` / `404` |
+| `GET /issues/:id/manager/chat/session` | — | то же для чата с менеджером: одна сессия на задачу (`issue.<id>.manager-ask`), ходы делятся по user-сообщениям; `x-session-source: live\|archive` / `404` |
 | `POST /iterations/:id/repeat` | — | `201 Iteration` — копия: те же `context`/`steps`/модели/вложения, `number = max+1`, запускает прогон в фоне. Только для завершённой/проваленной/отменённой итерации; активную (`running`/`pending`) → `409 { error: 'cannot repeat an active iteration' }` / `404` |
 | `GET /iterations/:id/agents` | — | `StepAgent[]` (агенты шага resolve: исполнители по `index` 1..N + координатор последним; `id`, `role: 'worker' \| 'coordinator'`, `index`, `label`, `status`, `startedAt`, `stats`) / `404` |
 | `GET /iterations/:id/agents/stream?agentId=` | — | SSE: события сессии одного агента шага (`?agentId=<StepAgent.id>`) / `400` (нет `agentId`) |
@@ -213,7 +233,7 @@ same-origin POST, поэтому `isSameOrigin` сравнивает host:port �
 | `POST /settings/retro` | `{ model?, thinking_level?, session_limit?, instructions? }` (JSON; `thinking_level` — `off…max`, `session_limit` 1–50, `instructions` ≤ 4000) | `202 RetroRun` (`status: 'running'`, прогон идёт в фоне) / `400 { error }` / `409 { error, id }`, если прогон уже идёт / `503 { error }`, если запуск не сконфигурирован. Живой вывод — SSE `log`/`step_event`/`step_status` с `issueId: '__settings__'` и `stepRunId` = id прогона (глобальный поток `GET /stream`) |
 | `GET /settings/retro` | — | `{ runs: RetroRun[] }` (последние 20, новые первыми) |
 | `POST /settings/retro/:id/abort` | — | `202 { ok: true }` — останавливает идущий прогон (SIGKILL сессии), строка получает `status: 'failed'`, `error: 'прогон остановлен оператором'` / `404 { error }` / `409 { error }` — прогон уже завершён / `503 { error }` — сессия недоступна |
-| `GET /settings/retro/:id` | — | `RetroRunWithLog` (`report`, `stdout`, `stderr`, `events`, `stats`) / `404 { error }` |
+| `GET /settings/retro/:id` | — | `RetroRunWithLog` (`report`, `stdout`, `stderr`, `sessionId`, `stats`; история — `GET /retro/:id/session`) / `404 { error }` |
 | `POST /admin/cleanup-orphans` | — | `{ orphaned_workspaces, killed_processes, deleted_dirs, deleted_rooms, errors }` / `500 { error: 'cannot read workspace root' }` |
 
 ### Полезные детали

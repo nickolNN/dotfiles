@@ -10,7 +10,8 @@ export interface IssueServiceConfig {
 }
 
 export interface ResultArtifactResponse {
-  body: string;
+  path: string;
+  size: number;
   contentType: string;
   filename: string;
   source: 'root' | 'iteration-snapshot';

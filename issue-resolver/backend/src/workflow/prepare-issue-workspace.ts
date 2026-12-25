@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { eq } from 'drizzle-orm';
-import type { SessionEvent, WorkspaceProgress } from '@issue-resolver/shared';
+import type { PiLiveEvent, WorkspaceProgress } from '@issue-resolver/shared';
 import {
   IssueRunKind,
   PipelineStep,
@@ -228,7 +228,7 @@ async function prepareWorkspaceRows(
       devopsSession?.session.callbacks.onStdout(chunk),
     onDevOpsStderr: (_repo: string, chunk: string): void =>
       devopsSession?.session.callbacks.onStderr(chunk),
-    onDevOpsEvent: (_repo: string, event: SessionEvent): void =>
+    onDevOpsEvent: (_repo: string, event: PiLiveEvent): void =>
       devopsSession?.session.callbacks.onEvent(event),
   };
 

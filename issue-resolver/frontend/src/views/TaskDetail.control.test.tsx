@@ -1,8 +1,27 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { Issue, Iteration, SessionControlSnapshot, StepRunWithLog } from '@issue-resolver/shared';
 import TaskDetail from './TaskDetail';
 import { TaskStatus, StepRunStatus } from '@issue-resolver/shared';
+import { ndjsonResponse, stepEventEnvelope } from '../test/pi-fixtures';
+
+class FakeEventSource {
+  static instances: FakeEventSource[] = [];
+  onmessage: ((event: MessageEvent) => void) | null = null;
+  onerror: ((event: unknown) => void) | null = null;
+  close = vi.fn();
+  constructor(readonly url: string) {
+    FakeEventSource.instances.push(this);
+  }
+  emit(payload: unknown): void {
+    this.onmessage?.({ data: JSON.stringify(payload) } as MessageEvent);
+  }
+}
+
+beforeEach(() => {
+  FakeEventSource.instances = [];
+  vi.stubGlobal('EventSource', FakeEventSource);
+});
 
 function makeIssue(overrides: Partial<Issue> = {}): Issue {
   return {
@@ -50,7 +69,7 @@ function makeStepRun(
     updated_at: '2026-10-09T00:00:00.000Z',
     stdout: '',
     stderr: '',
-    events: [],
+    sessionId: null,
     stats: null,
     report: null,
     screenshots_dir: null,
@@ -156,6 +175,9 @@ function stubControlFetch(options: StubOptions = {}) {
       }
       if (url.endsWith('/question-answers')) {
         return Promise.resolve(jsonResponse([]));
+      }
+      if (url.endsWith('/session')) {
+        return Promise.resolve(ndjsonResponse([]));
       }
       if (url.endsWith('/step-runs')) {
         return Promise.resolve(jsonResponse([stepRun]));
@@ -404,11 +426,18 @@ describe('TaskDetail — панель управления живой сесси
     });
   });
 
-  it('editor_text из событий префилит поле ввода', async () => {
-    await openRunningModal({
-      stepRun: {
-        events: [{ type: 'editor_text', text: 'префилл из расширения' }],
-      },
+  it('set_editor_text из live-события префилит поле ввода', async () => {
+    await openRunningModal();
+
+    act(() => {
+      FakeEventSource.instances[0].emit(
+        stepEventEnvelope('run-1', {
+          type: 'extension_ui_request',
+          id: 'e-1',
+          method: 'set_editor_text',
+          text: 'префилл из расширения',
+        }),
+      );
     });
 
     await waitFor(() => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ExecutionPlan, Iteration, PipelineStep, SessionEvent, SessionStats, StepExecutionResult, StepOutput, StepRun } from '@issue-resolver/shared';
+import type { ExecutionPlan, Iteration, PipelineStep, SessionNoticeEvent, SessionQuestionEvent, SessionStats, StepExecutionResult, StepOutput, StepRun } from '@issue-resolver/shared';
 import { FakeContainerController } from '../src/docker/controller';
 import { FakeGitService } from '../src/git/service';
 import type { PiRunCall, PiRunOptions, PiRunner } from '../src/pi/runner';
@@ -28,10 +28,13 @@ const NOW = '2026-01-01T00:00:00.000Z';
 class InMemoryStepRunStore implements StepRunStore {
   readonly runs: StepRun[] = [];
   readonly outputs: StepOutput[] = [];
-  readonly persistedEvents = new Map<string, SessionEvent[]>();
+  readonly persistedEvents = new Map<string, (SessionQuestionEvent | SessionNoticeEvent)[]>();
   private seq = 0;
 
-  async appendStepRunEvent(id: string, event: SessionEvent): Promise<void> {
+  async appendStepRunEvent(
+    id: string,
+    event: SessionQuestionEvent | SessionNoticeEvent,
+  ): Promise<void> {
     const events = this.persistedEvents.get(id) ?? [];
     events.push(event);
     this.persistedEvents.set(id, events);
@@ -77,7 +80,7 @@ class InMemoryStepRunStore implements StepRunStore {
     screenshotsDir?: string;
     stdout?: string;
     stderr?: string;
-    events?: SessionEvent[];
+    notices?: SessionNoticeEvent[];
     stats?: SessionStats | null;
   }): Promise<StepOutput> {
     const output: StepOutput = {
@@ -87,7 +90,6 @@ class InMemoryStepRunStore implements StepRunStore {
       screenshots_dir: input.screenshotsDir ?? null,
       stdout: input.stdout ?? '',
       stderr: input.stderr ?? '',
-      events: input.events ?? [],
       stats: input.stats ?? null,
       created_at: NOW,
       updated_at: NOW,

@@ -1,17 +1,16 @@
 import { useMemo } from 'react';
 import type {
-  SessionSpeed,
+  PiLiveEvent,
+  PiSessionFileEntry,
   SessionStats,
-  SessionUsage,
 } from '@issue-resolver/shared';
-import type { SessionEvent } from '../api/session-events';
 import { formatAvgSpeed, formatInstantSpeed, formatTokens } from '../lib/format';
 import { formatDuration, useNow } from '../lib/time';
 import CacheIcon from './icons/CacheIcon';
 import TokenDownIcon from './icons/TokenDownIcon';
 import TokenUpIcon from './icons/TokenUpIcon';
 import AnsiText, { parseAnsi } from './session-view/AnsiText';
-import { analyzeEvents } from './session-view/analyze';
+import { interpretSession, sessionUsageOf } from './session-view/pi';
 import {
   phaseLabel,
   workingElapsedMs,
@@ -19,11 +18,6 @@ import {
 } from './session-view/phase';
 
 const SPEED_STATUS_KEY = 'tokenSpeed';
-
-interface LiveUsage {
-  usage: SessionUsage;
-  speed?: SessionSpeed;
-}
 
 interface StatusEntry {
   key: string;
@@ -42,7 +36,8 @@ export interface FooterData {
 }
 
 interface SessionStatsBarProps {
-  events: SessionEvent[];
+  entries?: readonly PiSessionFileEntry[];
+  events?: readonly PiLiveEvent[];
   stats?: SessionStats | null;
   statuses?: StatusEntry[];
   className?: string;
@@ -52,6 +47,7 @@ interface SessionStatsBarProps {
 }
 
 export default function SessionStatsBar({
+  entries,
   events,
   stats,
   statuses,
@@ -60,10 +56,13 @@ export default function SessionStatsBar({
   startedAt = null,
   showWorking = false,
 }: SessionStatsBarProps) {
-  const footer = useMemo(() => resolveFooter(events, stats), [events, stats]);
+  const footer = useMemo(
+    () => resolveFooter(events, entries, stats),
+    [events, entries, stats],
+  );
   const analyzed = useMemo(
-    () => (showWorking ? analyzeEvents(events) : null),
-    [showWorking, events],
+    () => (showWorking ? interpretSession({ entries, events }) : null),
+    [showWorking, entries, events],
   );
   const working = showWorking && running;
   const now = useNow(working);
@@ -234,51 +233,28 @@ function FooterStats({
   );
 }
 
-function lastLiveUsage(events: SessionEvent[]): LiveUsage | null {
-  let live: LiveUsage | null = null;
-  for (const event of events) {
-    if (event.type === 'usage') {
-      live = { usage: event.usage, speed: event.speed };
-    }
-  }
-  return live;
-}
-
-function lastStatsEvent(events: SessionEvent[]): SessionStats | null {
-  let latest: SessionStats | null = null;
-  for (const event of events) {
-    if (event.type === 'stats') latest = event.stats;
-  }
-  return latest;
-}
-
 export function resolveFooter(
-  events: SessionEvent[],
+  events?: readonly PiLiveEvent[],
+  entries?: readonly PiSessionFileEntry[],
   stats?: SessionStats | null,
 ): FooterData | null {
-  const live = lastLiveUsage(events);
-  const liveStats = lastStatsEvent(events);
-  if (liveStats) {
+  const { usage, model } = sessionUsageOf({ entries, events });
+  const hasTokens =
+    usage !== null &&
+    (usage.input !== 0 ||
+      usage.output !== 0 ||
+      usage.cacheRead !== 0 ||
+      usage.cacheWrite !== 0 ||
+      usage.totalTokens !== 0);
+  if (usage && hasTokens) {
     return {
-      model: liveStats.model ?? null,
-      percent: liveStats.contextUsage?.percent ?? null,
-      input: liveStats.tokens.input,
-      output: liveStats.tokens.output,
-      cached: liveStats.tokens.cacheRead + liveStats.tokens.cacheWrite,
-      tokensPerSecond: null,
-      avgTokensPerSecond: finiteOrNull(liveStats.avgTokensPerSecond),
-      toolCalls: liveStats.toolCalls,
-    };
-  }
-  if (live) {
-    return {
-      model: stats?.model ?? null,
+      model: model ?? stats?.model ?? null,
       percent: stats?.contextUsage?.percent ?? null,
-      input: live.usage.input,
-      output: live.usage.output,
-      cached: live.usage.cacheRead + live.usage.cacheWrite,
-      tokensPerSecond: finiteOrNull(live.speed?.tokensPerSecond),
-      avgTokensPerSecond: finiteOrNull(live.speed?.avgTokensPerSecond),
+      input: usage.input,
+      output: usage.output,
+      cached: usage.cacheRead + usage.cacheWrite,
+      tokensPerSecond: null,
+      avgTokensPerSecond: finiteOrNull(stats?.avgTokensPerSecond),
       toolCalls: stats?.toolCalls ?? 0,
     };
   }

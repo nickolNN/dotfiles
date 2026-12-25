@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { StepAgentStatus, type StepAgent } from '@issue-resolver/shared';
-import type { SessionEvent } from '../../api/session-events';
+import { StepAgentStatus, type PiLiveEvent, type StepAgent } from '@issue-resolver/shared';
 import { getStepAgents } from '../../api/client';
 import { subscribeToAgentEvents } from '../../api/sse';
 import { AsyncStateStatus, errorState } from '../../lib/async-state';
@@ -16,7 +15,7 @@ import type { AgentsState, StepAgentTabsProps } from './types';
 
 interface UseStepAgentDataOptions {
   iterationId: string;
-  eventsByAgent?: Record<string, SessionEvent[]>;
+  eventsByAgent?: Record<string, PiLiveEvent[]>;
   refreshKey: number;
   statusPollMs: number;
   emptyRetryMs: number;
@@ -36,7 +35,7 @@ export function useStepAgentData({
   });
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [liveByAgent, setLiveByAgent] = useState<
-    Record<string, SessionEvent[]>
+    Record<string, PiLiveEvent[]>
   >({});
   const [pollTick, setPollTick] = useState(0);
   const loadedIterationRef = useRef<string | null>(null);
@@ -148,7 +147,6 @@ export function useStepAgentData({
       ...(liveByAgent[selected.id] ?? []),
     ];
   }, [eventsByAgent, liveByAgent, selected]);
-
   const stepTotals = useMemo(
     () => computeStepTotals(agents, now),
     [agents, now],

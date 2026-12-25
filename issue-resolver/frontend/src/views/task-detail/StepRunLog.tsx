@@ -2,9 +2,10 @@ import {
   PipelineStep,
   StepRunStatus,
   parseStepReport,
+  type PiLiveEvent,
+  type PiSessionFileEntry,
   type StepRunWithLog,
 } from "@issue-resolver/shared";
-import type { SessionEvent } from "../../api/session-events";
 import ErrorAlert from "../../components/ErrorAlert";
 import RunOutcome from "../../components/RunOutcome";
 import RunStatsLine from "../../components/RunStatsLine";
@@ -21,7 +22,8 @@ import {
 
 interface StepRunLogProps {
   run: StepRunWithLog;
-  events: SessionEvent[];
+  events: PiLiveEvent[];
+  entries?: readonly PiSessionFileEntry[];
   status: StepRunStatus;
   now: number;
   agentsIteration: boolean;
@@ -32,6 +34,7 @@ interface StepRunLogProps {
 export default function StepRunLog({
   run,
   events,
+  entries,
   status,
   now,
   agentsIteration,
@@ -41,9 +44,13 @@ export default function StepRunLog({
   const report = parseStepReport(run.report ?? "");
   const stepLive = status === StepRunStatus.running;
   const duration = formatStepDuration(stepDurationMs(run, stepLive, now));
-  const changedFiles = stepChangedFiles(events);
+  const changedFiles = stepChangedFiles(events, entries);
   const isAgentResolve = agentsIteration && run.step === PipelineStep.resolve;
-  const footer = resolveFooter(isAgentResolve ? [] : events, run.stats ?? null);
+  const footer = resolveFooter(
+    isAgentResolve ? [] : events,
+    entries,
+    run.stats ?? null,
+  );
 
   return (
     <li
@@ -79,6 +86,7 @@ export default function StepRunLog({
       <RunOutcome
         prefix="step"
         status={status}
+        entries={entries}
         events={events}
         stats={run.stats ?? null}
         report={run.report ?? null}

@@ -37,6 +37,7 @@ for (const file of sharedSources(SHARED_SRC)) {
 const CLOSED_SET_EXCEPTIONS = [
   { file: 'backend/src/docker/local-controller.ts', value: 'max', reason: 'docker --memory string' },
   { file: 'backend/src/pi/agent-session.ts', value: 'question', reason: 'SessionEvent discriminant (inline on purpose)' },
+  { file: 'backend/src/pi/session-signals.ts', value: 'question', reason: 'live-event discriminant, not TaskStatus' },
   { file: 'backend/src/workflow/manager-ask.ts', value: 'question', reason: 'SessionEvent discriminant (inline on purpose)' },
   { file: 'backend/src/pi/rpc-event-map.ts', value: 'error', reason: 'pi RPC event discriminant' },
   { file: 'backend/src/pi/rpc-session.ts', value: 'prompt', reason: 'pi RPC command name, not SessionCommandSource' },
@@ -48,6 +49,8 @@ const CLOSED_SET_EXCEPTIONS = [
   { file: 'frontend/src/views/task-detail/useAgentChat.ts', value: 'prompt', reason: 'screen-local SendMode union, not SessionCommandSource' },
   { file: 'frontend/src/views/task-detail/useQuestionFeed.ts', value: 'question', reason: 'SessionEvent discriminant (inline on purpose)' },
   { file: 'frontend/src/views/task-detail/useManagerChat.ts', value: 'question', reason: 'SessionEvent discriminant (inline on purpose)' },
+  { file: 'frontend/src/components/session-view/pi.ts', value: 'compaction', reason: 'pi session entry discriminant' },
+  { file: 'frontend/src/components/session-view/pi.ts', value: 'error', reason: 'pi RPC event discriminant' },
 ];
 
 // File-level waivers for the JSON-cast rule, one reason each. A waiver is

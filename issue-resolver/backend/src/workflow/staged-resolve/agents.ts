@@ -65,7 +65,6 @@ export const abortedResolveResult = (): StepExecutionResult => ({
   report: { status: StepReportStatus.fail, summary: 'aborted' },
   stdout: '',
   stderr: '',
-  events: [],
   stats: null,
   aborted: true,
 });
@@ -78,7 +77,6 @@ export const refusedResolveResult = (
   report: { status: StepReportStatus.fail, summary },
   stdout: '',
   stderr: '',
-  events: [],
   stats: null,
 });
 

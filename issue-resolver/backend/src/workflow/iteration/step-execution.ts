@@ -2,7 +2,9 @@ import { dirname } from 'node:path';
 import { PipelineStep } from '@issue-resolver/shared';
 import type {
   ExecutionPlan,
-  SessionEvent,
+  PiLiveEvent,
+  SessionNoticeEvent,
+  SessionQuestionEvent,
   StepExecutionResult,
   StepReportScenario,
   StepRun,
@@ -17,6 +19,12 @@ import {
 } from '@issue-resolver/shared';
 import type { RepoChangeDigest } from '../../git/service';
 import { childRosterDirFor, stepChildAllow } from '../../pi/child-agents';
+import {
+  isNoticeSignal,
+  isQuestionAnsweredSignal,
+  noticeFromUiRequest,
+  questionFromUiRequest,
+} from '../../pi/session-signals';
 import { issueSessionDir, sessionDisplayName } from '../../pi/session-paths';
 import { iterationTarget, type StepAgentInfo } from '../../pi/session-registry';
 import { stallRecoveries } from '../../pi/stall-recovery';
@@ -144,29 +152,36 @@ export async function executeStepAgent(
         streamEvent(issue.id, iteration.id, stepRun.id, SSEStream.stderr, chunk, agent?.id),
       );
     },
-    onEvent: (event: SessionEvent, agent?: StepAgentInfo) => {
+    onEvent: (event: PiLiveEvent, agent?: StepAgentInfo) => {
       stepActivity += 1;
       deps.sse.publish(
         stepEvent(issue.id, iteration.id, stepRun.id, event, agent?.id),
       );
-      if (event.type === 'question') {
-        deps.onQuestionStatus?.(TaskStatus.question);
+      const persist = (
+        domain: SessionQuestionEvent | SessionNoticeEvent,
+      ): void => {
         void deps.store
-          .appendStepRunEvent(stepRun.id, event)
+          .appendStepRunEvent(stepRun.id, domain)
           .catch((error) =>
-            console.error('workflow: failed to persist question event', error),
+            console.error('workflow: failed to persist domain event', error),
           );
-      } else if (event.type === 'question_answered') {
-        deps.onQuestionStatus?.(TaskStatus.running);
-        void deps.store
-          .appendStepRunEvent(stepRun.id, event)
-          .catch((error) =>
-            console.error(
-              'workflow: failed to persist question_answered event',
-              error,
-            ),
-          );
+      };
+      if (isNoticeSignal(event)) {
+        persist(event);
+        return;
       }
+      if (isQuestionAnsweredSignal(event)) {
+        deps.onQuestionStatus?.(TaskStatus.running);
+        return;
+      }
+      const question = questionFromUiRequest(event);
+      if (question) {
+        deps.onQuestionStatus?.(TaskStatus.question);
+        persist(question);
+        return;
+      }
+      const notice = noticeFromUiRequest(event);
+      if (notice) persist(notice);
     },
   };
 

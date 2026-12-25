@@ -1,4 +1,6 @@
-import { readFile } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import type { Stats } from 'node:fs';
+import { stat } from 'node:fs/promises';
 import type { FastifyReply } from 'fastify';
 import { eq } from 'drizzle-orm';
 import type { Db } from '../db/client';
@@ -34,9 +36,9 @@ export async function sendFileOr404(
   path: string,
   options: { type: string; disposition: string },
 ): Promise<FastifyReply> {
-  let body: Buffer;
+  let fileStat: Stats;
   try {
-    body = await readFile(path);
+    fileStat = await stat(path);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
       return notFound(reply, 'file not found');
@@ -46,7 +48,8 @@ export async function sendFileOr404(
   return reply
     .type(options.type)
     .header('Content-Disposition', options.disposition)
-    .send(body);
+    .header('content-length', fileStat.size)
+    .send(createReadStream(path));
 }
 
 export function getIterationRow(db: Db, id: string) {

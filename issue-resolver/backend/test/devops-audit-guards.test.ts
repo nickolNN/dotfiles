@@ -145,7 +145,7 @@ describe('devops audit gate', () => {
     expect(persisted.summary).toContain('src/a.ts');
     const notices = events
       .filter((event) => event.type === 'step_event')
-      .map((event) => JSON.parse(event.data).event)
+      .map((event) => JSON.parse(event.data))
       .filter(
         (event) =>
           event.type === 'notice' && event.level === SessionNoticeLevel.error,

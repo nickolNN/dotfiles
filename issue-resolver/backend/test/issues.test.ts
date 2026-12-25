@@ -596,7 +596,7 @@ class AnchoringReportPi extends FakePiRunner {
         'utf8',
       );
       options.onEvent?.({
-        type: 'tool_use',
+        type: 'tool_execution_start',
         toolCallId: 'x1',
         toolName: 'read',
         args: {

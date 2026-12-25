@@ -11,7 +11,7 @@ import type {
   SpawnContainerResult,
 } from '@issue-resolver/shared';
 import { eq } from 'drizzle-orm';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../src/app';
 import type { Db } from '../src/db/client';
 import { createDb } from '../src/db/client';
@@ -497,5 +497,101 @@ describe('DELETE /issues/:id — corner cases', () => {
       'removing_container',
       'removing_workspace',
     ]);
+  });
+});
+
+describe('DELETE /issues/:id — папка pi-сессий', () => {
+  let sessionsRoot: string;
+  let savedSessionDir: string | undefined;
+  let savedStepSessionDir: string | undefined;
+
+  beforeEach(async () => {
+    savedSessionDir = process.env.PI_SESSION_DIR;
+    savedStepSessionDir = process.env.PI_STEP_SESSION_DIR;
+    sessionsRoot = await makeRoot();
+    process.env.PI_SESSION_DIR = sessionsRoot;
+    delete process.env.PI_STEP_SESSION_DIR;
+  });
+
+  afterEach(() => {
+    if (savedSessionDir === undefined) delete process.env.PI_SESSION_DIR;
+    else process.env.PI_SESSION_DIR = savedSessionDir;
+    if (savedStepSessionDir === undefined) {
+      delete process.env.PI_STEP_SESSION_DIR;
+    } else {
+      process.env.PI_STEP_SESSION_DIR = savedStepSessionDir;
+    }
+  });
+
+  it('удаление убирает папку pi-сессий задачи', async () => {
+    const db = createDb(':memory:');
+    const container = new SpyContainerController();
+    const sse = new RecordingSseHub();
+    const workspaceRoot = await makeRoot();
+    const app = makeApp(db, container, workspaceRoot, sse);
+    const issueId = seedIssue(db);
+
+    const sessionDir = join(sessionsRoot, `issue-${issueId}`);
+    mkdirSync(sessionDir, { recursive: true });
+    writeFileSync(
+      join(sessionDir, '2026-12-01T10-00-00-000Z_run.r1.jsonl'),
+      '{"type":"session"}\n',
+    );
+
+    const response = await app.inject({
+      method: 'DELETE',
+      url: `${ROUTE_PATH}/${issueId}`,
+    });
+    expect(response.statusCode).toBe(202);
+
+    await waitFor(() => hasEvent(sse, 'issue_deleted', issueId));
+
+    expect(existsSync(sessionDir)).toBe(false);
+    expect(phasesOf(sse, issueId)).toEqual([
+      'stopping_processes',
+      'removing_db_record',
+      'removing_container',
+      'removing_workspace',
+    ]);
+  });
+
+  it('отсутствующая папка сессий не мешает удалению', async () => {
+    const db = createDb(':memory:');
+    const container = new SpyContainerController();
+    const sse = new RecordingSseHub();
+    const workspaceRoot = await makeRoot();
+    const app = makeApp(db, container, workspaceRoot, sse);
+    const issueId = seedIssue(db);
+
+    const response = await app.inject({
+      method: 'DELETE',
+      url: `${ROUTE_PATH}/${issueId}`,
+    });
+    expect(response.statusCode).toBe(202);
+
+    await waitFor(() => hasEvent(sse, 'issue_deleted', issueId));
+    expect(existsSync(join(sessionsRoot, `issue-${issueId}`))).toBe(false);
+  });
+
+  it('PI_STEP_SESSION_DIR=off → удаление завершается, папка не тронута', async () => {
+    process.env.PI_STEP_SESSION_DIR = 'off';
+    const db = createDb(':memory:');
+    const container = new SpyContainerController();
+    const sse = new RecordingSseHub();
+    const workspaceRoot = await makeRoot();
+    const app = makeApp(db, container, workspaceRoot, sse);
+    const issueId = seedIssue(db);
+
+    const sessionDir = join(sessionsRoot, `issue-${issueId}`);
+    mkdirSync(sessionDir, { recursive: true });
+
+    const response = await app.inject({
+      method: 'DELETE',
+      url: `${ROUTE_PATH}/${issueId}`,
+    });
+    expect(response.statusCode).toBe(202);
+
+    await waitFor(() => hasEvent(sse, 'issue_deleted', issueId));
+    expect(existsSync(sessionDir)).toBe(true);
   });
 });

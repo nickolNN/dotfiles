@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react';
-import type { SessionEvent } from '../../api/session-events';
 import AnswerModelLine, { answerModelText } from './AnswerModelLine';
 import CompactionBanner from './CompactionBanner';
 import ExtensionErrorBanner from './ExtensionErrorBanner';
@@ -10,7 +9,7 @@ import TextBlock from './TextBlock';
 import ThinkingBlock from './ThinkingBlock';
 import ToolResultBlock from './ToolResultBlock';
 import ToolUseBlock from './ToolUseBlock';
-import { ToolStatus, type EventMaps } from './types';
+import { ToolStatus, type EventMaps, type SessionViewItem } from './types';
 
 function toolStatus(
   toolCallId: string,
@@ -30,7 +29,7 @@ export default function SessionEventItem({
   isLast,
   running = false,
 }: {
-  event: SessionEvent;
+  event: SessionViewItem;
   partialByCallId: Map<string, string>;
   delegationByCallId: EventMaps['delegationByCallId'];
   resultByCallId: EventMaps['resultByCallId'];

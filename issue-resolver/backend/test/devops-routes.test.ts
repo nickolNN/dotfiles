@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { SessionEvent, SSEEvent } from '@issue-resolver/shared';
+import type { PiLiveEvent, SSEEvent } from '@issue-resolver/shared';
 import {
   PipelineStep,
   SessionAddress,
@@ -117,7 +117,7 @@ class RecordingSseHub implements SseHub {
 
 function factoryReturning(
   result: DevOpsResult,
-  events: SessionEvent[] = [],
+  events: PiLiveEvent[] = [],
 ): DevOpsFactory {
   return (params) => {
     const agent: DevOpsAgent = {
@@ -746,7 +746,10 @@ describe('GET /issues/:id/devops/run', () => {
       sse,
       devopsFactory: factoryReturning(
         { success: true, instructions: '# Run', stats: null },
-        [{ type: 'text', text: 'готово' }],
+        [{
+          type: 'message_update',
+          assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: 'готово' },
+        }],
       ),
     });
 
@@ -761,9 +764,8 @@ describe('GET /issues/:id/devops/run', () => {
     const payload = response.json();
     expect(payload.step).toBe('devops');
     expect(payload.stdout).toContain('devops stdout');
-    expect(payload.events.map((event: SessionEvent) => event.type)).toContain(
-      'text',
-    );
+    expect(payload).not.toHaveProperty('events');
+    expect(payload).toHaveProperty('sessionId');
   });
 
   it('404: прогона ещё нет', async () => {

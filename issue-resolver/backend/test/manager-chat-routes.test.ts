@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { TaskStatus } from '@issue-resolver/shared';
-import type { SessionEvent, StepExecutionResult } from '@issue-resolver/shared';
+import type { PiLiveEvent, StepExecutionResult } from '@issue-resolver/shared';
 import { buildApp } from '../src/app';
 import { createDb } from '../src/db/client';
 import type { Db } from '../src/db/client';
@@ -109,20 +109,30 @@ function waitForTerminalIteration(db: Db, iterationId: string) {
   });
 }
 
-function askResult(events: SessionEvent[]): StepExecutionResult {
+function askResult(): StepExecutionResult {
   return {
     step: 'manager',
     exitCode: 0,
     report: null,
     stdout: '',
     stderr: '',
-    events,
   };
 }
 
-function proposeEvent(questionId: string, context: string): SessionEvent {
+function answerEnd(value: string): PiLiveEvent {
   return {
-    type: 'question',
+    type: 'message_end',
+    message: {
+      role: 'assistant',
+      stopReason: 'stop',
+      content: [{ type: 'text', text: value }],
+    },
+  };
+}
+
+function proposeEvent(questionId: string, context: string): PiLiveEvent {
+  return {
+    type: 'extension_ui_request',
     id: questionId,
     method: 'confirm',
     title: PROPOSE_ITERATION_TITLE,
@@ -136,7 +146,7 @@ async function askWithProposal(
   questionId: string,
   context: string,
 ): Promise<string> {
-  env.pi.enqueue(askResult([proposeEvent(questionId, context)]));
+  env.pi.enqueue(askResult(), [proposeEvent(questionId, context)]);
   const response = await env.app.inject({
     method: 'POST',
     url: `${ISSUES}/${issueId}/manager/ask`,
@@ -153,7 +163,7 @@ describe('POST /issues/:id/manager/ask', () => {
     const { db, pi, app, cleanup } = makeEnv();
     try {
       const issueId = seedIssue(db);
-      pi.enqueue(askResult([{ type: 'text', text: 'Итог: всё работает' }]));
+      pi.enqueue(askResult(), [answerEnd('Итог: всё работает')]);
 
       const response = await app.inject({
         method: 'POST',
@@ -181,6 +191,10 @@ describe('POST /issues/:id/manager/ask', () => {
       expect(list.json().active).toBe(false);
       expect(list.json().chats).toHaveLength(1);
       expect(list.json().chats[0].id).toBe(body.chatId);
+      expect(list.json().chats[0].sessionId).toBe(
+        `issue.${issueId}.manager-ask`,
+      );
+      expect(list.json().chats[0]).not.toHaveProperty('events');
     } finally {
       await cleanup();
     }

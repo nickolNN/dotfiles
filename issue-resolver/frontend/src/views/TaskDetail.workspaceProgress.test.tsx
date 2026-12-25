@@ -10,6 +10,7 @@ import {
 import type { Issue, Iteration } from '@issue-resolver/shared';
 import TaskDetail from './TaskDetail';
 import { TaskStatus } from '@issue-resolver/shared';
+import { piText, stepEventEnvelope } from '../test/pi-fixtures';
 
 function makeIssue(overrides: Partial<Issue> = {}): Issue {
   return {
@@ -91,19 +92,11 @@ function stubFetch(options: { devopsStatus?: () => Response } = {}) {
 
 function emitDevopsLog(
   data: string,
-  stream: 'stdout' | 'stderr' = 'stdout',
+  _stream: 'stdout' | 'stderr' = 'stdout',
   stepRunId = 'issue.issue-1.devops',
 ): void {
   act(() => {
-    FakeEventSource.instances[0].emit({
-      type: 'log',
-      issueId: 'issue-1',
-      iterationId: 'iter-1',
-      stepRunId,
-      stream,
-      data,
-      ts: '2026-10-09T00:00:00.000Z',
-    });
+    FakeEventSource.instances[0].emit(stepEventEnvelope(stepRunId, piText(data)));
   });
 }
 

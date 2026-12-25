@@ -11,6 +11,7 @@ import {
 import type { Issue, Iteration, SessionQuestion, StepRunWithLog } from '@issue-resolver/shared';
 import TaskDetail from './TaskDetail';
 import { TaskStatus, StepRunStatus } from '@issue-resolver/shared';
+import { ndjsonResponse } from '../test/pi-fixtures';
 
 function makeIssue(overrides: Partial<Issue> = {}): Issue {
   return {
@@ -68,7 +69,7 @@ function makeStepRun(
     updated_at: '2026-10-09T00:00:00.000Z',
     stdout: '',
     stderr: '',
-    events: [],
+    sessionId: null,
     stats: null,
     report: null,
     screenshots_dir: null,
@@ -104,6 +105,9 @@ function stubFetch(
     }
     if (url.endsWith('/question-answers')) {
       return Promise.resolve(jsonResponse({ answered_ids: answeredIds }));
+    }
+    if (url.endsWith('/session')) {
+      return Promise.resolve(ndjsonResponse([]));
     }
     if (url.endsWith('/step-runs')) {
       return Promise.resolve(jsonResponse(stepRuns));
@@ -151,7 +155,7 @@ describe('TaskDetail — интерактивный вопрос (inline)', () =
   it('pending select-вопрос: inline с radio по options', async () => {
     stubFetch(undefined, [
       makeStepRun({
-        events: [{ type: 'question', ...question() }],
+        questions: [{ type: 'question', ...question() }],
       }),
     ]);
 
@@ -171,7 +175,7 @@ describe('TaskDetail — интерактивный вопрос (inline)', () =
   it('pending input-вопрос: inline с текстовым полем', async () => {
     stubFetch(undefined, [
       makeStepRun({
-        events: [
+        questions: [
           {
             type: 'question',
             ...question({
@@ -203,7 +207,7 @@ describe('TaskDetail — интерактивный вопрос (inline)', () =
   });
 
   it('live-вопрос приходит по SSE и появляется inline', async () => {
-    stubFetch(undefined, [makeStepRun({ events: [] })]);
+    stubFetch(undefined, [makeStepRun({ sessionId: null })]);
 
     render(<TaskDetail issueId="issue-1" />);
     await screen.findByText('Fix login bug');
@@ -215,8 +219,8 @@ describe('TaskDetail — интерактивный вопрос (inline)', () =
         issueId: 'issue-1',
         stepRunId: 'run-1',
         data: JSON.stringify({
-          stepRunId: 'run-1',
-          event: { type: 'question', ...question({ id: 'q-live' }) },
+          type: 'extension_ui_request',
+          ...question({ id: 'q-live' }),
         }),
         ts: '2026-10-09T00:00:00.000Z',
       });
@@ -227,7 +231,7 @@ describe('TaskDetail — интерактивный вопрос (inline)', () =
 
   it('submit: POST /iterations/iter-1/ui-response с выбранным value', async () => {
     const fetchMock = stubFetch(undefined, [
-      makeStepRun({ events: [{ type: 'question', ...question() }] }),
+      makeStepRun({ questions: [{ type: 'question', ...question() }] }),
     ]);
 
     render(<TaskDetail issueId="issue-1" />);
@@ -255,7 +259,7 @@ describe('TaskDetail — интерактивный вопрос (inline)', () =
   it('confirm: кнопка «Да» шлёт confirmed:true', async () => {
     const fetchMock = stubFetch(undefined, [
       makeStepRun({
-        events: [
+        questions: [
           {
             type: 'question',
             ...question({
@@ -292,7 +296,7 @@ describe('TaskDetail — интерактивный вопрос (inline)', () =
 
   it('cancel: «Отмена» шлёт cancelled:true', async () => {
     const fetchMock = stubFetch(undefined, [
-      makeStepRun({ events: [{ type: 'question', ...question() }] }),
+      makeStepRun({ questions: [{ type: 'question', ...question() }] }),
     ]);
 
     render(<TaskDetail issueId="issue-1" />);
@@ -316,7 +320,7 @@ describe('TaskDetail — интерактивный вопрос (inline)', () =
   it('все неотвеченные вопросы видны одновременно стеком', async () => {
     stubFetch(undefined, [
       makeStepRun({
-        events: [
+        questions: [
           { type: 'question', ...question({ id: 'q-1', title: 'Первый?' }) },
           { type: 'question', ...question({ id: 'q-2', title: 'Второй?' }) },
         ],
@@ -336,7 +340,7 @@ describe('TaskDetail — интерактивный вопрос (inline)', () =
   it('отвеченный вопрос исчезает — остаётся следующий', async () => {
     stubFetch(undefined, [
       makeStepRun({
-        events: [
+        questions: [
           { type: 'question', ...question({ id: 'q-1', title: 'Первый?' }) },
           { type: 'question', ...question({ id: 'q-2', title: 'Второй?' }) },
         ],
@@ -367,7 +371,7 @@ describe('TaskDetail — интерактивный вопрос (inline)', () =
       [
         makeStepRun({
           status: StepRunStatus.pending,
-          events: [{ type: 'question', ...question() }],
+          questions: [{ type: 'question', ...question() }],
         }),
       ],
       { status: TaskStatus.running },
@@ -393,7 +397,7 @@ describe('TaskDetail — интерактивный вопрос (inline)', () =
       [
         makeStepRun({
           status: StepRunStatus.success,
-          events: [{ type: 'question', ...question() }],
+          questions: [{ type: 'question', ...question() }],
         }),
       ],
       { status: TaskStatus.completed },
@@ -412,7 +416,7 @@ describe('TaskDetail — интерактивный вопрос (inline)', () =
       [
         makeStepRun({
           status: StepRunStatus.running,
-          events: [{ type: 'question', ...question({ id: 'q-1' }) }],
+          questions: [{ type: 'question', ...question({ id: 'q-1' }) }],
         }),
       ],
       { status: TaskStatus.running },
@@ -439,7 +443,7 @@ describe('TaskDetail — интерактивный вопрос (inline)', () =
       [
         makeStepRun({
           status: StepRunStatus.success,
-          events: [{ type: 'question', ...question({ id: 'q-done' }) }],
+          questions: [{ type: 'question', ...question({ id: 'q-done' }) }],
         }),
       ],
       { status: TaskStatus.running },
@@ -458,7 +462,7 @@ describe('TaskDetail — интерактивный вопрос (inline)', () =
       [
         makeStepRun({
           status: StepRunStatus.running,
-          events: [{ type: 'question', ...question({ id: 'q-active' }) }],
+          questions: [{ type: 'question', ...question({ id: 'q-active' }) }],
         }),
       ],
       { status: TaskStatus.running },
@@ -476,7 +480,7 @@ describe('TaskDetail — интерактивный вопрос (inline)', () =
       [
         makeStepRun({
           status: StepRunStatus.needs_input,
-          events: [{ type: 'question', ...question({ id: 'q-blocked' }) }],
+          questions: [{ type: 'question', ...question({ id: 'q-blocked' }) }],
         }),
       ],
       { status: TaskStatus.running },
@@ -491,7 +495,7 @@ describe('TaskDetail — интерактивный вопрос (inline)', () =
 
   it('SSE iteration_status:question перечитывает step runs', async () => {
     const fetchMock = stubFetch(undefined, [
-      makeStepRun({ status: StepRunStatus.running, events: [] }),
+      makeStepRun({ status: StepRunStatus.running, sessionId: null }),
     ]);
 
     render(<TaskDetail issueId="issue-1" />);
@@ -530,7 +534,7 @@ describe('TaskDetail — интерактивный вопрос (inline)', () =
             { ok: false, status: 409 },
           ),
         ),
-      [makeStepRun({ events: [{ type: 'question', ...question() }] })],
+      [makeStepRun({ questions: [{ type: 'question', ...question() }] })],
     );
 
     render(<TaskDetail issueId="issue-1" />);
@@ -550,7 +554,7 @@ describe('TaskDetail — интерактивный вопрос (inline)', () =
   it('input: автофокус, каретка в конец и Enter отправляет значение', async () => {
     const fetchMock = stubFetch(undefined, [
       makeStepRun({
-        events: [
+        questions: [
           {
             type: 'question',
             ...question({
@@ -591,7 +595,7 @@ describe('TaskDetail — интерактивный вопрос (inline)', () =
   it('input: Enter на пустом значении не отправляет', async () => {
     const fetchMock = stubFetch(undefined, [
       makeStepRun({
-        events: [
+        questions: [
           {
             type: 'question',
             ...question({
@@ -623,7 +627,7 @@ describe('TaskDetail — интерактивный вопрос (inline)', () =
   it('editor: Ctrl+Enter отправляет, обычный Enter — нет', async () => {
     const fetchMock = stubFetch(undefined, [
       makeStepRun({
-        events: [
+        questions: [
           {
             type: 'question',
             ...question({
@@ -669,7 +673,7 @@ describe('TaskDetail — интерактивный вопрос (inline)', () =
   it('select: radio в фокусе на маунте, Enter отправляет первый вариант', async () => {
     const fetchMock = stubFetch(undefined, [
       makeStepRun({
-        events: [
+        questions: [
           { type: 'question', ...question({ id: 'q-select-enter' }) },
         ],
       }),
@@ -699,7 +703,7 @@ describe('TaskDetail — интерактивный вопрос (inline)', () =
   it('round: editor с grilling-разметкой даёт поле на каждый вопрос', async () => {
     const fetchMock = stubFetch(undefined, [
       makeStepRun({
-        events: [
+        questions: [
           {
             type: 'question',
             ...question({
@@ -742,7 +746,7 @@ describe('TaskDetail — интерактивный вопрос (inline)', () =
   it('round: правка одного ответа меняет только его', async () => {
     const fetchMock = stubFetch(undefined, [
       makeStepRun({
-        events: [
+        questions: [
           {
             type: 'question',
             ...question({
@@ -778,5 +782,44 @@ describe('TaskDetail — интерактивный вопрос (inline)', () =
         value: 'Q1: rec1\n\nQ2: my answer',
       });
     });
+  });
+
+  it('вопрос без questions-store и без live не показывается', async () => {
+    stubFetch(undefined, [makeStepRun({ sessionId: null })]);
+
+    render(<TaskDetail issueId="issue-1" />);
+    await screen.findByText('Fix login bug');
+
+    expect(screen.queryByTestId('inline-question')).toBeNull();
+  });
+
+  it('персистентный вопрос из questions показывается вместе с live-вопросом', async () => {
+    stubFetch(undefined, [
+      makeStepRun({
+        questions: [
+          { type: 'question', ...question({ id: 'q-stored', title: 'Персистентный?' }) },
+        ],
+      }),
+    ]);
+
+    render(<TaskDetail issueId="issue-1" />);
+    await screen.findByText('Fix login bug');
+    await waitFor(() => expect(FakeEventSource.instances).toHaveLength(1));
+
+    act(() => {
+      FakeEventSource.instances[0].emit({
+        type: 'step_event',
+        issueId: 'issue-1',
+        stepRunId: 'run-1',
+        data: JSON.stringify({
+          type: 'extension_ui_request',
+          ...question({ id: 'q-live-2', title: 'Живой?' }),
+        }),
+        ts: '2026-10-09T00:00:00.000Z',
+      });
+    });
+
+    expect(await screen.findByText('Персистентный?')).toBeInTheDocument();
+    expect((await screen.findAllByText('Живой?')).length).toBeGreaterThan(0);
   });
 });

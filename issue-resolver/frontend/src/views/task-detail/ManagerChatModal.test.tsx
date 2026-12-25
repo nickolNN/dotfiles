@@ -7,7 +7,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react';
-import type { SessionEvent } from '@issue-resolver/shared';
+import type { PiLiveEvent } from '@issue-resolver/shared';
 import ManagerChatModal from './ManagerChatModal';
 import {
   askManager,
@@ -15,6 +15,13 @@ import {
   sendManagerUiResponse,
   type ManagerChat,
 } from '../../api/client';
+import {
+  ndjsonResponse,
+  piEntryText,
+  piQuestion,
+  piText,
+  piUsage,
+} from '../../test/pi-fixtures';
 
 vi.mock('../../api/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../api/client')>()),
@@ -33,23 +40,24 @@ function makeChat(overrides: Partial<ManagerChat> = {}): ManagerChat {
     status: 'success',
     ask_run_id: ASK_RUN_ID,
     model: null,
+    sessionId: null,
     created_at: '2026-10-09T00:00:00.000Z',
     updated_at: '2026-10-09T00:00:00.000Z',
     ...overrides,
   };
 }
 
-const PROPOSE_EVENT: SessionEvent = {
-  type: 'question',
-  id: 'q-1',
-  method: 'confirm',
-  title: 'Предложить итерацию',
+const PROPOSE_EVENT: PiLiveEvent = piQuestion('q-1', 'confirm', 'Предложить итерацию', {
   message: 'Нужно доделать тесты.',
-};
+});
+
+function stubHistory(entries: unknown[]): void {
+  vi.stubGlobal('fetch', vi.fn(async () => ndjsonResponse(entries)));
+}
 
 function renderModal(
   props: {
-    liveEventsByRun?: Record<string, SessionEvent[]>;
+    liveEventsByRun?: Record<string, PiLiveEvent[]>;
   } = {},
 ) {
   const onClose = vi.fn();
@@ -66,6 +74,7 @@ function renderModal(
 }
 
 beforeEach(() => {
+  stubHistory([]);
   vi.mocked(getManagerChat).mockResolvedValue({ chats: [], active: false, pending_proposal: null });
   vi.mocked(askManager).mockResolvedValue({
     ok: true,
@@ -80,6 +89,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
 
@@ -92,7 +102,7 @@ describe('ManagerChatModal', () => {
     });
     renderModal();
 
-    const history = await screen.findByTestId('manager-chat-history');
+    const history = await screen.findByTestId('manager-chat-scroll');
     await waitFor(() =>
       expect(within(history).getByTestId('manager-chat-question')).toHaveTextContent(
         'Что сделано?',
@@ -123,34 +133,85 @@ describe('ManagerChatModal', () => {
     });
     renderModal({
       liveEventsByRun: {
-        [ASK_RUN_ID]: [
-          { type: 'text', text: 'Первая часть. ' },
-          { type: 'text', text: 'Вторая часть.' },
-        ],
+        [ASK_RUN_ID]: [piText('Первая часть. '), piText('Вторая часть.')],
       },
     });
 
     const answer = await screen.findByTestId('manager-chat-answer');
-    await waitFor(() =>
-      expect(answer).toHaveTextContent('Первая часть. Вторая часть.'),
-    );
+    await waitFor(() => {
+      expect(answer).toHaveTextContent('Первая часть.');
+      expect(answer).toHaveTextContent('Вторая часть.');
+    });
   });
 
-  it('сохранённый ответ важнее живого потока', async () => {
+  it('история сессии важнее живого потока для завершённого хода', async () => {
+    stubHistory([piEntryText('Сохранённая сессия')]);
     vi.mocked(getManagerChat).mockResolvedValue({
       chats: [makeChat({ answer: 'Сохранённый ответ.' })],
       active: false,
       pending_proposal: null,
     });
     renderModal({
-      liveEventsByRun: { [ASK_RUN_ID]: [{ type: 'text', text: 'Живой кусок' }] },
+      liveEventsByRun: { [ASK_RUN_ID]: [piText('Живой кусок')] },
     });
+
+    const answer = await screen.findByTestId('manager-chat-answer');
+    await waitFor(() =>
+      expect(answer).toHaveTextContent('Сохранённая сессия'),
+    );
+    expect(answer).not.toHaveTextContent('Живой кусок');
+  });
+
+  it('без событий показывается сохранённый ответ', async () => {
+    vi.mocked(getManagerChat).mockResolvedValue({
+      chats: [makeChat({ answer: 'Сохранённый ответ.' })],
+      active: false,
+      pending_proposal: null,
+    });
+    renderModal();
 
     const answer = await screen.findByTestId('manager-chat-answer');
     await waitFor(() =>
       expect(answer).toHaveTextContent('Сохранённый ответ.'),
     );
-    expect(answer).not.toHaveTextContent('Живой кусок');
+    expect(screen.queryByTestId('session-view')).toBeNull();
+  });
+
+  it('завершённый ход рендерится как сессия через SessionView', async () => {
+    stubHistory([piEntryText('Ответ сессии')]);
+    vi.mocked(getManagerChat).mockResolvedValue({
+      chats: [makeChat()],
+      active: false,
+      pending_proposal: null,
+    });
+    renderModal();
+
+    const answer = await screen.findByTestId('manager-chat-answer');
+    await waitFor(() =>
+      expect(within(answer).getByTestId('session-view')).toBeInTheDocument(),
+    );
+    expect(answer).toHaveTextContent('Ответ сессии');
+  });
+
+  it('модалка открывается в полном экранном layout сессии со stats-баром', async () => {
+    vi.mocked(getManagerChat).mockResolvedValue({
+      chats: [makeChat({ status: 'running', answer: null })],
+      active: true,
+      pending_proposal: null,
+    });
+    const usageEvent: PiLiveEvent = {
+      type: 'message_update',
+      usage: piUsage({ input: 10, output: 5, totalTokens: 15 }),
+      assistantMessageEvent: { type: 'start' },
+    };
+    renderModal({
+      liveEventsByRun: { [ASK_RUN_ID]: [usageEvent] },
+    });
+
+    const overlay = await screen.findByTestId('manager-chat-modal');
+    expect(overlay.className).toContain('flex-col');
+    expect(screen.getByTestId('session-stats')).toBeInTheDocument();
+    expect(screen.getByTestId('manager-chat-scroll')).toBeInTheDocument();
   });
 
   it('propose рендерит InlineQuestion, «Да» шлёт ui-response и зовёт onIterationCreated', async () => {

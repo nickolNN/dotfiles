@@ -6,7 +6,6 @@ import {
   TaskStatus,
   WorkspaceProgressStatus,
   WorkspaceProgressStep,
-  type SessionEvent,
 } from "@issue-resolver/shared";
 import { subscribeToIssueEvents } from "../../api/sse";
 import { isWorkspaceProgressStatus } from "./constants";
@@ -73,29 +72,12 @@ export function useIssueSubscription({
         void queryClient.invalidateQueries({ queryKey: ["step-runs"] });
       },
       onLog: (event) => {
-        if (event.stream === SSEStream.mr) {
-          const url = event.data.trim();
-          if (!url) return;
-          setLiveMrUrls((current) =>
-            current.includes(url) ? current : [...current, url],
-          );
-          return;
-        }
-        if (event.stream !== SSEStream.stdout && event.stream !== SSEStream.stderr) return;
-        const stepRunId = event.stepRunId;
-        if (!stepRunId || event.data === "") return;
-        setLiveEventsByRun((current) => {
-          const events = current[stepRunId] ?? [];
-          const last = events[events.length - 1];
-          const next: SessionEvent[] =
-            last?.type === "text"
-              ? [
-                  ...events.slice(0, -1),
-                  { type: "text", text: last.text + event.data },
-                ]
-              : [...events, { type: "text", text: event.data }];
-          return { ...current, [stepRunId]: next.slice(-500) };
-        });
+        if (event.stream !== SSEStream.mr) return;
+        const url = event.data.trim();
+        if (!url) return;
+        setLiveMrUrls((current) =>
+          current.includes(url) ? current : [...current, url],
+        );
       },
       onStepEvent: (payload, raw) => {
         const stepRunId = payload.stepRunId ?? raw.stepRunId;

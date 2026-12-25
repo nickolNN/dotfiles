@@ -97,7 +97,7 @@ async function failArchived(
     report: { artifacts: { md: false, html: false } },
     stdout: '',
     stderr: '',
-    events: [],
+    notices: [],
     stats: null,
   });
 }

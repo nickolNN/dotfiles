@@ -1,7 +1,9 @@
 import { IssueDeletingPhase } from '@issue-resolver/shared';
 import { eq } from 'drizzle-orm';
+import { rmSync } from 'node:fs';
 import type { Db } from '../db/client';
 import { issues } from '../db/schema';
+import { issueSessionDir } from '../pi/session-paths';
 import { releaseIssueDevPorts } from '../port-allocator';
 import {
   killWorkspaceProcesses,
@@ -69,6 +71,15 @@ export async function deleteIssueInBackground(
       }
     } catch (error) {
       console.error('remove workspace failed', error);
+    }
+
+    const sessionDir = issueSessionDir(id);
+    if (sessionDir) {
+      try {
+        rmSync(sessionDir, { recursive: true, force: true });
+      } catch (error) {
+        console.error('remove session dir failed', error);
+      }
     }
 
     sse.publish({

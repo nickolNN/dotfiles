@@ -107,7 +107,6 @@ CREATE TABLE IF NOT EXISTS step_runs (
   status TEXT NOT NULL,
   context TEXT NOT NULL,
   feedback TEXT,
-  events TEXT NOT NULL DEFAULT '[]',
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -127,6 +126,38 @@ CREATE TABLE IF NOT EXISTS question_answers (
 
 CREATE UNIQUE INDEX IF NOT EXISTS question_answers_iteration_id_question_id_unique
   ON question_answers(iteration_id, question_id);
+
+CREATE TABLE IF NOT EXISTS step_questions (
+  id TEXT PRIMARY KEY,
+  step_run_id TEXT NOT NULL REFERENCES step_runs(id) ON DELETE CASCADE,
+  iteration_id TEXT REFERENCES iterations(id) ON DELETE CASCADE,
+  question_id TEXT NOT NULL,
+  method TEXT NOT NULL,
+  title TEXT NOT NULL,
+  message TEXT,
+  options TEXT,
+  placeholder TEXT,
+  prefill TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS step_questions_step_run_id_question_id_unique
+  ON step_questions(step_run_id, question_id);
+
+CREATE INDEX IF NOT EXISTS step_questions_iteration_id_idx
+  ON step_questions(iteration_id);
+
+CREATE TABLE IF NOT EXISTS step_notices (
+  id TEXT PRIMARY KEY,
+  step_run_id TEXT NOT NULL REFERENCES step_runs(id) ON DELETE CASCADE,
+  level TEXT NOT NULL,
+  reason TEXT,
+  message TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS step_notices_step_run_id_idx
+  ON step_notices(step_run_id);
 
 CREATE TABLE IF NOT EXISTS issue_files (
   id TEXT PRIMARY KEY,
@@ -151,7 +182,6 @@ CREATE TABLE IF NOT EXISTS step_outputs (
   report TEXT NOT NULL,
   stdout TEXT NOT NULL DEFAULT '',
   stderr TEXT NOT NULL DEFAULT '',
-  events TEXT NOT NULL DEFAULT '[]',
   stats TEXT,
   screenshots_dir TEXT,
   created_at TEXT NOT NULL,
@@ -169,7 +199,6 @@ CREATE TABLE IF NOT EXISTS retro_runs (
   error TEXT,
   stdout TEXT NOT NULL DEFAULT '',
   stderr TEXT NOT NULL DEFAULT '',
-  events TEXT NOT NULL DEFAULT '[]',
   stats TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL

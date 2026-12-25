@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react';
-import type { SessionStats } from '@issue-resolver/shared';
+import type { PiLiveEvent, PiSessionFileEntry, SessionStats } from '@issue-resolver/shared';
 import { parseStepReport, StepRunStatus } from '@issue-resolver/shared';
-import type { SessionEvent } from '../api/session-events';
 import { stepStatusColor } from '../theme';
 import LiveSessionCard from './LiveSessionCard';
 import { STATUS_META } from './step-report/meta';
@@ -11,7 +10,8 @@ export type RunPrefix = 'step' | 'report' | 'devops' | 'retro';
 interface RunOutcomeProps {
   prefix: RunPrefix;
   status: StepRunStatus;
-  events: SessionEvent[];
+  entries?: readonly PiSessionFileEntry[];
+  events?: readonly PiLiveEvent[];
   stats: SessionStats | null;
   report: string | null;
   startedAt: string | undefined;
@@ -26,6 +26,7 @@ interface RunOutcomeProps {
 export default function RunOutcome({
   prefix,
   status,
+  entries,
   events,
   stats,
   report,
@@ -41,6 +42,7 @@ export default function RunOutcome({
     if (liveView !== undefined) return <>{liveView}</>;
     return (
       <LiveSessionCard
+        entries={entries}
         events={events}
         stats={stats}
         running

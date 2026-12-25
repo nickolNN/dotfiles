@@ -8,8 +8,8 @@ import {
   waitFor,
   within,
 } from '@testing-library/react';
-import type { StepAgent, SessionStats } from '@issue-resolver/shared';
-import type { SessionEvent } from '../api/session-events';
+import type { StepAgent, SessionStats, PiLiveEvent } from '@issue-resolver/shared';
+import { piStatus, piText } from '../test/pi-fixtures';
 import StepAgentTabs from './StepAgentTabs';
 import { StepAgentStatus } from '@issue-resolver/shared';
 
@@ -78,14 +78,14 @@ class FakeEventSource {
   }
 }
 
-function stepEvent(agentId: string, event: SessionEvent): unknown {
+function stepEvent(agentId: string, event: PiLiveEvent): unknown {
   return {
     type: 'step_event',
     issueId: 'issue-1',
     iterationId: 'iter-1',
     stepRunId: agentId,
     agentId,
-    data: JSON.stringify({ stepRunId: agentId, agentId, event }),
+    data: JSON.stringify(event),
     ts: '2026-10-10T00:00:00.000Z',
   };
 }
@@ -223,7 +223,7 @@ describe('StepAgentTabs — вкладки агентов комнаты', () =>
 
     act(() => {
       source.emit(
-        stepEvent('run-1/worker/0', { type: 'text', text: 'привет от исполнителя' }),
+        stepEvent('run-1/worker/0', piText('привет от исполнителя')),
       );
     });
 
@@ -242,7 +242,7 @@ describe('StepAgentTabs — вкладки агентов комнаты', () =>
 
     act(() => {
       firstSource.emit(
-        stepEvent('run-1/worker/0', { type: 'text', text: 'сессия исполнителя 1' }),
+        stepEvent('run-1/worker/0', piText('сессия исполнителя 1')),
       );
     });
     expect(await screen.findByText('сессия исполнителя 1')).toBeInTheDocument();
@@ -268,7 +268,7 @@ describe('StepAgentTabs — вкладки агентов комнаты', () =>
 
     act(() => {
       secondSource.emit(
-        stepEvent('run-1/worker/1', { type: 'text', text: 'сессия исполнителя 2' }),
+        stepEvent('run-1/worker/1', piText('сессия исполнителя 2')),
       );
     });
     expect(await screen.findByText('сессия исполнителя 2')).toBeInTheDocument();
@@ -282,7 +282,7 @@ describe('StepAgentTabs — вкладки агентов комнаты', () =>
       <StepAgentTabs
         iterationId="iter-1"
         eventsByAgent={{
-          'run-1/worker/1': [{ type: 'text', text: 'из персиста' }],
+          'run-1/worker/1': [piText('из персиста')],
         }}
       />,
     );
@@ -390,11 +390,7 @@ describe('StepAgentTabs — вкладки агентов комнаты', () =>
     );
     act(() => {
       FakeEventSource.instances[0].emit(
-        stepEvent('run-1/worker/0', {
-          type: 'status',
-          key: 'tokenSpeed',
-          text: '42.0 tok/s',
-        }),
+        stepEvent('run-1/worker/0', piStatus('tokenSpeed', '42.0 tok/s')),
       );
     });
 

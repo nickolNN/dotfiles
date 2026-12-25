@@ -1,6 +1,6 @@
 import type { RetroRunStatus } from '../status';
 import type { ThinkingLevel } from '../status';
-import type { SessionEvent, SessionStats } from './session';
+import type { SessionStats } from './session';
 
 export interface RetroRun {
   id: string;
@@ -18,6 +18,6 @@ export interface RetroRun {
 export interface RetroRunWithLog extends RetroRun {
   stdout: string;
   stderr: string;
-  events: SessionEvent[];
+  sessionId: string | null;
   stats: SessionStats | null;
 }

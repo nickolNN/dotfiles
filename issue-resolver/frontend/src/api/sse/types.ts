@@ -1,10 +1,9 @@
-import type { IssueDeletingPhase, SSEEvent } from '@issue-resolver/shared';
-import type { SessionEvent } from '../session-events';
+import type { IssueDeletingPhase, PiLiveEvent, SSEEvent } from '@issue-resolver/shared';
 
 export type StepEventPayload = {
   stepRunId?: string;
   agentId?: string;
-  event: SessionEvent;
+  event: PiLiveEvent;
 };
 
 export type WorkspaceProgressPayload = {
@@ -51,7 +50,7 @@ export type SseCallbacks = {
 export type AgentEventPayload = {
   stepRunId?: string;
   agentId?: string;
-  event: SessionEvent;
+  event: PiLiveEvent;
 };
 
 export type AgentSseCallbacks = {

@@ -1,4 +1,4 @@
-import type { RetroRunStatus, SessionEvent, SSEEvent } from '@issue-resolver/shared';
+import type { RetroRunStatus, PiLiveEvent, SSEEvent } from '@issue-resolver/shared';
 import { stepStatusEvent } from '../workflow/sse-events';
 import { RETRO_SCOPE_ID } from './config';
 import type { RetroRunDeps } from './types';
@@ -42,10 +42,10 @@ export function publishLog(
 export function publishSessionEvent(
   deps: RetroRunDeps,
   runId: string,
-  event: SessionEvent,
+  event: PiLiveEvent,
 ): void {
   publish(deps, runId, {
     type: 'step_event',
-    data: JSON.stringify({ stepRunId: runId, event }),
+    data: JSON.stringify(event),
   });
 }

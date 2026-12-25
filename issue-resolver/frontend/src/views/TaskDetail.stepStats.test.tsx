@@ -1,6 +1,6 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, within } from '@testing-library/react';
-import type { Issue, Iteration, SessionSpeed, SessionStats, StepRunWithLog } from '@issue-resolver/shared';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
+import type { Issue, Iteration, SessionStats, StepRunWithLog } from '@issue-resolver/shared';
 import TaskDetail, {
   formatStepDuration,
   shortPath,
@@ -10,8 +10,14 @@ import {
   formatAvgSpeed,
   formatInstantSpeed,
 } from '../components/SessionStatsBar';
-import type { SessionEvent } from '../api/session-events';
 import { TaskStatus, StepRunStatus } from '@issue-resolver/shared';
+import {
+  ndjsonResponse,
+  piText,
+  piToolUse,
+  piUsage,
+  stepEventEnvelope,
+} from '../test/pi-fixtures';
 
 function makeIssue(): Issue {
   return {
@@ -49,22 +55,14 @@ function makeStats(overrides: Partial<SessionStats> = {}): SessionStats {
     toolCalls: 3,
     toolResults: 3,
     totalMessages: 6,
-    tokens: {
-      input: 1200,
-      output: 500,
-      cacheRead: 0,
-      cacheWrite: 0,
-      total: 1700,
-    },
+    tokens: { input: 1200, output: 500, cacheRead: 0, cacheWrite: 0, total: 1700 },
     cost: null,
     contextUsage: null,
     ...overrides,
   };
 }
 
-function makeStepRun(
-  overrides: Partial<StepRunWithLog> = {},
-): StepRunWithLog {
+function makeStepRun(overrides: Partial<StepRunWithLog> = {}): StepRunWithLog {
   return {
     id: 'run-1',
     issue_id: 'issue-1',
@@ -78,7 +76,7 @@ function makeStepRun(
     updated_at: '2026-10-09T00:00:00.000Z',
     stdout: '',
     stderr: '',
-    events: [],
+    sessionId: null,
     stats: null,
     report: null,
     screenshots_dir: null,
@@ -90,11 +88,27 @@ function jsonResponse(body: unknown): Response {
   return { ok: true, status: 200, json: async () => body } as Response;
 }
 
+class FakeEventSource {
+  static instances: FakeEventSource[] = [];
+  onmessage: ((event: MessageEvent) => void) | null = null;
+  onerror: ((event: unknown) => void) | null = null;
+  close = vi.fn();
+  constructor(readonly url: string) {
+    FakeEventSource.instances.push(this);
+  }
+  emit(payload: unknown): void {
+    this.onmessage?.({ data: JSON.stringify(payload) } as MessageEvent);
+  }
+}
+
 function stubFetch(stepRuns: StepRunWithLog[]) {
   const issue = makeIssue();
   const iteration = makeIteration();
   const fetchMock = vi.fn((input: RequestInfo | URL) => {
     const url = String(input);
+    if (url.endsWith('/session')) {
+      return Promise.resolve(ndjsonResponse([]));
+    }
     if (url.endsWith('/step-runs')) {
       return Promise.resolve(jsonResponse(stepRuns));
     }
@@ -106,6 +120,19 @@ function stubFetch(stepRuns: StepRunWithLog[]) {
   vi.stubGlobal('fetch', fetchMock);
   return fetchMock;
 }
+
+function emitStep(event: unknown): void {
+  act(() => {
+    FakeEventSource.instances[0].emit(
+      stepEventEnvelope('run-1', event as never, { iterationId: 'iter-1' }),
+    );
+  });
+}
+
+beforeEach(() => {
+  FakeEventSource.instances = [];
+  vi.stubGlobal('EventSource', FakeEventSource);
+});
 
 afterEach(() => {
   cleanup();
@@ -150,27 +177,19 @@ describe('shortPath', () => {
 
 describe('stepChangedFiles', () => {
   it('write/edit включены, read исключён, дубликаты и harness-маркер убраны', () => {
-    const events: SessionEvent[] = [
-      { type: 'tool_use', toolCallId: '1', toolName: 'write', args: { path: 'src/a.ts' } },
-      { type: 'tool_use', toolCallId: '2', toolName: 'edit', args: { path: 'src/b.tsx' } },
-      { type: 'tool_use', toolCallId: '3', toolName: 'read', args: { path: 'src/c.ts' } },
-      { type: 'tool_use', toolCallId: '4', toolName: 'edit', args: { path: 'src/a.ts' } },
-      {
-        type: 'tool_use',
-        toolCallId: '5',
-        toolName: 'write',
-        args: { path: '.issue-step-result.json' },
-      },
+    const events = [
+      piToolUse('1', 'write', { path: 'src/a.ts' }),
+      piToolUse('2', 'edit', { path: 'src/b.tsx' }),
+      piToolUse('3', 'read', { path: 'src/c.ts' }),
+      piToolUse('4', 'edit', { path: 'src/a.ts' }),
+      piToolUse('5', 'write', { path: '.issue-step-result.json' }),
     ];
 
     expect(stepChangedFiles(events)).toEqual(['src/a.ts', 'src/b.tsx']);
   });
 
-  it('нет изменяющих tool_use → пустой список', () => {
-    const events: SessionEvent[] = [
-      { type: 'tool_use', toolCallId: '1', toolName: 'read', args: { path: 'a.ts' } },
-      { type: 'text', text: 'готово' },
-    ];
+  it('нет изменяющих tool_execution_start → пустой список', () => {
+    const events = [piToolUse('1', 'read', { path: 'a.ts' }), piText('готово')];
     expect(stepChangedFiles(events)).toEqual([]);
   });
 });
@@ -184,16 +203,10 @@ describe('TaskDetail — статистика карточки шага', () => 
 
     const tokens = await screen.findByTestId('step-tokens');
     expect(tokens).toHaveTextContent('Claude Sonnet 4');
-    expect(within(tokens).getByTestId('session-token-in')).toHaveTextContent(
-      '1.2k',
-    );
-    expect(within(tokens).getByTestId('session-token-out')).toHaveTextContent(
-      '500',
-    );
+    expect(within(tokens).getByTestId('session-token-in')).toHaveTextContent('1.2k');
+    expect(within(tokens).getByTestId('session-token-out')).toHaveTextContent('500');
     expect(tokens.querySelectorAll('svg')).toHaveLength(3);
-    expect(within(tokens).getByTestId('session-token-cache')).toHaveTextContent(
-      '0',
-    );
+    expect(within(tokens).getByTestId('session-token-cache')).toHaveTextContent('0');
     expect(tokens).toHaveTextContent('3 вызовов');
     expect(tokens).not.toHaveTextContent('$');
   });
@@ -202,11 +215,7 @@ describe('TaskDetail — статистика карточки шага', () => 
     stubFetch([
       makeStepRun({
         stats: makeStats({
-          contextUsage: {
-            tokens: 42_000,
-            contextWindow: 200_000,
-            percent: 21,
-          },
+          contextUsage: { tokens: 42_000, contextWindow: 200_000, percent: 21 },
         }),
       }),
     ]);
@@ -216,58 +225,39 @@ describe('TaskDetail — статистика карточки шага', () => 
     expect(tokens).toHaveTextContent('CTX 21%');
   });
 
-  it('running-шаг: live stats-событие показывает строку без run.stats', async () => {
-    stubFetch([
-      makeStepRun({
-        status: StepRunStatus.running,
-        stats: null,
-        events: [
-          { type: 'stats', stats: makeStats({ model: 'Claude Sonnet 4' }) },
-        ],
-      }),
-    ]);
+  it('running-шаг: live usage ассистента показывает строку без run.stats', async () => {
+    stubFetch([makeStepRun({ status: StepRunStatus.running, stats: makeStats() })]);
     render(<TaskDetail issueId="issue-1" />);
+    await screen.findByTestId('step-session');
+
+    emitStep(
+      piText('работаю', {
+        model: 'Claude Sonnet 4',
+        usage: piUsage({ input: 1200, output: 500, totalTokens: 1700 }),
+      }),
+    );
 
     const tokens = await screen.findByTestId('step-tokens');
     expect(tokens).toHaveTextContent('Claude Sonnet 4');
-    expect(within(tokens).getByTestId('session-token-in')).toHaveTextContent(
-      '1.2k',
-    );
-    expect(within(tokens).getByTestId('session-token-out')).toHaveTextContent(
-      '500',
-    );
+    expect(within(tokens).getByTestId('session-token-in')).toHaveTextContent('1.2k');
+    expect(within(tokens).getByTestId('session-token-out')).toHaveTextContent('500');
     expect(tokens).toHaveTextContent('3 вызовов');
   });
 
-  it('running-шаг: live usage-событие даёт токены, вызовы деградируют до 0', async () => {
-    stubFetch([
-      makeStepRun({
-        status: StepRunStatus.running,
-        stats: null,
-        events: [
-          {
-            type: 'usage',
-            usage: {
-              input: 1500,
-              output: 0,
-              cacheRead: 0,
-              cacheWrite: 0,
-              total: 1500,
-            },
-            cost: null,
-          },
-        ],
-      }),
-    ]);
+  it('running-шаг: live usage даёт токены, вызовы деградируют до 0', async () => {
+    stubFetch([makeStepRun({ status: StepRunStatus.running, stats: null })]);
     render(<TaskDetail issueId="issue-1" />);
+    await screen.findByTestId('step-session');
+
+    emitStep({
+      type: 'message_update',
+      usage: piUsage({ input: 1500, totalTokens: 1500 }),
+      assistantMessageEvent: { type: 'start' },
+    });
 
     const tokens = await screen.findByTestId('step-tokens');
-    expect(within(tokens).getByTestId('session-token-in')).toHaveTextContent(
-      '1.5k',
-    );
-    expect(within(tokens).getByTestId('session-token-out')).toHaveTextContent(
-      '0',
-    );
+    expect(within(tokens).getByTestId('session-token-in')).toHaveTextContent('1.5k');
+    expect(within(tokens).getByTestId('session-token-out')).toHaveTextContent('0');
     expect(tokens).toHaveTextContent('0 вызовов');
   });
 
@@ -280,9 +270,7 @@ describe('TaskDetail — статистика карточки шага', () => 
     const session = await screen.findByTestId('step-session');
     expect(within(session).queryByTestId('session-stats')).toBeNull();
     const tokens = await screen.findByTestId('step-tokens');
-    expect(within(tokens).getByTestId('session-token-in')).toHaveTextContent(
-      '1.2k',
-    );
+    expect(within(tokens).getByTestId('session-token-in')).toHaveTextContent('1.2k');
   });
 
   it('статус отчёта — uppercase PASS', async () => {
@@ -319,22 +307,17 @@ describe('TaskDetail — статистика карточки шага', () => 
     ]);
     render(<TaskDetail issueId="issue-1" />);
 
-    expect(await screen.findByTestId('step-duration')).toHaveTextContent(
-      '3м 12с',
-    );
+    expect(await screen.findByTestId('step-duration')).toHaveTextContent('3м 12с');
   });
 
   it('файлы: write/edit перечислены, read не попадает', async () => {
-    stubFetch([
-      makeStepRun({
-        events: [
-          { type: 'tool_use', toolCallId: '1', toolName: 'write', args: { path: 'src/a.ts' } },
-          { type: 'tool_use', toolCallId: '2', toolName: 'edit', args: { path: 'src/b.tsx' } },
-          { type: 'tool_use', toolCallId: '3', toolName: 'read', args: { path: 'src/c.ts' } },
-        ],
-      }),
-    ]);
+    stubFetch([makeStepRun({ status: StepRunStatus.running })]);
     render(<TaskDetail issueId="issue-1" />);
+    await screen.findByTestId('step-session');
+
+    emitStep(piToolUse('1', 'write', { path: 'src/a.ts' }));
+    emitStep(piToolUse('2', 'edit', { path: 'src/b.tsx' }));
+    emitStep(piToolUse('3', 'read', { path: 'src/c.ts' }));
 
     const files = await screen.findByTestId('step-files');
     expect(files).toHaveTextContent('Файлы: src/a.ts, src/b.tsx');
@@ -343,29 +326,20 @@ describe('TaskDetail — статистика карточки шага', () => 
 
   it('workspace-uuid в пути срезается до repo-relative остатка', async () => {
     const uuid = 'f39c613b-e75f-444e-b817-c1ae0a58b161';
-    stubFetch([
-      makeStepRun({
-        events: [
-          {
-            type: 'tool_use',
-            toolCallId: '1',
-            toolName: 'write',
-            args: {
-              path: `/home/agent/.issue-resolver/workspaces/${uuid}/report.html`,
-            },
-          },
-          {
-            type: 'tool_use',
-            toolCallId: '2',
-            toolName: 'edit',
-            args: {
-              path: `/home/agent/.issue-resolver/workspaces/${uuid}/src/app.ts`,
-            },
-          },
-        ],
-      }),
-    ]);
+    stubFetch([makeStepRun({ status: StepRunStatus.running })]);
     render(<TaskDetail issueId="issue-1" />);
+    await screen.findByTestId('step-session');
+
+    emitStep(
+      piToolUse('1', 'write', {
+        path: `/home/agent/.issue-resolver/workspaces/${uuid}/report.html`,
+      }),
+    );
+    emitStep(
+      piToolUse('2', 'edit', {
+        path: `/home/agent/.issue-resolver/workspaces/${uuid}/src/app.ts`,
+      }),
+    );
 
     const files = await screen.findByTestId('step-files');
     expect(files).toHaveTextContent('Файлы: report.html, src/app.ts');
@@ -373,7 +347,7 @@ describe('TaskDetail — статистика карточки шага', () => 
   });
 
   it('без изменений файлов → «Файлы не изменялись»', async () => {
-    stubFetch([makeStepRun({ events: [] })]);
+    stubFetch([makeStepRun({ sessionId: null })]);
     render(<TaskDetail issueId="issue-1" />);
 
     expect(await screen.findByTestId('step-files')).toHaveTextContent(
@@ -401,87 +375,39 @@ describe('TaskDetail — статистика карточки шага', () => 
     expect(await screen.findByTestId('step-artifacts')).toHaveTextContent(
       '2 сценариев · 1 findings',
     );
-    expect(screen.getByTestId('step-screenshots')).toHaveTextContent(
-      'shots/run-1',
-    );
+    expect(screen.getByTestId('step-screenshots')).toHaveTextContent('shots/run-1');
   });
 
-  it('live usage со speed → step-speed с мгновенной и средней', async () => {
+  it('stats с avgTokensPerSecond → step-speed со средней', async () => {
     stubFetch([
       makeStepRun({
         status: StepRunStatus.running,
-        stats: null,
-        events: [
-          {
-            type: 'usage',
-            usage: {
-              input: 1500,
-              output: 0,
-              cacheRead: 0,
-              cacheWrite: 0,
-              total: 1500,
-            },
-            cost: null,
-            speed: { tokensPerSecond: 63.5, avgTokensPerSecond: 42 },
-          },
-        ],
+        stats: makeStats({ avgTokensPerSecond: 42 }),
       }),
     ]);
     render(<TaskDetail issueId="issue-1" />);
+    await screen.findByTestId('step-session');
+
+    emitStep({
+      type: 'message_update',
+      usage: piUsage({ input: 1500, totalTokens: 1500 }),
+      assistantMessageEvent: { type: 'start' },
+    });
 
     const tokens = await screen.findByTestId('step-tokens');
     const speed = within(tokens).getByTestId('step-speed');
-    expect(speed).toHaveTextContent('63.5 t/s');
     expect(speed).toHaveTextContent('avg 42 t/s');
-    expect(within(tokens).getByTestId('session-token-in')).toHaveTextContent(
-      '1.5k',
-    );
-    expect(tokens).toHaveTextContent('0 вызовов');
+    expect(within(tokens).getByTestId('session-token-in')).toHaveTextContent('1.5k');
   });
 
-  it('speed только с мгновенной (avg null) → без «avg»', async () => {
-    stubFetch([
-      makeStepRun({
-        status: StepRunStatus.running,
-        stats: null,
-        events: [
-          {
-            type: 'usage',
-            usage: {
-              input: 1500,
-              output: 0,
-              cacheRead: 0,
-              cacheWrite: 0,
-              total: 1500,
-            },
-            cost: null,
-            speed: {
-              tokensPerSecond: 63.5,
-              avgTokensPerSecond: null as unknown as number,
-            },
-          },
-        ],
-      }),
-    ]);
-    render(<TaskDetail issueId="issue-1" />);
-
-    const speed = within(await screen.findByTestId('step-tokens')).getByTestId(
-      'step-speed',
-    );
-    expect(speed).toHaveTextContent('63.5 t/s');
-    expect(speed).not.toHaveTextContent('avg');
-  });
-
-  it('stats без speed → step-speed отсутствует', async () => {
+  it('stats без avgTokensPerSecond → step-speed отсутствует', async () => {
     stubFetch([makeStepRun({ stats: makeStats() })]);
     render(<TaskDetail issueId="issue-1" />);
 
     const tokens = await screen.findByTestId('step-tokens');
     expect(within(tokens).queryByTestId('step-speed')).toBeNull();
     expect(tokens).toHaveTextContent('Claude Sonnet 4');
-    expect(within(tokens).getByTestId('session-token-in')).toHaveTextContent(
-      '1.2k',
-    );
+    expect(within(tokens).getByTestId('session-token-in')).toHaveTextContent('1.2k');
     expect(tokens).toHaveTextContent('3 вызовов');
   });
 
@@ -492,7 +418,7 @@ describe('TaskDetail — статистика карточки шага', () => 
     expect(formatAvgSpeed(42.6)).toBe('43');
   });
 
-  it('многоагентная итерация: футер показывает агрегат run.stats и step-cost, не координаторские events', async () => {
+  it('многоагентная итерация: футер показывает агрегат run.stats и step-cost, не координаторские события', async () => {
     const refine = makeStepRun({
       id: 'run-refine',
       step: 'refine',
@@ -515,31 +441,15 @@ describe('TaskDetail — статистика карточки шага', () => 
         tokens: { input: 2400, output: 500, cacheRead: 10, cacheWrite: 5, total: 2915 },
         cost: 0.0123,
       }),
-      events: [
-        {
-          type: 'stats',
-          stats: makeStats({
-            model: 'coordinator-model',
-            tokens: { input: 1200, output: 500, cacheRead: 0, cacheWrite: 0, total: 1700 },
-          }),
-        },
-      ],
     });
     stubFetch([refine, resolve]);
     render(<TaskDetail issueId="issue-1" />);
 
     const tokens = await screen.findByTestId('step-tokens');
-    expect(within(tokens).getByTestId('session-token-in')).toHaveTextContent(
-      '2.4k',
-    );
-    expect(within(tokens).getByTestId('session-token-out')).toHaveTextContent(
-      '500',
-    );
+    expect(within(tokens).getByTestId('session-token-in')).toHaveTextContent('2.4k');
+    expect(within(tokens).getByTestId('session-token-out')).toHaveTextContent('500');
     expect(tokens).toHaveTextContent('7 вызовов');
     expect(tokens).not.toHaveTextContent('coordinator-model');
-    expect(within(tokens).getByTestId('session-token-in')).not.toHaveTextContent(
-      '1.2k',
-    );
 
     const cost = await screen.findByTestId('step-cost');
     expect(cost).toHaveTextContent('$0.0123');
@@ -552,11 +462,7 @@ describe('TaskDetail — статистика карточки шага', () => 
         created_at: '2026-10-09T00:00:00.000Z',
         updated_at: '2026-10-09T00:01:00.000Z',
         stats: makeStats({
-          contextUsage: {
-            tokens: 42_000,
-            contextWindow: 200_000,
-            percent: 21,
-          },
+          contextUsage: { tokens: 42_000, contextWindow: 200_000, percent: 21 },
         }),
       }),
     ]);

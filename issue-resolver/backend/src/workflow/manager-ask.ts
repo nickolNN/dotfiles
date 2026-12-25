@@ -4,9 +4,11 @@ import {
   SessionAddress,
   StepRunStatus,
 } from '@issue-resolver/shared';
-import type { SessionEvent, ThinkingLevel } from '@issue-resolver/shared';
+import type { PiLiveEvent, ThinkingLevel } from '@issue-resolver/shared';
 import { ManagerChatStatus } from '../db/schema';
 import { startAgentSession } from '../pi/agent-session';
+import { questionFromUiRequest } from '../pi/session-signals';
+import { asRecord } from '../util/records';
 import { PROPOSE_ITERATION_TITLE } from '../pi/propose-iteration-extension';
 import { runTarget } from '../pi/session-registry';
 import { issueSessionDir, sessionDisplayName } from '../pi/session-paths';
@@ -96,17 +98,29 @@ export function peekPendingProposalForIssue(
   return found;
 }
 
-export function finalAssistantText(events: SessionEvent[]): string {
-  let lastTool = -1;
-  events.forEach((event, index) => {
-    if (event.type === 'tool_use' || event.type === 'tool_result') lastTool = index;
-  });
-  return events
-    .slice(lastTool + 1)
-    .filter((event) => event.type === 'text')
-    .map((event) => event.text)
+function assistantAnswerText(message: Record<string, unknown>): string {
+  const content = message.content;
+  if (!Array.isArray(content)) return '';
+  const hasToolCall = content.some(
+    (part) => asRecord(part)?.type === 'toolCall',
+  );
+  if (hasToolCall || message.stopReason === 'toolUse') return '';
+  return content
+    .map((part) => {
+      const record = asRecord(part);
+      return record?.type === 'text' && typeof record.text === 'string'
+        ? record.text
+        : '';
+    })
     .join('\n')
     .trim();
+}
+
+function answerFromLiveEvent(event: PiLiveEvent): string | null {
+  if (event.type !== 'message_end') return null;
+  const message = asRecord(asRecord(event)?.message);
+  if (!message || message.role !== 'assistant') return null;
+  return assistantAnswerText(message);
 }
 
 export async function runManagerAskAgent(
@@ -128,31 +142,34 @@ export async function runManagerAskAgent(
   markManagerAskActive(input.issueId);
   const startedAt = Date.now();
 
+  let status: StepRunStatus = StepRunStatus.failed;
+  let answer: string | null = null;
+  let liveAnswer = '';
   const session = startAgentSession(
     { sse: deps.sse },
     {
       issueId: input.issueId,
       sessionId: askRunId,
       onEvent: (event) => {
+        const live = answerFromLiveEvent(event);
+        if (live !== null) liveAnswer = live;
+        const question = questionFromUiRequest(event);
         if (
-          event.type === 'question' &&
-          event.method === 'confirm' &&
-          event.title === PROPOSE_ITERATION_TITLE
+          question &&
+          question.method === 'confirm' &&
+          question.title === PROPOSE_ITERATION_TITLE
         ) {
           pruneExpiredProposals(Date.now());
-          pendingProposals.set(event.id, {
+          pendingProposals.set(question.id, {
             issueId: input.issueId,
-            title: event.title,
-            context: event.message ?? '',
+            title: question.title,
+            context: question.message ?? '',
             createdAt: Date.now(),
           });
         }
       },
     },
   );
-
-  let status: StepRunStatus = StepRunStatus.failed;
-  let answer: string | null = null;
   try {
     const prompt = [
       await buildManagerPrompt(deps.db, deps, {
@@ -201,7 +218,7 @@ export async function runManagerAskAgent(
     });
     status =
       result.exitCode === 0 ? StepRunStatus.success : StepRunStatus.failed;
-    answer = finalAssistantText(result.events ?? []) || '(менеджер не ответил)';
+    answer = liveAnswer || '(менеджер не ответил)';
   } catch (error) {
     console.error('manager ask failed', { issueId: input.issueId, error });
     status = StepRunStatus.failed;

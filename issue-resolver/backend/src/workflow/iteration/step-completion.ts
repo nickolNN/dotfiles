@@ -1,6 +1,6 @@
 import { PipelineStep, SessionNoticeLevel } from '@issue-resolver/shared';
 import type {
-  SessionEvent,
+  SessionNoticeEvent,
   StepExecutionResult,
   StepReport,
   StepRun,
@@ -107,7 +107,7 @@ export interface StepCompletionInput {
 
 const prNoTargetEvent = (
   input: StepCompletionInput,
-): SessionEvent | null =>
+): SessionNoticeEvent | null =>
   input.step === PipelineStep.pr &&
   input.status === StepRunStatus.success &&
   input.repoWorkspaces.length > 0 &&
@@ -164,8 +164,7 @@ export async function recordStepCompletion(
   const prErrors = prPublish?.errors ?? [];
   let finalStatus = status;
   const prErrorMessage = formatPrPublishErrors(prErrors);
-  const outputEvents: SessionEvent[] = [
-    ...(result.events ?? []),
+  const outputNotices: SessionNoticeEvent[] = [
     ...(prNoTargetNotice ? [prNoTargetNotice] : []),
     ...prErrors.map((error) =>
       noticeEvent(
@@ -177,8 +176,8 @@ export async function recordStepCompletion(
       noticeEvent(SessionNoticeLevel.error, message),
     ),
   ];
-  const failureNotices = outputEvents.filter(
-    (event) => event.type === 'notice' && event.level === SessionNoticeLevel.error,
+  const failureNotices = outputNotices.filter(
+    (notice) => notice.level === SessionNoticeLevel.error,
   );
   let persistedReport: StepReport | null = report;
   if (devopsErrors.length > 0) {
@@ -201,7 +200,7 @@ export async function recordStepCompletion(
     ...(screenshotsDir ? { screenshotsDir } : {}),
     stdout: result.stdout,
     stderr: result.stderr,
-    events: outputEvents,
+    notices: outputNotices,
     stats: result.stats ?? null,
   });
   deps.sse.publish(stepStatusEvent(issueId, stepRun.id, status, { iterationId }));
@@ -254,7 +253,7 @@ export async function recordStepCrash(input: StepCrashInput): Promise<string> {
     }),
     stdout: '',
     stderr: message,
-    events: [],
+    notices: [],
     stats: null,
   });
   deps.sse.publish(

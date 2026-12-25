@@ -7,6 +7,7 @@ import {
   waitFor,
 } from '@testing-library/react';
 import type { RetroRun, RetroRunWithLog } from '@issue-resolver/shared';
+import { ndjsonResponse } from '../test/pi-fixtures';
 import Settings from './Settings';
 import { RetroRunStatus } from '@issue-resolver/shared';
 
@@ -35,7 +36,7 @@ function retroRunWithLog(
     ...retroRun(),
     stdout: '',
     stderr: '',
-    events: [],
+    sessionId: null,
     stats: null,
     ...overrides,
   };
@@ -77,6 +78,9 @@ function stubApi(options: StubOptions = {}) {
     }
     if (/\/settings\/retro\/[^/]+\/abort$/.test(url)) {
       return jsonOk({ ok: true });
+    }
+    if (url.endsWith('/session')) {
+      return Promise.resolve(ndjsonResponse([]));
     }
     if (url.endsWith('/settings/retro')) {
       return jsonOk({ runs: options.runs ?? [] });

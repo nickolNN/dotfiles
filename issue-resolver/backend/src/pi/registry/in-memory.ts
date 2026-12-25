@@ -1,9 +1,9 @@
 import { StepAgentStatus } from '@issue-resolver/shared';
 import type {
   ControlResult,
+  PiLiveEvent,
   PromptMode,
   PromptResult,
-  SessionEvent,
   StepAgent,
 } from '@issue-resolver/shared';
 import type {
@@ -21,6 +21,7 @@ import {
   type AgentEntry,
 } from './usage';
 import { nowIso } from '../../db/rows';
+import { isStatsSignal, isUsageSignal } from '../session-signals';
 
 interface SessionEntry {
   iterationId: string;
@@ -83,14 +84,14 @@ export class InMemoryStepSessionRegistry implements StepSessionRegistry {
     }));
   }
 
-  recordEvent(stepRunId: string, event: SessionEvent): void {
+  recordEvent(stepRunId: string, event: PiLiveEvent): void {
     const entry = this.agentEntryByStepRun.get(stepRunId);
     if (!entry) return;
-    if (event.type === 'usage') {
+    if (isUsageSignal(event)) {
       recordUsageEvent(entry, event);
       return;
     }
-    if (event.type === 'stats') entry.lastStats = event.stats;
+    if (isStatsSignal(event)) entry.lastStats = event.stats;
   }
 
   steer(stepRunId: string, text: string): boolean {

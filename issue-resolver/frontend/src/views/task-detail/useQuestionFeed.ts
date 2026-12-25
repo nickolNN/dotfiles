@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef } from "react";
-import type { SessionEvent } from "../../api/session-events";
-import { sessionEventsOf } from "../../api/session-events";
-import type { StepRunStatus, StepRunWithLog } from "@issue-resolver/shared";
+import type { PiLiveEvent, StepRunStatus, StepRunWithLog } from "@issue-resolver/shared";
+import { piQuestionOf } from "../../components/session-view/pi";
 import type { ChatDraftApi } from "./chat-drafts";
 import { isQuestionEligibleStatus } from "./status";
 import type { QuestionEvent, StepRunsState } from "./types";
@@ -9,10 +8,10 @@ import { AsyncStateStatus } from '../../lib/async-state';
 
 interface UseQuestionFeedInput {
   stepRuns: StepRunsState;
-  liveEventsByRun: Record<string, SessionEvent[]>;
+  liveEventsByRun: Record<string, PiLiveEvent[]>;
   liveStatusByRun: Record<string, StepRunStatus>;
   answeredQuestionIds: Set<string>;
-  expandedEvents: SessionEvent[];
+  expandedLive: PiLiveEvent[];
   chatDraft: ChatDraftApi;
   statusOf: (run: Pick<StepRunWithLog, "id" | "status">) => StepRunStatus;
   isActiveStatus: (status: StepRunStatus) => boolean;
@@ -23,7 +22,7 @@ export function useQuestionFeed({
   liveEventsByRun,
   liveStatusByRun,
   answeredQuestionIds,
-  expandedEvents,
+  expandedLive,
   chatDraft,
   statusOf,
   isActiveStatus,
@@ -34,16 +33,17 @@ export function useQuestionFeed({
     if (stepRuns.status !== AsyncStateStatus.ready) return [];
     const seen = new Set<string>();
     const questions: QuestionEvent[] = [];
+    const push = (question: QuestionEvent) => {
+      if (seen.has(question.id)) return;
+      seen.add(question.id);
+      questions.push(question);
+    };
     for (const run of stepRuns.data) {
       if (!isQuestionEligibleStatus(statusOf(run))) continue;
-      for (const event of [
-        ...sessionEventsOf(run),
-        ...(liveEventsByRun[run.id] ?? []),
-      ]) {
-        if (event.type === "question" && !seen.has(event.id)) {
-          seen.add(event.id);
-          questions.push(event);
-        }
+      for (const question of run.questions ?? []) push(question);
+      for (const event of liveEventsByRun[run.id] ?? []) {
+        const question = piQuestionOf(event);
+        if (question) push(question);
       }
     }
     return questions;
@@ -88,11 +88,17 @@ export function useQuestionFeed({
 
   const lastEditorText = useMemo(() => {
     let text: string | null = null;
-    for (const event of expandedEvents) {
-      if (event.type === "editor_text") text = event.text;
+    for (const event of expandedLive) {
+      if (
+        event.type === "extension_ui_request" &&
+        event.method === "set_editor_text" &&
+        typeof event.text === "string"
+      ) {
+        text = event.text;
+      }
     }
     return text;
-  }, [expandedEvents]);
+  }, [expandedLive]);
 
   useEffect(() => {
     if (lastEditorText !== null) chatDraft.setText(lastEditorText);

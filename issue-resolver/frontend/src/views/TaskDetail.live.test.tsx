@@ -11,6 +11,7 @@ import {
 import type { Issue, Iteration } from '@issue-resolver/shared';
 import TaskDetail from './TaskDetail';
 import { TaskStatus } from '@issue-resolver/shared';
+import { ndjsonResponse, piEntryText, piText } from '../test/pi-fixtures';
 
 function makeIssue(overrides: Partial<Issue> = {}): Issue {
   return {
@@ -227,7 +228,7 @@ describe('TaskDetail — live SSE', () => {
       updated_at: '2026-10-09T00:00:00.000Z',
       stdout: '',
       stderr: '',
-      events: [],
+      sessionId: null,
       stats: null,
       report: null,
       screenshots_dir: null,
@@ -295,13 +296,16 @@ describe('TaskDetail — live SSE', () => {
       updated_at: '2026-10-09T00:00:00.000Z',
       stdout: '',
       stderr: '',
-      events: [{ type: 'text', text: 'первый' }],
+      sessionId: null,
       stats: null,
       report: null,
       screenshots_dir: null,
     };
     const fetchMock = vi.fn((input: RequestInfo | URL) => {
       const url = String(input);
+      if (url.endsWith('/session')) {
+        return Promise.resolve(ndjsonResponse([piEntryText('первый')]));
+      }
       if (url.endsWith('/step-runs')) {
         return Promise.resolve(jsonResponse([stepRun]));
       }
@@ -332,10 +336,7 @@ describe('TaskDetail — live SSE', () => {
         type: 'step_event',
         issueId: 'issue-1',
         stepRunId: 'run-1',
-        data: JSON.stringify({
-          stepRunId: 'run-1',
-          event: { type: 'text', text: 'второй' },
-        }),
+        data: JSON.stringify(piText('второй')),
         ts: '2026-10-09T00:00:00.000Z',
       });
     });
@@ -360,13 +361,16 @@ describe('TaskDetail — live SSE', () => {
       updated_at: '2026-10-09T00:00:00.000Z',
       stdout: '',
       stderr: '',
-      events: [{ type: 'text', text: 'первый' }],
+      sessionId: null,
       stats: null,
       report: null,
       screenshots_dir: null,
     };
     const fetchMock = vi.fn((input: RequestInfo | URL) => {
       const url = String(input);
+      if (url.endsWith('/session')) {
+        return Promise.resolve(ndjsonResponse([]));
+      }
       if (url.endsWith('/step-runs')) {
         return Promise.resolve(jsonResponse([stepRun]));
       }
@@ -397,10 +401,7 @@ describe('TaskDetail — live SSE', () => {
         type: 'step_event',
         issueId: 'issue-1',
         stepRunId: 'run-1',
-        data: JSON.stringify({
-          stepRunId: 'run-1',
-          event: { type: 'text', text: 'второй' },
-        }),
+        data: JSON.stringify(piText('второй')),
         ts: '2026-10-09T00:00:00.000Z',
       });
     });
@@ -437,7 +438,7 @@ describe('TaskDetail — live SSE', () => {
       updated_at: '2026-10-09T00:00:00.000Z',
       stdout: '',
       stderr: '',
-      events: [
+      questions: [
         {
           type: 'question',
           id: 'q-1',
@@ -452,6 +453,9 @@ describe('TaskDetail — live SSE', () => {
     };
     const fetchMock = vi.fn((input: RequestInfo | URL) => {
       const url = String(input);
+      if (url.endsWith('/session')) {
+        return Promise.resolve(ndjsonResponse([]));
+      }
       if (url.endsWith('/step-runs')) {
         return Promise.resolve(jsonResponse([stepRun]));
       }
@@ -506,7 +510,7 @@ describe('TaskDetail — live SSE', () => {
       updated_at: '2026-10-09T00:00:00.000Z',
       stdout: '',
       stderr: '',
-      events: [
+      questions: [
         {
           type: 'question',
           id: 'q-1',
@@ -521,6 +525,9 @@ describe('TaskDetail — live SSE', () => {
     };
     const fetchMock = vi.fn((input: RequestInfo | URL) => {
       const url = String(input);
+      if (url.endsWith('/session')) {
+        return Promise.resolve(ndjsonResponse([piEntryText('строка сессии')]));
+      }
       if (url.endsWith('/step-runs')) {
         return Promise.resolve(jsonResponse([stepRun]));
       }
@@ -536,7 +543,7 @@ describe('TaskDetail — live SSE', () => {
     fireEvent.click(await screen.findByTestId('step-expand'));
 
     const scroll = screen.getByTestId('step-log-scroll');
-    expect(within(scroll).getByTestId('modal-session')).toBeInTheDocument();
+    expect(await within(scroll).findByTestId('modal-session')).toBeInTheDocument();
     expect(within(scroll).queryByTestId('inline-question')).toBeNull();
 
     expect(screen.getByTestId('inline-question')).toHaveTextContent(

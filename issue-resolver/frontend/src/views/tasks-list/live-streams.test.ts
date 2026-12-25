@@ -5,7 +5,7 @@ import {
   applyAgentSeen,
   applyDelegationProgress,
   applyIssueRunning,
-  applySessionEvent,
+  applyPiEvent,
   applyToolResult,
   applyToolUse,
   clearDelegated,
@@ -17,6 +17,7 @@ import {
   type LiveStreams,
 } from './live-streams';
 import type { DelegatedChildState } from '@issue-resolver/shared';
+import { piToolUpdate, piToolUse } from '../../test/pi-fixtures';
 
 const KEY = agentKeyOf('run-1', 'agent-1');
 
@@ -127,19 +128,14 @@ describe('live streams', () => {
     expect(countStreams(state['issue-1'])).toBe(1);
   });
 
-  it('raises the count through a session event of a delegated tool', () => {
-    let state = applySessionEvent({}, 'issue-1', KEY, {
-      type: 'tool_use',
-      toolCallId: 'call-1',
-      toolName: 'subagent',
-      args: {},
-    });
-    state = applySessionEvent(state, 'issue-1', KEY, {
-      type: 'tool_update',
-      toolCallId: 'call-1',
-      toolName: 'subagent',
-      partialText: 'Parallel: 0/3 done, 3 running, 0 pending...',
-    });
+  it('raises the count through a pi event of a delegated tool', () => {
+    let state = applyPiEvent({}, 'issue-1', KEY, piToolUse('call-1', 'subagent', {}));
+    state = applyPiEvent(
+      state,
+      'issue-1',
+      KEY,
+      piToolUpdate('call-1', 'subagent', 'Parallel: 0/3 done, 3 running, 0 pending...'),
+    );
     expect(totalStreams(state)).toBe(3);
   });
 
@@ -170,28 +166,33 @@ describe('live streams', () => {
     ).toBe(1);
   });
 
-  it('raises the count through a roster carried by a session event', () => {
-    let state = applySessionEvent({}, 'issue-1', KEY, {
-      type: 'tool_use',
-      toolCallId: 'call-1',
-      toolName: 'subagent',
-      args: {},
-    });
-    state = applySessionEvent(state, 'issue-1', KEY, {
-      type: 'tool_update',
-      toolCallId: 'call-1',
-      toolName: 'subagent',
-      partialText: 'Parallel: 0/3 done, 3 running, 0 pending...',
-      delegation: {
-        mode: 'parallel',
-        dropped: 0,
-        children: [
-          childState({}),
-          childState({ agent: 'ir-viewer' }),
-          childState({ agent: 'ir-spec' }),
-        ],
+  it('raises the count through a roster carried by a pi event', () => {
+    const rawChild = (child: DelegatedChildState) => ({
+      agent: child.agent,
+      status: child.status,
+      model: child.model,
+      task: child.task,
+      usage: {
+        turns: child.turns,
+        output: child.outputTokens,
+        contextTokens: child.contextTokens,
       },
+      messages: [],
     });
+    let state = applyPiEvent({}, 'issue-1', KEY, piToolUse('call-1', 'subagent', {}));
+    state = applyPiEvent(
+      state,
+      'issue-1',
+      KEY,
+      piToolUpdate('call-1', 'subagent', 'Parallel: 0/3 done, 3 running, 0 pending...', {
+        mode: 'parallel',
+        results: [
+          rawChild(childState({})),
+          rawChild(childState({ agent: 'ir-viewer' })),
+          rawChild(childState({ agent: 'ir-spec' })),
+        ],
+      }),
+    );
     expect(totalStreams(state)).toBe(3);
   });
 

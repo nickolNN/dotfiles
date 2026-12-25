@@ -2,16 +2,19 @@ import {
   useCallback,
   useEffect,
   useRef,
+  useState,
   type Dispatch,
   type SetStateAction,
 } from "react";
 import {
   RunState,
   StepRunStatus,
+  type PiLiveEvent,
+  type PiSessionFileEntry,
   type StepRunWithLog,
 } from "@issue-resolver/shared";
-import type { SessionEvent } from "../../api/session-events";
-import { sessionEventsOf } from "../../api/session-events";
+import { stepSessionPath } from "../../api/client";
+import { useSessionHistory } from "../../hooks/useSessionHistory";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
 import { STEP_LABELS } from "./constants";
 import type { StepRunsState } from "./types";
@@ -25,7 +28,8 @@ interface ModalTarget {
   attempt: number;
   status: StepRunStatus;
   active: boolean;
-  events: SessionEvent[];
+  entries: PiSessionFileEntry[];
+  live: PiLiveEvent[];
   stats: StepRunWithLog["stats"];
   stdout: string;
   stderr: string;
@@ -38,7 +42,7 @@ interface UseStepLogModalInput {
   expandedStepRunId: string | null;
   setExpandedStepRunId: Dispatch<SetStateAction<string | null>>;
   stepRuns: StepRunsState;
-  liveEventsByRun: Record<string, SessionEvent[]>;
+  liveEventsByRun: Record<string, PiLiveEvent[]>;
   report: ReturnType<typeof useReportState>;
   devopsExpanded: boolean;
   setDevopsExpanded: Dispatch<SetStateAction<boolean>>;
@@ -46,6 +50,11 @@ interface UseStepLogModalInput {
   devopsRunId: string;
   statusOf: (run: StepRunWithLog) => StepRunStatus;
   isActiveStatus: (status: StepRunStatus) => boolean;
+}
+
+interface ActiveSource {
+  historyPath: string;
+  liveKey: string;
 }
 
 export function useStepLogModal({
@@ -63,19 +72,58 @@ export function useStepLogModal({
 }: UseStepLogModalInput) {
   const modalScrollRef = useRef<HTMLDivElement | null>(null);
   const modalPinnedRef = useRef(true);
+  const liveRef = useRef(liveEventsByRun);
+  liveRef.current = liveEventsByRun;
 
   const expandedStepRun =
     expandedStepRunId !== null && stepRuns.status === AsyncStateStatus.ready
       ? (stepRuns.data.find((run) => run.id === expandedStepRunId) ?? null)
       : null;
-  const expandedEvents = expandedStepRun
-    ? [
-        ...sessionEventsOf(expandedStepRun),
-        ...(liveEventsByRun[expandedStepRun.id] ?? []),
-      ]
-    : [];
 
-  const devopsEvents = liveEventsByRun[devopsRunId] ?? [];
+  let activeSource: ActiveSource | null = null;
+  if (expandedStepRun) {
+    activeSource = {
+      historyPath: stepSessionPath(expandedStepRun.id),
+      liveKey: expandedStepRun.id,
+    };
+  } else if (report.reportExpanded) {
+    activeSource = {
+      historyPath: stepSessionPath(report.reportRunId),
+      liveKey: report.reportRunId,
+    };
+  } else if (devopsExpanded && devopsRunLog) {
+    activeSource = {
+      historyPath: stepSessionPath(devopsRunLog.id),
+      liveKey: devopsRunId,
+    };
+  }
+
+  const historyPath = activeSource?.historyPath ?? null;
+  const history = useSessionHistory(historyPath);
+  const [liveOffset, setLiveOffset] = useState(0);
+  const offsetKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (historyPath === offsetKeyRef.current) return;
+    offsetKeyRef.current = historyPath;
+    if (historyPath === null || !activeSource) {
+      setLiveOffset(0);
+      return;
+    }
+    setLiveOffset((liveRef.current[activeSource.liveKey] ?? []).length);
+  }, [historyPath]);
+
+  const liveBuffer = activeSource
+    ? (liveEventsByRun[activeSource.liveKey] ?? [])
+    : [];
+  const targetEntries = history.entries;
+  const targetLive =
+    targetEntries.length > 0 ? liveBuffer.slice(liveOffset) : liveBuffer;
+
+  const devopsLive = liveEventsByRun[devopsRunId] ?? [];
+  const expandedLive = expandedStepRun
+    ? (liveEventsByRun[expandedStepRun.id] ?? [])
+    : [];
 
   let modalTarget: ModalTarget | null = null;
   if (expandedStepRun) {
@@ -84,7 +132,8 @@ export function useStepLogModal({
       attempt: expandedStepRun.attempt,
       status: statusOf(expandedStepRun),
       active: isActiveStatus(statusOf(expandedStepRun)),
-      events: expandedEvents,
+      entries: targetEntries,
+      live: targetLive,
       stats: expandedStepRun.stats ?? null,
       stdout: expandedStepRun.stdout,
       stderr: expandedStepRun.stderr,
@@ -98,7 +147,8 @@ export function useStepLogModal({
       attempt: 1,
       status: report.reportOutcomeStatus,
       active: report.reportPhase === RunState.running,
-      events: report.reportModalEvents,
+      entries: targetEntries,
+      live: targetLive,
       stats: report.reportRunLog?.stats ?? null,
       stdout: report.reportRunLog?.stdout ?? "",
       stderr: report.reportRunLog?.stderr ?? "",
@@ -113,10 +163,8 @@ export function useStepLogModal({
       attempt: devopsRunLog.attempt,
       status: devopsStatus,
       active: isActiveStatus(devopsStatus),
-      events: [
-        ...sessionEventsOf(devopsRunLog),
-        ...(liveEventsByRun[devopsRunId] ?? []),
-      ],
+      entries: targetEntries,
+      live: targetLive,
       stats: devopsRunLog.stats ?? null,
       stdout: devopsRunLog.stdout,
       stderr: devopsRunLog.stderr,
@@ -151,7 +199,7 @@ export function useStepLogModal({
     if (el && modalPinnedRef.current) {
       el.scrollTop = el.scrollHeight;
     }
-  }, [modalTarget?.events]);
+  }, [modalTarget?.entries, modalTarget?.live]);
 
   useEscapeKey(
     expandedStepRunId !== null || report.reportExpanded,
@@ -166,7 +214,8 @@ export function useStepLogModal({
     chatDraft,
     chat,
     expandedStepRun,
-    expandedEvents,
-    devopsEvents,
+    expandedLive,
+    devopsLive,
+    historyError: history.error,
   };
 }

@@ -133,7 +133,7 @@ function makeStepRun(overrides: Partial<StepRunWithLog> = {}): StepRunWithLog {
     updated_at: '2026-10-09T00:00:00.000Z',
     stdout: '',
     stderr: '',
-    events: [],
+    sessionId: null,
     stats: null,
     report: null,
     screenshots_dir: null,

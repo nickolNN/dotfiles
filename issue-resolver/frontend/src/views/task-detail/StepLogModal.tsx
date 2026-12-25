@@ -5,7 +5,7 @@ import AgentMarkdown from "../../components/AgentMarkdown";
 import ModalShell, { ModalLayout } from "../../components/ModalShell";
 import SessionStatsBar from "../../components/SessionStatsBar";
 import SessionView from "../../components/SessionView";
-import { analyzeEvents } from "../../components/session-view/analyze";
+import { interpretSession } from "../../components/session-view/pi";
 import StepReportView from "../../components/StepReportView";
 import AgentComposer from "./AgentComposer";
 import { stepStatusColor } from "../../theme";
@@ -36,9 +36,10 @@ export default function StepLogModal({
   onScroll,
 }: StepLogModalProps) {
   const statuses = useMemo(
-    () => analyzeEvents(target.events).info.statuses,
-    [target.events],
+    () => interpretSession({ entries: target.entries, events: target.live }).info.statuses,
+    [target.entries, target.live],
   );
+  const hasTranscript = target.entries.length > 0 || target.live.length > 0;
   return (
     <ModalShell
       layout={ModalLayout.full}
@@ -71,12 +72,13 @@ export default function StepLogModal({
         data-testid="step-log-scroll"
         className="min-h-0 flex-1 space-y-4 overflow-auto py-4 px-2 sm:px-4"
       >
-        {target.events.length > 0 ? (
+        {hasTranscript ? (
           <section>
             <h4 className={SECTION_HEADER}>session</h4>
             <div data-testid="modal-session">
               <SessionView
-                events={target.events}
+                entries={target.entries}
+                events={target.live}
                 stats={target.stats}
                 showFooter={false}
                 hideInfo={true}
@@ -133,7 +135,8 @@ export default function StepLogModal({
       )}
 
       <SessionStatsBar
-        events={target.events}
+        entries={target.entries}
+        events={target.live}
         stats={target.stats}
         statuses={statuses}
         className="shrink-0 border-t border-[#008F11] px-2 py-2 sm:px-4"

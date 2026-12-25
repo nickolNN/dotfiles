@@ -4,10 +4,10 @@ import {
   StepRunStatus,
   SyntheticDevopsContext,
   type DevopsNotice,
+  type PiLiveEvent,
   type StepRunWithLog,
 } from "@issue-resolver/shared";
 import type { DevopsStatus } from "../../api/client";
-import { sessionEventsOf, type SessionEvent } from "../../api/session-events";
 import RunOutcome from "../../components/RunOutcome";
 import RunStatsLine from "../../components/RunStatsLine";
 import { resolveFooter } from "../../components/SessionStatsBar";
@@ -55,7 +55,7 @@ export interface DevopsPanelProps {
   phase: DevopsStatus["status"];
   statusInfo: DevopsStatus | null;
   runLog: StepRunWithLog | null;
-  events: SessionEvent[];
+  events: PiLiveEvent[];
   starting: boolean;
   error: string | null;
   actions: {
@@ -73,9 +73,6 @@ export default function DevopsPanel({
   error: devopsError,
   actions,
 }: DevopsPanelProps) {
-  const finishedEvents = devopsRunLog
-    ? [...sessionEventsOf(devopsRunLog), ...devopsEvents]
-    : devopsEvents;
   const finishedStats = devopsRunLog?.stats ?? null;
   const devopsNotice = devopsStatusInfo?.notice ?? null;
 
@@ -164,7 +161,7 @@ export default function DevopsPanel({
           <RunOutcome
             prefix="devops"
             status={devopsRunLog.status}
-            events={finishedEvents}
+            events={devopsEvents}
             stats={finishedStats}
             report={null}
             startedAt={devopsRunLog.created_at}
@@ -187,7 +184,7 @@ export default function DevopsPanel({
             )}
             cost={finishedStats?.cost ?? null}
             costEstimate={finishedStats?.costFromProvider !== true}
-            footer={resolveFooter(finishedEvents, finishedStats)}
+            footer={resolveFooter(devopsEvents, undefined, finishedStats)}
           />
         </>
       )}

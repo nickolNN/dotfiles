@@ -782,23 +782,20 @@ describe('manager-агент — интеграция (F22–F25)', () => {
       'report.md': '# ok\n',
       'report.html': SELF_CONTAINED_HTML,
     });
-    pi.enqueue({
-      ...pass('manager'),
-      events: [
-        {
-          type: 'tool_use',
-          toolCallId: 'a1',
-          toolName: 'read',
-          args: { file_path: 'reports/2026-10-23T09:26:39.028Z/report.md' },
-        },
-        {
-          type: 'tool_use',
-          toolCallId: 'a2',
-          toolName: 'bash',
-          args: { command: 'cat .iteration-results/9e48/report.html' },
-        },
-      ],
-    });
+    pi.enqueue(pass('manager'), [
+      {
+        type: 'tool_execution_start',
+        toolCallId: 'a1',
+        toolName: 'read',
+        args: { file_path: 'reports/2026-10-23T09:26:39.028Z/report.md' },
+      },
+      {
+        type: 'tool_execution_start',
+        toolCallId: 'a2',
+        toolName: 'bash',
+        args: { command: 'cat .iteration-results/9e48/report.html' },
+      },
+    ]);
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
     await runManagerAgent(
@@ -835,29 +832,26 @@ describe('manager-агент — интеграция (F22–F25)', () => {
       'report.md': '# ok\n',
       'report.html': SELF_CONTAINED_HTML,
     });
-    pi.enqueue({
-      ...pass('manager'),
-      events: [
-        {
-          type: 'tool_use',
-          toolCallId: 'b1',
-          toolName: 'read',
-          args: { file_path: '.iteration-results/9e48/report-2.md' },
-        },
-        {
-          type: 'tool_use',
-          toolCallId: 'b2',
-          toolName: 'read',
-          args: { path: 'iterations/1/.resolve.md' },
-        },
-        {
-          type: 'tool_use',
-          toolCallId: 'b3',
-          toolName: 'read',
-          args: { path: '.issue-step-result.json' },
-        },
-      ],
-    });
+    pi.enqueue(pass('manager'), [
+      {
+        type: 'tool_execution_start',
+        toolCallId: 'b1',
+        toolName: 'read',
+        args: { file_path: '.iteration-results/9e48/report-2.md' },
+      },
+      {
+        type: 'tool_execution_start',
+        toolCallId: 'b2',
+        toolName: 'read',
+        args: { path: 'iterations/1/.resolve.md' },
+      },
+      {
+        type: 'tool_execution_start',
+        toolCallId: 'b3',
+        toolName: 'read',
+        args: { path: '.issue-step-result.json' },
+      },
+    ]);
 
     await runManagerAgent(
       {
@@ -1054,7 +1048,7 @@ describe('manager-агент — интеграция (F22–F25)', () => {
     expect(readFileSync(join(archived.dir ?? '', 'report.json'), 'utf8')).toContain('старый');
   });
 
-  it('прошлая сессия отчёта уносится в архив — прогон не наследует старый контракт', () => {
+  it('прошлая сессия отчёта копируется в архив, исходник остаётся (pi — источник истины)', () => {
     const root = tempRoot();
     const issueId = 'abc12345-0000-0000-0000-000000000000';
     const previous = process.env.PI_SESSION_DIR;
@@ -1076,8 +1070,8 @@ describe('manager-агент — интеграция (F22–F25)', () => {
       );
 
       expect(moved.sort()).toEqual([base, variant].sort());
-      expect(existsSync(join(dir, base))).toBe(false);
-      expect(existsSync(join(dir, variant))).toBe(false);
+      expect(existsSync(join(dir, base))).toBe(true);
+      expect(existsSync(join(dir, variant))).toBe(true);
       expect(existsSync(join(dir, other))).toBe(true);
       expect(existsSync(join(root, 'archive', base))).toBe(true);
     } finally {

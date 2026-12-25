@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import type { Issue, Iteration, StepRunWithLog } from '@issue-resolver/shared';
 import TaskDetail from './TaskDetail';
 import { TaskStatus, StepRunStatus } from '@issue-resolver/shared';
+import { ndjsonResponse } from '../test/pi-fixtures';
 
 function makeIssue(overrides: Partial<Issue> = {}): Issue {
   return {
@@ -50,7 +51,7 @@ function makeStepRun(
     updated_at: '2026-10-09T00:00:00.000Z',
     stdout: '',
     stderr: '',
-    events: [],
+    sessionId: null,
     stats: null,
     report: null,
     screenshots_dir: null,
@@ -67,6 +68,9 @@ function stubFetch(stepRuns: StepRunWithLog[]) {
   const iteration = makeIteration();
   const fetchMock = vi.fn((input: RequestInfo | URL) => {
     const url = String(input);
+    if (url.endsWith('/session')) {
+      return Promise.resolve(ndjsonResponse([]));
+    }
     if (url.endsWith('/step-runs')) {
       return Promise.resolve(jsonResponse(stepRuns));
     }
@@ -148,7 +152,6 @@ describe('TaskDetail — полноэкранный вид шага', () => {
   it('модалка: строка статистики закреплена вне скролл-области', async () => {
     stubFetch([
       makeStepRun({
-        events: [{ type: 'text', text: 'шаг пошёл' }],
         stdout: 'building...',
         stats: {
           userMessages: 1,

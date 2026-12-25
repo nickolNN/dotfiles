@@ -3,7 +3,8 @@ import type {
   ExecutionPlan,
   Iteration,
   PipelineStep,
-  SessionEvent,
+  SessionNoticeEvent,
+  SessionQuestionEvent,
   SessionStats,
   StepModels,
   StepOutput,
@@ -28,14 +29,17 @@ export interface StepRunStore {
     id: string,
     patch: { status?: StepRunStatus; feedback?: string | null },
   ): Promise<StepRun>;
-  appendStepRunEvent(id: string, event: SessionEvent): Promise<void>;
+  appendStepRunEvent(
+    id: string,
+    event: SessionQuestionEvent | SessionNoticeEvent,
+  ): Promise<void>;
   createStepOutput(input: {
     stepRunId: string;
     report: string;
     screenshotsDir?: string;
     stdout?: string;
     stderr?: string;
-    events?: SessionEvent[];
+    notices?: SessionNoticeEvent[];
     stats?: SessionStats | null;
   }): Promise<StepOutput>;
 }

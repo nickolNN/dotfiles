@@ -1,10 +1,9 @@
-import type { SessionStats, StepAgent } from '@issue-resolver/shared';
-import type { SessionEvent } from '../../api/session-events';
+import type { PiLiveEvent, SessionStats, StepAgent } from '@issue-resolver/shared';
 import type { AsyncState } from '../../lib/async-state';
 
 export interface StepAgentTabsProps {
   iterationId: string;
-  eventsByAgent?: Record<string, SessionEvent[]>;
+  eventsByAgent?: Record<string, PiLiveEvent[]>;
   statsByAgent?: Record<string, SessionStats | null>;
   refreshKey?: number;
   statusPollMs?: number;

@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
-import type { DelegationProgress, SessionEvent } from '@issue-resolver/shared';
-import { parseSessionEvent } from '../api/sse/guards';
+import type { DelegationProgress, PiLiveEvent } from '@issue-resolver/shared';
+import { subagentDelegation } from './session-view/pi';
+import { piToolUpdate, piToolUse } from '../test/pi-fixtures';
 import SessionView from './SessionView';
 
 afterEach(cleanup);
@@ -33,20 +34,40 @@ const roster: DelegationProgress = {
   ],
 };
 
-const events: SessionEvent[] = [
-  {
-    type: 'tool_use',
-    toolCallId: 'call-1',
-    toolName: 'subagent',
-    args: { tasks: [] },
-  },
-  {
-    type: 'tool_update',
-    toolCallId: 'call-1',
-    toolName: 'subagent',
-    partialText: 'Parallel: 1/2 done, 1 running, 0 pending...',
-    delegation: roster,
-  },
+function rawChild(child: DelegationProgress['children'][number]): Record<string, unknown> {
+  return {
+    agent: child.agent,
+    status: child.status,
+    model: child.model,
+    task: child.task,
+    usage: {
+      turns: child.turns,
+      output: child.outputTokens,
+      contextTokens: child.contextTokens,
+    },
+    messages: [
+      { role: 'assistant', content: [{ type: 'text', text: child.lastText }] },
+    ],
+  };
+}
+
+function subagentUpdate(
+  toolCallId: string,
+  partialText: string,
+  children: DelegationProgress['children'],
+  mode: string | null = 'parallel',
+  extraRaw = 0,
+): PiLiveEvent {
+  const results = children.map(rawChild);
+  for (let i = 0; i < extraRaw; i += 1) {
+    results.push(rawChild({ ...children[0], agent: `extra-${i}` }));
+  }
+  return piToolUpdate(toolCallId, 'subagent', partialText, { mode, results });
+}
+
+const events: PiLiveEvent[] = [
+  piToolUse('call-1', 'subagent', { tasks: [] }),
+  subagentUpdate('call-1', 'Parallel: 1/2 done, 1 running, 0 pending...', roster.children),
 ];
 
 describe('SessionView — roster of subagent children', () => {
@@ -66,28 +87,15 @@ describe('SessionView — roster of subagent children', () => {
 
   it('names the delegation mode', () => {
     render(<SessionView events={events} />);
-    expect(screen.getByTestId('delegation-summary')).toHaveTextContent(
-      'параллельно',
-    );
+    expect(screen.getByTestId('delegation-summary')).toHaveTextContent('параллельно');
   });
 
   it('falls back to the narrated line when no child was reported', () => {
     render(
       <SessionView
         events={[
-          {
-            type: 'tool_use',
-            toolCallId: 'call-2',
-            toolName: 'subagent',
-            args: {},
-          },
-          {
-            type: 'tool_update',
-            toolCallId: 'call-2',
-            toolName: 'subagent',
-            partialText: 'Too many parallel tasks (12). Max is 8.',
-            delegation: { mode: null, children: [], dropped: 0 },
-          },
+          piToolUse('call-2', 'subagent', {}),
+          subagentUpdate('call-2', 'Too many parallel tasks (12). Max is 8.', [], null),
         ]}
       />,
     );
@@ -102,70 +110,58 @@ describe('SessionView — roster of subagent children', () => {
     render(
       <SessionView
         events={[
-          {
-            type: 'tool_use',
-            toolCallId: 'call-3',
-            toolName: 'subagent',
-            args: {},
-          },
-          {
-            type: 'tool_update',
-            toolCallId: 'call-3',
-            toolName: 'subagent',
-            partialText: 'Parallel: 0/10 done, 10 running, 0 pending...',
-            delegation: { ...roster, dropped: 8 },
-          },
+          piToolUse('call-3', 'subagent', {}),
+          subagentUpdate(
+            'call-3',
+            'Parallel: 0/10 done, 10 running, 0 pending...',
+            roster.children,
+            'parallel',
+            8,
+          ),
         ]}
       />,
     );
 
-    expect(screen.getByTestId('delegation-dropped')).toHaveTextContent('8');
+    expect(screen.getByTestId('delegation-dropped')).toHaveTextContent('2');
   });
 });
 
-describe('guards — tool_update.delegation', () => {
+describe('subagentDelegation — разбор partialResult.details', () => {
   it('accepts a roster the engine produced', () => {
-    expect(parseSessionEvent(events[1])).not.toBeNull();
+    const delegation = subagentDelegation({
+      content: [{ type: 'text', text: 'Parallel: 1/2 done' }],
+      details: { mode: 'parallel', results: roster.children.map(rawChild) },
+    });
+    expect(delegation).not.toBeNull();
+    expect(delegation?.children).toHaveLength(2);
+    expect(delegation?.children[0].agent).toBe('ir-recon');
+    expect(delegation?.children[0].outputTokens).toBe(3400);
   });
 
-  it('rejects a child whose counters are not numbers', () => {
-    const broken = {
-      type: 'tool_update',
-      toolCallId: 'call-1',
-      toolName: 'subagent',
-      partialText: 'Parallel: 1/2 done, 1 running, 0 pending...',
-      delegation: {
+  it('coerces non-number counters to zero rather than dropping the child', () => {
+    const delegation = subagentDelegation({
+      details: {
         mode: 'parallel',
-        dropped: 0,
-        children: [{ ...roster.children[0], turns: 'seven' }],
+        results: [{ ...rawChild(roster.children[0]), usage: { turns: 'seven' } }],
       },
-    };
-    expect(parseSessionEvent(broken)).toBeNull();
+    });
+    expect(delegation?.children).toHaveLength(1);
+    expect(delegation?.children[0].turns).toBe(0);
   });
 
   it('rejects a child status the extension cannot return', () => {
-    const broken = {
-      type: 'tool_update',
-      toolCallId: 'call-1',
-      toolName: 'subagent',
-      partialText: 'Parallel: 1/2 done, 1 running, 0 pending...',
-      delegation: {
+    const delegation = subagentDelegation({
+      details: {
         mode: 'parallel',
-        dropped: 0,
-        children: [{ ...roster.children[0], status: 'teleporting' }],
+        results: [{ ...rawChild(roster.children[0]), status: 'teleporting' }],
       },
-    };
-    expect(parseSessionEvent(broken)).toBeNull();
+    });
+    expect(delegation?.children).toHaveLength(0);
   });
 
-  it('still accepts an update with no delegation at all', () => {
+  it('returns null when there is no structured results array', () => {
     expect(
-      parseSessionEvent({
-        type: 'tool_update',
-        toolCallId: 'call-1',
-        toolName: 'subagent',
-        partialText: 'Parallel: 1/2 done, 1 running, 0 pending...',
-      }),
-    ).not.toBeNull();
+      subagentDelegation({ content: [{ type: 'text', text: 'Parallel: 1/2 done' }] }),
+    ).toBeNull();
   });
 });

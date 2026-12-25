@@ -4,7 +4,6 @@ import {
   mkdirSync,
   readdirSync,
   renameSync,
-  rmSync,
   statSync,
 } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
@@ -45,7 +44,6 @@ export function archiveReportSession(
   mkdirSync(targetDir, { recursive: true });
   for (const name of files) {
     copyFileSync(join(dir, name), join(targetDir, name));
-    rmSync(join(dir, name), { force: true });
   }
   return files;
 }

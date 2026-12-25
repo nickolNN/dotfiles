@@ -25,6 +25,8 @@ import { modelsRoutes } from './routes/models';
 import { adminRoutes } from './routes/admin';
 import { reposRoutes } from './routes/repos';
 import { settingsRoutes } from './routes/settings';
+import { stepRunSessionRoutes } from './routes/step-run-session';
+import { retroSessionRoutes } from './routes/retro-session';
 import { tagsRoutes } from './routes/tags';
 import { streamRoutes } from './routes/stream';
 import { DEFAULT_WORKSPACE_ROOT } from './workspace/paths';
@@ -160,6 +162,8 @@ export function buildApp(
     });
     await adminRoutes(instance, db, runDeps.workspaceRoot);
     await iterationsRoutes(instance, db, runDeps);
+    await stepRunSessionRoutes(instance, db, runDeps.workspaceRoot);
+    await retroSessionRoutes(instance, db);
     await controlRoutes(instance, runDeps.control);
     await streamRoutes(instance, db, runDeps.sse, runDeps.control, runDeps.container);
   });
