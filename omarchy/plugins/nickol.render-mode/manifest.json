@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "nickol.render-mode",
+  "name": "Render Mode",
+  "version": "1.0.0",
+  "author": "nickol",
+  "description": "Shell rendering mode indicator (GPU/CPU) with click-to-toggle; CPU software rendering keeps the shell working when VRAM is exhausted",
+  "kinds": ["bar-widget"],
+  "entryPoints": { "barWidget": "BarWidget.qml" },
+  "barWidget": {
+    "displayName": "Render Mode",
+    "description": "GPU/CPU shell rendering indicator and toggle",
+    "category": "Tools",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}

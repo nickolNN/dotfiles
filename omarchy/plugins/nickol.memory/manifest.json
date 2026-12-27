@@ -1,0 +1,147 @@
+{
+  "schemaVersion": 1,
+  "id": "nickol.memory",
+  "name": "Memory",
+  "version": "1.0.0",
+  "author": "nickol",
+  "license": "MIT",
+  "description": "RAM and swap in the Omarchy bar, refreshed every 5 s",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "RAM / SWAP",
+    "description": "RAM and swap use in the bar (\"5.7/0G\"); the card adds the memory breakdown, swap devices and priorities, zram compression, swap I/O and PSI stalls. Reads /proc and /sys directly, and updates every 5 s by default.",
+    "category": "Hardware",
+    "aliases": [
+      "memory",
+      "ram",
+      "swap",
+      "zram",
+      "oom",
+      "pressure"
+    ],
+    "allowMultiple": false,
+    "defaultSection": "right",
+    "defaults": {
+      "pollIntervalMs": 5000,
+      "showIcon": false,
+      "showSwap": true,
+      "pillContent": "used",
+      "ramWarnFrom": 75,
+      "ramAlertFrom": 90,
+      "swapWarnFrom": 25,
+      "swapAlertFrom": 60,
+      "pressureWarnFrom": 10,
+      "pressureAlertFrom": 30,
+      "historySamples": 120
+    },
+    "schema": [
+      {
+        "key": "pollIntervalMs",
+        "type": "integer",
+        "label": "Refresh interval (ms)",
+        "min": 500,
+        "max": 60000,
+        "step": 500,
+        "defaultValue": 5000,
+        "description": "Memory use moves slowly; swap I/O is a difference between two reads, so a short interval measures a short burst."
+      },
+      {
+        "key": "showIcon",
+        "type": "boolean",
+        "label": "Show the RAM mark in the bar",
+        "defaultValue": false,
+        "description": "A glyph before the numbers. Off by default: the compact pill is meant to be read as RAM, then swap."
+      },
+      {
+        "key": "showSwap",
+        "type": "boolean",
+        "label": "Show swap in the bar",
+        "defaultValue": true,
+        "description": "Drops out by itself on a machine with no swap configured."
+      },
+      {
+        "key": "pillContent",
+        "type": "enum",
+        "label": "Bar reading",
+        "options": ["used", "usedTotal", "percent"],
+        "defaultValue": "used",
+        "description": "used: \"5.7/0G\" - RAM then swap in gigabytes. usedTotal: \"5.7/31.3 GB 0/39.3 GB\". percent: \"18%/0%\"."
+      },
+      {
+        "key": "ramWarnFrom",
+        "type": "integer",
+        "label": "RAM warning from (%)",
+        "min": 0,
+        "max": 100,
+        "step": 5,
+        "defaultValue": 75,
+        "description": "0 turns the band off. RAM that is full but reclaimable is not a problem, so this band is a hint, not an alarm."
+      },
+      {
+        "key": "ramAlertFrom",
+        "type": "integer",
+        "label": "RAM alert from (%)",
+        "min": 0,
+        "max": 100,
+        "step": 5,
+        "defaultValue": 90,
+        "description": "0 turns the band off."
+      },
+      {
+        "key": "swapWarnFrom",
+        "type": "integer",
+        "label": "Swap warning from (%)",
+        "min": 0,
+        "max": 100,
+        "step": 5,
+        "defaultValue": 25,
+        "description": "Of swap taken. A machine that has begun paging is worth a look long before it runs out."
+      },
+      {
+        "key": "swapAlertFrom",
+        "type": "integer",
+        "label": "Swap alert from (%)",
+        "min": 0,
+        "max": 100,
+        "step": 5,
+        "defaultValue": 60,
+        "description": "0 turns the band off."
+      },
+      {
+        "key": "pressureWarnFrom",
+        "type": "integer",
+        "label": "Memory pressure warning from (%)",
+        "min": 0,
+        "max": 100,
+        "step": 5,
+        "defaultValue": 10,
+        "description": "PSI: percent of the last 10 s with tasks stalled on memory. 0 turns the band off."
+      },
+      {
+        "key": "pressureAlertFrom",
+        "type": "integer",
+        "label": "Memory pressure alert from (%)",
+        "min": 0,
+        "max": 100,
+        "step": 5,
+        "defaultValue": 30,
+        "description": "0 turns the band off."
+      },
+      {
+        "key": "historySamples",
+        "type": "integer",
+        "label": "History in the card (samples)",
+        "min": 10,
+        "max": 400,
+        "step": 10,
+        "defaultValue": 120,
+        "description": "At the default interval, 120 samples cover the last 10 minutes."
+      }
+    ]
+  }
+}

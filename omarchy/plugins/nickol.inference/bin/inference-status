@@ -1,0 +1,279 @@
+#!/usr/bin/env python3
+"""One JSON line describing the local llama.cpp router, for the Omarchy bar widget.
+
+Everything here is best effort with a hard budget: an unreachable router, a missing
+nvidia-smi or a huge log must never hang or spam the bar.  Unknown values are null or
+absent, never guessed.  Localhost only - no outbound network.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+UNIT = os.environ.get("INFERENCE_UNIT", "llama-router")
+MODELS_DIR = os.environ.get("MODELS_DIR", os.path.expanduser("~/models"))
+PORT = os.environ.get("ROUTER_PORT", "18080")
+KEY = os.environ.get("API_KEY") or os.environ.get("ROUTER_KEY") or "sk-local"
+LOG = os.path.join(MODELS_DIR, "logs", "router.log")
+STATE = os.path.join(
+    os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "nickol-inference-widget.state"
+)
+HTTP_TIMEOUT = 0.6
+NAME_MAX = 48
+LOG_TAIL_BYTES = 32 * 1024
+WANT_GPU = "--gpu" in sys.argv
+started = time.time()
+out = {"present": True, "unit": UNIT, "port": int(PORT)}
+
+
+def bounded(name, value, limit=NAME_MAX):
+    if not isinstance(value, str):
+        return None
+    value = " ".join(value.split())
+    return value[:limit] if value else None
+
+
+def http(path, want_json=False):
+    import urllib.request
+
+    req = urllib.request.Request(f"http://127.0.0.1:{PORT}{path}")
+    if KEY:
+        req.add_header("Authorization", f"Bearer {KEY}")
+    try:
+        with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT) as r:
+            raw = r.read(400 * 1024)
+            return (r.status, raw)
+    except Exception as exc:  # noqa: BLE001 - any transport failure means "no answer"
+        return (None, str(exc).encode("utf-8", "replace")[:200])
+
+
+def run(cmd, timeout=0.5):
+    try:
+        p = subprocess.run(cmd, capture_output=True, timeout=timeout, text=True)
+        return (p.stdout or "")[:20000]
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+# ---------------------------------------------------------------- service state
+props = run(
+    [
+        "systemctl",
+        "--user",
+        "show",
+        UNIT,
+        "-p",
+        "ActiveState",
+        "-p",
+        "SubState",
+        "-p",
+        "UnitFileState",
+        "-p",
+        "MainPID",
+        "-p",
+        "ExecMainStartTimestampUSec",
+    ],
+    timeout=0.8,
+)
+kv = {}
+for line in props.splitlines():
+    if "=" in line:
+        k, v = line.split("=", 1)
+        kv[k] = v
+out["active"] = kv.get("ActiveState") or "unknown"
+out["sub"] = kv.get("SubState") or "unknown"
+out["enabled"] = kv.get("UnitFileState") or "unknown"
+pid = int(kv.get("MainPID") or 0)
+out["pid"] = pid if pid > 0 else None
+usec = int(kv.get("ExecMainStartTimestampUSec") or 0)
+if usec > 0:
+    up = time.time() - usec / 1_000_000.0
+    out["uptime_s"] = int(up) if up > 0 else 0
+if out["active"] != "active" and not os.path.exists(LOG):
+    out["present"] = False
+
+# ------------------------------------------------- who actually answers the port
+# systemd only knows the processes it started.  `model router start` detaches with
+# `setsid nohup` and the CLI tracks the daemon in logs/router.pid, so a router
+# launched from a terminal answers :18080 while the unit reads "inactive" - and a
+# `systemctl stop` then reports success and frees nothing.  The endpoint is the
+# truth about *running*; the unit is only the truth about *managed*.
+listener = None
+try:
+    for line in subprocess.run(
+        ["ss", "-ltnpH", f"sport = :{PORT}"],
+        capture_output=True, text=True, timeout=1.0,
+    ).stdout.splitlines():
+        m = re.search(r"pid=(\d+)", line)
+        if m:
+            listener = int(m.group(1))
+            break
+except Exception:  # noqa: BLE001
+    listener = None
+out["listener"] = listener
+
+pidfile = None
+try:
+    pidfile = int(open(os.path.join(MODELS_DIR, "logs", "router.pid")).read().strip())
+    os.kill(pidfile, 0)
+except Exception:  # noqa: BLE001
+    pidfile = None
+out["pidfile"] = pidfile
+
+cli = os.path.join(MODELS_DIR, "bin", "model")
+out["cli"] = cli if os.access(cli, os.X_OK) else None
+
+real = listener or pidfile
+out["unit_pid"] = out["pid"]
+if real:
+    out["pid"] = real
+    try:
+        cgroup = open(f"/proc/{real}/cgroup").read()
+    except Exception:  # noqa: BLE001
+        cgroup = ""
+    out["managed"] = (UNIT in cgroup) if listener else None
+    try:
+        # The process, not the unit: for an unmanaged daemon the unit's start
+        # timestamp is whatever the last systemd attempt happened to be.
+        stat = open(f"/proc/{real}/stat").read().rsplit(")", 1)[1].split()
+        hz = os.sysconf("SC_CLK_TCK")
+        up = float(open("/proc/uptime").read().split()[0]) - int(stat[19]) / hz
+        out["uptime_s"] = int(up) if up > 0 else 0
+    except Exception:  # noqa: BLE001
+        pass
+else:
+    out["managed"] = None
+
+# -------------------------------------------------------------------- the router
+# /v1/models doubles as the liveness probe; a second /health round trip buys nothing.
+out["healthy"] = False
+if True:
+    status, raw = http("/v1/models")
+    names = []
+    if status == 200:
+        try:
+            for m in json.loads(raw).get("data", [])[:40]:
+                mid = bounded("id", m.get("id"))
+                st = bounded("status", (m.get("status") or {}).get("value"), 16)
+                if mid:
+                    names.append({"name": mid, "status": st or "unknown"})
+        except Exception:  # noqa: BLE001
+            names = []
+    out["healthy"] = status == 200
+    out["models"] = names
+    out["n_models"] = len(names)
+    out["resident"] = [m["name"] for m in names if m["status"] == "loaded"]
+
+# ------------------------------------------------------------------ token speed
+# Live rate from the instance counters when they exist, otherwise the last
+# measured request from router.log.  Counters are absolute, so diff them against
+# our own previous sample.
+def counters(model):
+    status, raw = http(f"/metrics?model={model}", )
+    if status != 200 or b"llama" not in raw[:2000]:
+        return None
+    gen = pph = None
+    for line in raw.decode("utf-8", "replace").splitlines():
+        if not line or line[0] == "#":
+            continue
+        head, _, val = line.partition(" ")
+        try:
+            num = float(val)
+        except ValueError:
+            continue
+        low = head.lower()
+        if not head.startswith("llama"):
+            continue
+        if gen is None and re.search(r"(generate|decoded|predicted)_tokens", low):
+            gen = num
+        if pph is None and re.search(r"(prompt|prefill|eval)_tokens", low):
+            pph = num
+    return gen, pph
+
+
+out["metrics"] = False
+out["tok_s"] = None
+out["pp_tok_s"] = None
+now = time.time()
+prev = {}
+try:
+    with open(STATE, encoding="utf-8") as f:
+        prev = json.load(f)
+except Exception:  # noqa: BLE001
+    prev = {}
+if out.get("resident"):
+    pair = counters(out["resident"][0])
+    if pair:
+        gen, pph = pair
+        out["metrics"] = True
+        gap = now - float(prev.get("ts") or 0)
+        if gap > 0.2 and prev.get("model") == out["resident"][0]:
+            if gen is not None and gen >= (prev.get("gen") or 0):
+                out["tok_s"] = round((gen - (prev.get("gen") or gen)) / gap, 1)
+            if pph is not None and pph >= (prev.get("pph") or 0):
+                out["pp_tok_s"] = round((pph - (prev.get("pph") or pph)) / gap, 1)
+        try:
+            with open(STATE, "w", encoding="utf-8") as f:
+                json.dump(
+                    {"ts": now, "model": out["resident"][0], "gen": gen, "pph": pph}, f
+                )
+        except Exception:  # noqa: BLE001
+            pass
+
+# ------------------------------------------------------- last measured from log
+# print_timing lines carry both prompt and generation throughput of the last
+# finished request; the tail is read backwards and capped.
+if out["tok_s"] is None or out["pp_tok_s"] is None:
+    try:
+        size = os.path.getsize(LOG)
+        with open(LOG, "rb") as f:
+            f.seek(max(0, size - LOG_TAIL_BYTES))
+            tail = f.read().decode("utf-8", "replace")
+        m_pp = re.findall(
+            r"prompt eval time = .*?,\s+([\d.]+) tokens per second", tail
+        )
+        m_tg = re.findall(r"\beval time = .*?,\s+([\d.]+) tokens per second", tail)
+        if m_tg and out["tok_s"] is None:
+            out["tok_s"] = float(m_tg[-1])
+        if m_pp and out["pp_tok_s"] is None:
+            out["pp_tok_s"] = float(m_pp[-1])
+        out["log_age_s"] = int(now - os.path.getmtime(LOG))
+        out["log_mb"] = round(size / 1e6, 1)
+    except Exception:  # noqa: BLE001
+        pass
+
+# --------------------------------------------------------------------- the card
+q = "" if not WANT_GPU else run(
+    [
+        "nvidia-smi",
+        "--query-gpu=memory.used,memory.total,utilization.gpu,power.draw,temperature.gpu,clocks.sm",
+        "--format=csv,noheader,nounits",
+    ],
+    timeout=0.8,
+)
+if q.strip():
+    try:
+        v = [x.strip() for x in q.splitlines()[0].split(",")]
+        out["gpu"] = {
+            "vram_used": int(float(v[0])),
+            "vram_total": int(float(v[1])),
+            "util": int(float(v[2])),
+            "power_w": float(v[3]),
+            "temp_c": float(v[4]),
+            "sm": int(float(v[5])),
+        }
+    except Exception:  # noqa: BLE001
+        pass
+
+out["dur_ms"] = int((time.time() - started) * 1000)
+# Heartbeat: lets us measure the widget's real poll cadence (tmpfs, 12 bytes,
+# no fsync) instead of trusting the timer settings.
+try:
+    with open(STATE + ".beat", "w") as f:
+        f.write(str(int(now)) + "\n")
+except Exception:  # noqa: BLE001
+    pass
+out["ts"] = int(now * 1000)
+print(json.dumps(out, separators=(",", ":")))

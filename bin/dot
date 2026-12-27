@@ -1,0 +1,263 @@
+#!/usr/bin/env bash
+# dot — manifest-driven dotfiles deploy for macOS and Omarchy Linux.
+#
+#   dot deploy                 apply the platform manifest (link/copy/inject)
+#   dot status                 report drift: links, dirty repo, theme snapshot
+#   dot adopt LIVE REPO        take a live file into the repo and link it back
+#   dot theme capture          copy the active Omarchy theme artifacts into the repo
+#   dot theme apply            push repo theme artifacts into the live Omarchy state
+#
+# Paths in manifests are relative: repo paths to the repo root, live paths to $HOME.
+# Backups use the Omarchy convention: <path>.bak.<epoch>.
+set -euo pipefail
+
+DOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+cd "$DOT"
+
+platform() {
+	if [[ -n ${OMARCHY_PATH:-} || -d /usr/share/omarchy ]]; then
+		echo linux
+	elif [[ $(uname -s) == Darwin ]]; then
+		echo macos
+	else
+		echo unknown
+	fi
+}
+PLAT="$(platform)"
+MANIFEST="manifests/$PLAT.tsv"
+TS="$(date +%s)"
+THEME_SRC="$HOME/.local/state/omarchy/current/theme"
+THEME_REPO="theme/active"
+
+repo_abs() { printf '%s/%s\n' "$DOT" "$1"; }
+live_abs() { printf '%s/%s\n' "$HOME" "$1"; }
+
+backup() {
+	local f=$1
+	[[ -e $f || -L $f ]] || return 0
+	mv "$f" "$f.bak.$TS"
+}
+
+apply_link() {
+	local r l
+	r="$(repo_abs "$1")"
+	l="$(live_abs "$2")"
+	[[ -e $r ]] || {
+		echo "MISSING repo: $1"
+		return 1
+	}
+	if [[ -L $l ]]; then
+		if [[ $(readlink -f "$l") == "$(readlink -f "$r")" ]]; then
+			printf 'ok       %s\n' "$2"
+			return 0
+		fi
+		backup "$l"
+	elif [[ -d $l ]]; then
+		# Directory entry (nvim, plugins, agents, skills): the repo merge is
+		# authoritative; preserve the live dir as a backup, then link.
+		backup "$l"
+	elif [[ -e $l ]]; then
+		# Regular file where a link belongs. If the live file is NEWER than the
+		# repo copy, an Omarchy CLI replaced the link (atomic mktemp+mv) after
+		# the last sync — capture its content so the change survives as a diff.
+		# Otherwise (initial deploy) the repo merge wins.
+		if [[ $l -nt $r ]] && ! cmp -s "$l" "$r"; then
+			cp "$l" "$r"
+			printf 'CAPTURED %s -> %s\n' "$2" "$1"
+		fi
+		backup "$l"
+	fi
+	mkdir -p "$(dirname "$l")"
+	ln -s "$r" "$l"
+	printf 'linked   %s -> %s\n' "$2" "$1"
+}
+
+apply_copy() {
+	local r l
+	r="$(repo_abs "$1")"
+	l="$(live_abs "$2")"
+	[[ -e $r ]] || {
+		echo "MISSING repo: $1"
+		return 1
+	}
+	if [[ -e $l ]] && ! cmp -s "$l" "$r"; then backup "$l"; fi
+	mkdir -p "$(dirname "$l")"
+	cp "$r" "$l"
+	printf 'copied   %s <- %s\n' "$2" "$1"
+}
+
+apply_inject() {
+	local r l merged
+	r="$(repo_abs "$1")"
+	l="$(live_abs "$2")"
+	[[ -e $r && -e $l ]] || {
+		echo "MISSING inject: $1 -> $2"
+		return 1
+	}
+	merged="$(jq -s '.[0] * .[1]' "$l" "$r")"
+	if [[ $(jq -S . <<<"$merged") != "$(jq -S . "$l")" ]]; then
+		backup "$l"
+		printf '%s\n' "$merged" >"$l"
+		printf 'injected %s <- %s\n' "$2" "$1"
+	else
+		printf 'ok       %s (inject)\n' "$2"
+	fi
+}
+
+each_entry() {
+	local action repo live
+	while IFS=$'\t' read -r action repo live; do
+		[[ -z $action || $action == \#* ]] && continue
+		printf '%s\t%s\t%s\n' "$action" "$repo" "$live"
+	done <"$MANIFEST"
+}
+
+deploy() {
+	[[ -f $MANIFEST ]] || {
+		echo "no manifest for platform: $PLAT"
+		exit 1
+	}
+	local n=0 action repo live
+	while IFS=$'\t' read -r action repo live; do
+		case $action in
+		link) apply_link "$repo" "$live" ;;
+		copy) apply_copy "$repo" "$live" ;;
+		inject) apply_inject "$repo" "$live" ;;
+		*) echo "unknown action: $action" ;;
+		esac
+		n=$((n + 1))
+	done < <(each_entry)
+	if [[ $PLAT == linux ]]; then theme_apply; fi
+	printf 'deploy: %s entries (%s)\n' "$n" "$PLAT"
+}
+
+status() {
+	[[ -f $MANIFEST ]] || {
+		echo "no manifest for platform: $PLAT"
+		exit 1
+	}
+	local drift=0 action repo live r l
+	while IFS=$'\t' read -r action repo live; do
+		r="$(repo_abs "$repo")"
+		l="$(live_abs "$live")"
+		case $action in
+		link)
+			if [[ -L $l && $(readlink -f "$l") == "$(readlink -f "$r")" ]]; then
+				printf 'ok       %s\n' "$live"
+			elif [[ -e $l ]]; then
+				printf 'DRIFT    %s (regular file, link expected)\n' "$live"
+				drift=$((drift + 1))
+			else
+				printf 'MISSING  %s\n' "$live"
+				drift=$((drift + 1))
+			fi
+			;;
+		copy)
+			if [[ -e $l ]] && cmp -s "$l" "$r"; then
+				printf 'ok       %s\n' "$live"
+			else
+				printf 'DRIFT    %s (copy differs)\n' "$live"
+				drift=$((drift + 1))
+			fi
+			;;
+		inject)
+			if [[ -e $l && $(jq -S --slurpfile p "$r" '. * $p[0]' "$l") == "$(jq -S . "$l")" ]]; then
+				printf 'ok       %s (inject)\n' "$live"
+			else
+				printf 'DRIFT    %s (inject pending)\n' "$live"
+				drift=$((drift + 1))
+			fi
+			;;
+		esac
+	done < <(each_entry)
+	local dirty
+	dirty="$(git status --porcelain | wc -l)"
+	printf 'repo dirty files: %s\n' "$dirty"
+	if [[ $PLAT == linux && -d $THEME_SRC && -d $THEME_REPO ]]; then
+		local f
+		for f in "$THEME_REPO"/*; do
+			local base="$(basename "$f")"
+			[[ $base == theme.name ]] && continue
+			if [[ -e $THEME_SRC/$base ]] && ! cmp -s "$f" "$THEME_SRC/$base"; then
+				printf 'THEME    %s differs from live state\n' "$base"
+				drift=$((drift + 1))
+			fi
+		done
+	fi
+	printf 'status: %s drift (%s)\n' "$drift" "$PLAT"
+	[[ $drift -eq 0 ]]
+}
+
+adopt() {
+	local live=$1 repo=$2 r l
+	r="$(repo_abs "$repo")"
+	l="$(live_abs "$live")"
+	[[ -e $l ]] || {
+		echo "nothing to adopt: $live"
+		exit 1
+	}
+	mkdir -p "$(dirname "$r")"
+	cp "$l" "$r"
+	backup "$l"
+	mkdir -p "$(dirname "$l")"
+	ln -s "$r" "$l"
+	if ! grep -qF "$live" "$MANIFEST" 2>/dev/null; then
+		printf 'link\t%s\t%s\n' "$repo" "$live" >>"$MANIFEST"
+	fi
+	printf 'adopted %s -> %s\n' "$live" "$repo"
+}
+
+theme_capture() {
+	[[ -d $THEME_SRC ]] || {
+		echo "no live Omarchy theme state"
+		exit 1
+	}
+	mkdir -p "$THEME_REPO"
+	local f
+	for f in alacritty.toml pi.json neovim.lua btop.theme colors.toml; do
+		[[ -e $THEME_SRC/$f ]] && cp "$THEME_SRC/$f" "$THEME_REPO/$f"
+	done
+	[[ -e $THEME_SRC/../theme.name ]] && cp "$THEME_SRC/../theme.name" "$THEME_REPO/theme.name"
+	printf 'captured theme %s -> %s\n' "$(cat "$THEME_REPO/theme.name" 2>/dev/null)" "$THEME_REPO"
+	echo "commit and push to sync the theme to other machines"
+}
+
+theme_apply() {
+	[[ -d $THEME_REPO && -d $THEME_SRC ]] || return 0
+	local f base
+	for f in "$THEME_REPO"/*; do
+		base="$(basename "$f")"
+		[[ $base == theme.name ]] && continue
+		if [[ ! -e $THEME_SRC/$base ]] || ! cmp -s "$f" "$THEME_SRC/$base"; then
+			cp "$f" "$THEME_SRC/$base"
+			printf 'theme    %s -> live state\n' "$base"
+		fi
+	done
+}
+
+usage() {
+	sed -n '2,12p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+}
+
+case ${1:-help} in
+deploy) deploy ;;
+status) status ;;
+adopt)
+	[[ $# -eq 3 ]] || {
+		echo "usage: dot adopt LIVE_REL REPO_REL"
+		exit 1
+	}
+	adopt "$2" "$3"
+	;;
+theme)
+	case ${2:-} in
+	capture) theme_capture ;;
+	apply) theme_apply ;;
+	*)
+		echo "usage: dot theme capture|apply"
+		exit 1
+		;;
+	esac
+	;;
+help | *) usage ;;
+esac

@@ -1,0 +1,13 @@
+tt.*
+.tests
+doc/tags
+debug
+.repro
+foo.*
+*.log
+data
+
+# Deploy artifacts: manifest links created inside this directory
+# (Linux theme spec, macOS theme snapshot spec)
+lua/plugins/theme.lua
+lua/plugins/omarchy-theme.lua

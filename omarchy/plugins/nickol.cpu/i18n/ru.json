@@ -1,0 +1,25 @@
+{
+  "tooltip.title": "Процессор",
+  "panel.title": "Процессор",
+  "panel.cores": {
+    "one": "%1 ядро",
+    "few": "%1 ядра",
+    "many": "%1 ядер",
+    "other": "%1 ядра"
+  },
+  "row.load": "Загрузка",
+  "row.loadavg": "Ср. загрузка 1/5/15",
+  "row.frequency": "Частота",
+  "row.power": "Мощность",
+  "row.frequency_range": "Диапазон частот",
+  "row.temperature": "Температура",
+  "row.limit": "Лимиты",
+  "row.throttle": "троттлинг",
+  "row.shutdown": "отключение",
+  "row.governor": "Регулятор частоты",
+  "row.tasks": "Задачи",
+  "unit.C": "°C",
+  "unit.F": "°F",
+  "hint.clicks": "ЛКМ — подробности · средняя кнопка — btop · правая — обновить",
+  "power.locked": "счётчик недоступен"
+}

@@ -1,0 +1,77 @@
+# Shared zsh config for macOS and Omarchy Linux (repo: common/zshrc).
+# Plugin order is load-bearing: compinit -> fzf key-bindings ->
+# zsh-autosuggestions -> zsh-syntax-highlighting. Highlighting goes last
+# because it re-wraps every ZLE widget. No plugin manager.
+
+# Deduplicate; always assign to the path array, never the PATH scalar —
+# typeset -U only enforces uniqueness on array assignment.
+typeset -U path fpath
+
+# zsh persists no history without these.
+HISTFILE=$HOME/.zsh_history
+HISTSIZE=10000
+SAVEHIST=10000
+setopt APPEND_HISTORY HIST_IGNORE_DUPS
+
+if [[ $OSTYPE == darwin* ]]; then
+	# Homebrew: Apple Silicon prefix, Intel fallback.
+	if [[ -d /opt/homebrew ]]; then
+		brew_prefix=/opt/homebrew
+	else
+		brew_prefix=/usr/local
+	fi
+	path=($brew_prefix/bin $brew_prefix/sbin $path)
+	fpath=($brew_prefix/share/zsh/site-functions $fpath)
+
+	# pi keeps its config in the repo-backed directory on Mac only;
+	# Linux uses the ~/.pi/agent default.
+	export PI_CODING_AGENT_DIR=$HOME/.config/pi
+
+	fzf_key_bindings=$brew_prefix/opt/fzf/shell/key-bindings.zsh
+	autosuggestions=$brew_prefix/share/zsh-autosuggestions/zsh-autosuggestions.zsh
+	syntax_highlighting=$brew_prefix/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
+else
+	# Mirrors Omarchy's env stub (~/.local/bin on PATH) without touching
+	# the bash integration; zsh is terminal-only, the login shell stays bash.
+	path=($HOME/.local/bin $path)
+
+	fzf_key_bindings=/usr/share/fzf/key-bindings.zsh
+	autosuggestions=/usr/share/zsh/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh
+	syntax_highlighting=/usr/share/zsh/plugins/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
+fi
+
+autoload -Uz compinit
+compinit
+zstyle ':completion:*' menu select
+
+# nvm, only when installed: resolve the default alias straight to a node
+# version instead of sourcing nvm.sh at startup (that line cost ~0.5s of
+# a 0.75s shell start). The nvm command itself lazy-loads.
+export NVM_DIR=$HOME/.nvm
+if [[ -d $NVM_DIR ]]; then
+	if [[ -r $NVM_DIR/alias/default ]]; then
+		nvm_alias=$(<"$NVM_DIR/alias/default")
+		nvm_alias=${nvm_alias#v}
+		# Numeric-sort glob, highest version first; a partial alias like
+		# "22" matches every installed v22.x. Non-version aliases
+		# ("lts/*", "node") fall back to the highest installed version.
+		nvm_versions=($NVM_DIR/versions/node/v${nvm_alias}*(NnOn))
+		(( $#nvm_versions )) || nvm_versions=($NVM_DIR/versions/node/v*(NnOn))
+		(( $#nvm_versions )) && path=(${nvm_versions[1]}/bin $path)
+		unset nvm_alias nvm_versions
+	fi
+	if [[ -s $NVM_DIR/nvm.sh ]]; then
+		nvm() {
+			unset -f nvm
+			. "$NVM_DIR/nvm.sh"
+			nvm "$@"
+		}
+	fi
+fi
+
+[[ -r $fzf_key_bindings ]] && . "$fzf_key_bindings"
+[[ -r $autosuggestions ]] && . "$autosuggestions"
+[[ -r $syntax_highlighting ]] && . "$syntax_highlighting"
+
+# Machine-local overrides and secrets; untracked, never synced.
+[[ -r $HOME/.zshrc.local ]] && . "$HOME/.zshrc.local"

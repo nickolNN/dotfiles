@@ -1,0 +1,4 @@
+{
+  "tooltip.gpu": "Рендеринг shell: GPU · свободно %1 MiB VRAM. Клик — переключить на CPU.",
+  "tooltip.cpu": "Рендеринг shell: CPU (программный) · свободно %1 MiB VRAM. Клик — переключить на GPU."
+}

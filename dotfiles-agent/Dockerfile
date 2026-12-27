@@ -523,19 +523,19 @@ RUN jq -c '{packages: (.packages // [])}' \
     /home/agent/.pi/agent/settings.json > /tmp/pi-pkg-meta.json
 
 # ── Host config (volatile — kept last among the config layers) ──
-# Digest-based: touching anything under `pi/` changes this COPY's digest, so
+# Digest-based: touching anything under `common/pi/` changes this COPY's digest, so
 # this layer rebuilds, and so do the few after it (pi-lens posture,
 # trust.json, ENTRYPOINT) — while the heavy installs above stay cached.
-COPY --chown=agent:agent pi/ /tmp/pi-config/
-# GLOBAL_AGENTS.md must NOT land in /tmp/pi-config: `pi/AGENTS.md` is a
-# symlink and `COPY pi/` restores it over any file we put there. Stage it
+COPY --chown=agent:agent common/pi/ /tmp/pi-config/
+# GLOBAL_AGENTS.md must NOT land in /tmp/pi-config: `common/pi/AGENTS.md` is a
+# symlink and `COPY common/pi/` restores it over any file we put there. Stage it
 # separately and overwrite the symlink in the finalize step below.
 COPY --chown=agent:agent GLOBAL_AGENTS.md /tmp/GLOBAL_AGENTS.md
 # Container-wide rules: pi loads context files from the working directory and
 # every parent, so /home/agent/AGENTS.md reaches every agent in this container
 # (pipeline steps and their children included) and never the host.
 COPY --chown=agent:agent CONTAINER_AGENTS.md /home/agent/AGENTS.md
-COPY --chown=agent:agent nvim/ /home/agent/.config/nvim/
+COPY --chown=agent:agent common/nvim/ /home/agent/.config/nvim/
 COPY --chown=agent:agent agent-skills/ /home/agent/.agents/skills/
 
 # ── Finalize pi config → ~/.pi/agent/ ───────────────────────────

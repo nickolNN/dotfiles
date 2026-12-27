@@ -1,0 +1,23 @@
+{
+  "tooltip.title": "CPU",
+  "panel.title": "Processor",
+  "panel.cores": {
+    "one": "%1 core",
+    "other": "%1 cores"
+  },
+  "row.load": "Load",
+  "row.loadavg": "Load avg 1/5/15",
+  "row.frequency": "Clock",
+  "row.power": "Power",
+  "row.frequency_range": "Clock range",
+  "row.temperature": "Temperature",
+  "row.limit": "Limits",
+  "row.throttle": "throttle",
+  "row.shutdown": "shutdown",
+  "row.governor": "Governor",
+  "row.tasks": "Tasks",
+  "unit.C": "°C",
+  "unit.F": "°F",
+  "hint.clicks": "Left: details · Middle: btop · Right: resample now",
+  "power.locked": "counter not readable"
+}

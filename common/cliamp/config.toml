@@ -1,0 +1,8 @@
+speed = 1.00
+
+eq_preset = "Rock"
+eq = [3, 4, 2, 1, -1, -1, 1, 2, 3, 4]
+visualizer = "Stereo"
+repeat = "Off"
+[radio]
+country = "none"

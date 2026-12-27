@@ -1,0 +1,40 @@
+# macOS overlay, imported by common/alacritty/alacritty.toml via
+# ~/.config/alacritty/platform.toml. Colors come from the git theme snapshot:
+# the manifest links theme/active/alacritty.toml to the import path below.
+# Keys stay disjoint from the base; keyboard.bindings lives here because
+# arrays replace rather than merge across imports.
+
+general.import = ["~/.config/alacritty/themes/omarchy-system.toml"]
+
+[window]
+option_as_alt = "Both"
+decorations_theme_variant = "Dark"
+opacity = 0.8
+blur = true
+title = "Алакритя"
+dynamic_title = true
+resize_increments = true
+dynamic_padding = true
+
+[window.dimensions]
+columns = 150
+lines = 50
+
+[mouse]
+hide_when_typing = true
+
+[keyboard]
+bindings = [
+  # Alacritty matches bindings by the character the layout produces, so the
+  # default Cmd+V/Cmd+C stop matching once a non-Latin layout is active and the
+  # keystroke leaks into the pty as a literal character. Add the Cyrillic variants
+  # only — the Latin ones are already handled by the defaults.
+  # NOTE: alacritty lowercases `key` on load AND matches every hit, so listing
+  # `V` next to `v` or `М` next to `м` fires the action twice.
+  { key = "м", mods = "Command", action = "Paste" },
+  { key = "с", mods = "Command", action = "Copy" },
+  # Send Shift+Return as CSI-u so TUIs can distinguish it from Return without treating it as Alt+Return.
+  { key = "Return", mods = "Shift", chars = "\u001B[13;2u" },
+  # Legacy encoding sends Alt+Shift+Return the same as Alt+Return; send CSI-u so tmux can match M-S-Enter.
+  { key = "Return", mods = "Alt|Shift", chars = "\u001B[13;4u" },
+]

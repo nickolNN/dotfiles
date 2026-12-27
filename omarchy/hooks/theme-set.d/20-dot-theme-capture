@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Theme-set hook: capture the active Omarchy theme into the repo snapshot.
+set -u
+
+dot="$HOME/dotfiles/bin/dot"
+[[ -x $dot ]] || exit 0
+
+"$dot" theme capture

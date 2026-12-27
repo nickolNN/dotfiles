@@ -1,0 +1,4 @@
+{
+  "tooltip.gpu": "Shell rendering: GPU · %1 MiB VRAM free. Click to switch to CPU.",
+  "tooltip.cpu": "Shell rendering: CPU (software) · %1 MiB VRAM free. Click to switch to GPU."
+}

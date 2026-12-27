@@ -1,0 +1,63 @@
+{
+  // Local llama.cpp router that lives in ~/models (see its README.md).
+  // Each row runs `inference start|stop|status` in a floating terminal so
+  // progress and errors stay on screen; press any key to close it.
+  // The underlying binaries are ~/models/bin/model and bin/router-status.
+
+  "inference": {
+    "icon": "󱚤",
+    "label": "Inference",
+    "description": "Local llama.cpp router (~/models, port 18080)",
+    "when": "[[ -x $HOME/models/bin/model ]]"
+  },
+
+  "inference.start": {
+    "label": "Start",
+    "description": "inference start - start the router",
+    "aliases": ["inference start"],
+    "action": "omarchy-launch-floating-terminal-with-presentation 'inference start'"
+  },
+
+  "inference.stop": {
+    "label": "Stop",
+    "description": "inference stop - stop the router",
+    "aliases": ["inference stop"],
+    "action": "omarchy-launch-floating-terminal-with-presentation 'inference stop'"
+  },
+
+  "inference.status": {
+    "label": "Status",
+    "description": "inference status - router state, one line per model",
+    "aliases": ["inference status"],
+    "action": "omarchy-launch-floating-terminal-with-presentation 'inference status'"
+  },
+
+  // InvokeAI image generation server at ~/invokeai, port 8080.
+  "invokeai": {
+    "icon": "󱎏",
+    "label": "InvokeAI",
+    "description": "AI image generation & editing (FLUX.2, SDXL) — http://localhost:8080",
+    "when": "[[ -d $HOME/invokeai ]]"
+  },
+
+  "invokeai.start": {
+    "label": "Start",
+    "description": "invokeai start - start the image generation server",
+    "aliases": ["invokeai start"],
+    "action": "omarchy-launch-floating-terminal-with-presentation 'cd ~/invokeai && source .venv/bin/activate && invokeai-web --root ~/invokeai'"
+  },
+
+  "invokeai.stop": {
+    "label": "Stop",
+    "description": "invokeai stop - stop the image generation server",
+    "aliases": ["invokeai stop"],
+    "action": "omarchy-launch-floating-terminal-with-presentation 'pkill -f invokeai-web'"
+  },
+
+  "invokeai.open": {
+    "label": "Open",
+    "description": "invokeai open - open the web interface",
+    "aliases": ["invokeai open"],
+    "action": "xdg-open http://localhost:8080"
+  }
+}

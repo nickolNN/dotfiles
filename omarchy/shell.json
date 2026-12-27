@@ -1,0 +1,179 @@
+{
+  "bar": {
+    "background": "none",
+    "layout": {
+      "center": [
+        {
+          "format": "dddd HH:mm",
+          "formatAlt": "d MMMM 'W'ww yyyy",
+          "id": "omarchy.clock",
+          "verticalFormat": "HH\n—\nmm"
+        },
+        {
+          "id": "omarchy.keyboard-layout"
+        }
+      ],
+      "centerBegin": [
+        {
+          "id": "kenny.nightlight"
+        },
+        {
+          "id": "omarchy.indicators",
+          "items": [
+            "PasswordlessSudo",
+            "PasswordlessLogin",
+            "ScreenRecording",
+            "RemoteSession",
+            "Reminder",
+            "Dnd",
+            "StayAwake"
+          ]
+        }
+      ],
+      "centerEnd": [
+        {
+          "id": "nickol.weather"
+        },
+        {
+          "id": "hass"
+        },
+        {
+          "cities": [
+            {
+              "name": "Moscow",
+              "zone": "Europe/Moscow"
+            },
+            {
+              "name": "Tokyo",
+              "zone": "Asia/Tokyo"
+            },
+            {
+              "name": "Los Angeles",
+              "zone": "America/Los_Angeles"
+            },
+            {
+              "name": "New York",
+              "zone": "America/New_York"
+            },
+            {
+              "name": "London",
+              "zone": "Europe/London"
+            }
+          ],
+          "id": "omarchy.elsewhen"
+        },
+        {
+          "id": "yuters.flight-radar"
+        },
+        {
+          "id": "io.github.ivanvan08.tick"
+        },
+        {
+          "id": "omarchy.system-update"
+        }
+      ],
+      "left": [
+        {
+          "id": "omarchy.menu"
+        },
+        {
+          "id": "omarchy.workspaces"
+        },
+        {
+          "id": "omarchy.active-window"
+        }
+      ],
+      "right": [
+        {
+          "hidden": [],
+          "id": "omarchy.tray",
+          "pinned": [
+            "Sunshine",
+            "voxtype"
+          ]
+        },
+        {
+          "id": "nickol.render-mode"
+        },
+        {
+          "id": "nejcc.disk-reclaim"
+        },
+        {
+          "id": "nickol.cpu",
+          "pollIntervalMs": "500",
+          "temperatureUnit": "C"
+        },
+        {
+          "id": "nickol.memory",
+          "pillContent": "used"
+        },
+        {
+          "id": "omarchy.network"
+        },
+        {
+          "id": "dansmith888.bandwidth",
+          "pollIntervalMs": 500,
+          "selectedInterface": "all",
+          "showIcon": false,
+          "speedWidth": 58
+        },
+        {
+          "id": "nickol.inference"
+        },
+        {
+          "id": "omarchy.monitor"
+        },
+        {
+          "id": "dansmith888.gpu",
+          "showPower": true,
+          "showVram": true
+        },
+        {
+          "id": "io.github.rawritude.aria2"
+        },
+        {
+          "id": "omarchy-wireless-display"
+        },
+        {
+          "id": "omarchy.bluetooth"
+        },
+        {
+          "id": "omarchy.mv7plus"
+        },
+        {
+          "id": "omarchy.audio"
+        },
+        {
+          "id": "omarchy.power"
+        }
+      ],
+      "tray": []
+    },
+    "position": "top"
+  },
+  "cloneSourceRestores": [
+    "kenny.nightlight"
+  ],
+  "disabledPlugins": [
+    "omarchy.nightlight"
+  ],
+  "dock": {
+    "pinned": [
+      "folio",
+      "chromium",
+      "foot",
+      "omacalc",
+      "omawrite",
+      "X",
+      "YouTube"
+    ],
+    "position": "bottom",
+    "visibility": "hidden"
+  },
+  "idle": {
+    "lock": 0,
+    "screensaver": 150
+  },
+  "plugins": [],
+  "version": 1
+}

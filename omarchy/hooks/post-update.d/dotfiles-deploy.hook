@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Post-update hook: re-assert dotfiles-owned symlinks and report drift.
+# Installed with:
+#   omarchy hook install post-update ~/dotfiles/hooks/post-update.d/dotfiles-deploy.hook
+
+set -uo pipefail
+
+dot="$HOME/dotfiles/bin/dot"
+[[ -x $dot ]] || exit 0
+
+"$dot" deploy
+"$dot" status

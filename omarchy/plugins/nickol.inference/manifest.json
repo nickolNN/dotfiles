@@ -1,0 +1,81 @@
+{
+  "schemaVersion": 1,
+  "id": "nickol.inference",
+  "name": "Inference",
+  "version": "1.0.0",
+  "author": "nickol",
+  "description": "Local llama.cpp router in the bar: live state, token throughput, start and stop",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "Inference",
+    "description": "State of the local model router (:18080), the resident model, prompt and generation speed, VRAM behind it, and Start / Stop / Restart without leaving the bar.",
+    "category": "Tools",
+    "aliases": [
+      "inference",
+      "llama",
+      "router",
+      "models",
+      "local ai"
+    ],
+    "allowMultiple": false,
+    "defaultSection": "right",
+    "defaults": {
+      "pollIntervalMs": 1000,
+      "idlePollIntervalMs": 4000,
+      "showIcon": true,
+      "showModel": true,
+      "showThroughput": true,
+      "hideWhenStopped": false
+    },
+    "schema": [
+      {
+        "key": "pollIntervalMs",
+        "type": "integer",
+        "label": "Refresh interval while open (ms)",
+        "min": 500,
+        "max": 10000,
+        "step": 500,
+        "defaultValue": 1000
+      },
+      {
+        "key": "idlePollIntervalMs",
+        "type": "integer",
+        "label": "Refresh interval while closed (ms)",
+        "min": 1000,
+        "max": 60000,
+        "step": 1000,
+        "defaultValue": 4000,
+        "description": "The pill stays current with this cadence when the card is closed."
+      },
+      {
+        "key": "showIcon",
+        "type": "boolean",
+        "label": "Show the mark in the bar",
+        "defaultValue": true
+      },
+      {
+        "key": "showModel",
+        "type": "boolean",
+        "label": "Show the resident model in the bar",
+        "defaultValue": true
+      },
+      {
+        "key": "showThroughput",
+        "type": "boolean",
+        "label": "Show tokens per second in the bar while generating",
+        "defaultValue": true
+      },
+      {
+        "key": "hideWhenStopped",
+        "type": "boolean",
+        "label": "Hide the pill while the router is stopped",
+        "defaultValue": false
+      }
+    ]
+  }
+}

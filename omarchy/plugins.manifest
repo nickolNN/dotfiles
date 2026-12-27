@@ -1,0 +1,13 @@
+# plugin_id	git_url
+# Third-party Omarchy plugins, reinstalled by omarchy/bootstrap.sh.
+# nickol.* plugins are vendored in omarchy/plugins/; io.voxtype.settings is
+# hook-installed and deliberately absent.
+dansmith888.bandwidth	https://github.com/DanSmith888/omarchy-bandwidth.git
+dansmith888.gpu	https://github.com/DanSmith888/omarchy-gpu.git
+hass	https://github.com/konradk/hass.git
+io.github.ivanvan08.tick	https://github.com/ivanvan08/omarchy-tick.git
+io.github.rawritude.aria2	https://github.com/rawritude/omarchy-aria2.git
+kenny.nightlight	https://github.com/key-tone/omarchy-nightlight.git
+nejcc.disk-reclaim	https://github.com/Nejcc/omarchy-disk-reclaim.git
+omarchy-wireless-display	https://github.com/alchemy/omarchy-wireless-display.git
+yuters.flight-radar	https://github.com/yuters/omarchy-flight-radar.git

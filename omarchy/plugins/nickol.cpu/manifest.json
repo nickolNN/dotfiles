@@ -1,0 +1,160 @@
+{
+  "schemaVersion": 1,
+  "id": "nickol.cpu",
+  "name": "CPU",
+  "version": "1.0.0",
+  "author": "nickol",
+  "license": "MIT",
+  "description": "CPU load, frequency and temperature in the Omarchy bar, twice a second",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "CPU",
+    "description": "Load, clock and package temperature in the bar; per-core load, clock range, governor, load averages and recent history in the card. Reads /proc and /sys directly, and updates every 0.5 s by default.",
+    "category": "Hardware",
+    "aliases": [
+      "cpu",
+      "load",
+      "temperature",
+      "frequency",
+      "clock",
+      "processor"
+    ],
+    "allowMultiple": false,
+    "defaultSection": "right",
+    "defaults": {
+      "pollIntervalMs": 500,
+      "showIcon": true,
+      "showLoad": true,
+      "showFrequency": true,
+      "showPower": true,
+      "showTemperature": true,
+      "horizontalMargin": 3,
+      "temperatureUnit": "C",
+      "loadWarnFrom": 60,
+      "loadAlertFrom": 90,
+      "tempWarnFrom": 75,
+      "tempAlertFrom": 95,
+      "historySamples": 90
+    },
+    "schema": [
+      {
+        "key": "pollIntervalMs",
+        "type": "integer",
+        "label": "Refresh interval (ms)",
+        "min": 250,
+        "max": 60000,
+        "step": 250,
+        "defaultValue": 500,
+        "description": "Load is a difference between two reads of /proc/stat, so an interval shorter than the tick it measures reads blunter."
+      },
+      {
+        "key": "showIcon",
+        "type": "boolean",
+        "label": "Show the mark in the bar",
+        "defaultValue": true
+      },
+      {
+        "key": "showLoad",
+        "type": "boolean",
+        "label": "Show load in the bar",
+        "defaultValue": true
+      },
+      {
+        "key": "showFrequency",
+        "type": "boolean",
+        "label": "Show clock in the bar",
+        "defaultValue": true,
+        "description": "Average of the per-core clocks, in GHz."
+      },
+      {
+        "key": "showPower",
+        "type": "boolean",
+        "label": "Show package power in the bar",
+        "defaultValue": true,
+        "description": "Watts drawn by the CPU package. From a RAPL energy counter (Intel, newer AMD) or a power sensor (k10temp, zenpower); the counter is root-only on many distros, and the field stays out until it is readable."
+      },
+      {
+        "key": "showTemperature",
+        "type": "boolean",
+        "label": "Show temperature in the bar",
+        "defaultValue": true,
+        "description": "Package temperature from the CPU's own sensor."
+      },
+      {
+        "key": "horizontalMargin",
+        "type": "integer",
+        "label": "Side padding in the bar (px)",
+        "min": 0,
+        "max": 12,
+        "step": 1,
+        "defaultValue": 3,
+        "description": "Empty bar either side of the readings. The shell's own widgets use around 5, its default 8.5; the reserved width keeps the gap steady as digits change."
+      },
+      {
+        "key": "temperatureUnit",
+        "type": "enum",
+        "label": "Temperature unit",
+        "options": [
+          "C",
+          "F"
+        ],
+        "defaultValue": "C"
+      },
+      {
+        "key": "loadWarnFrom",
+        "type": "integer",
+        "label": "Load warning from (%)",
+        "min": 0,
+        "max": 100,
+        "step": 5,
+        "defaultValue": 60,
+        "description": "0 turns the band off."
+      },
+      {
+        "key": "loadAlertFrom",
+        "type": "integer",
+        "label": "Load alert from (%)",
+        "min": 0,
+        "max": 100,
+        "step": 5,
+        "defaultValue": 90,
+        "description": "0 turns the band off."
+      },
+      {
+        "key": "tempWarnFrom",
+        "type": "integer",
+        "label": "Temperature warning from",
+        "min": 0,
+        "max": 120,
+        "step": 5,
+        "defaultValue": 75,
+        "description": "In the chosen temperature unit. 0 turns the band off."
+      },
+      {
+        "key": "tempAlertFrom",
+        "type": "integer",
+        "label": "Temperature alert from",
+        "min": 0,
+        "max": 120,
+        "step": 5,
+        "defaultValue": 95,
+        "description": "In the chosen temperature unit. 0 turns the band off."
+      },
+      {
+        "key": "historySamples",
+        "type": "integer",
+        "label": "History in the card (samples)",
+        "min": 10,
+        "max": 400,
+        "step": 10,
+        "defaultValue": 90,
+        "description": "At the default interval, 90 samples cover the last 45 seconds."
+      }
+    ]
+  }
+}

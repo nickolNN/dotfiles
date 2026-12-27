@@ -1,0 +1,27 @@
+# action	repo_path (relative to repo root)	live_path (relative to $HOME)
+# macOS manifest. Used on the Mac after pull: bin/dot deploy
+# Compat symlinks at the repo root keep old Mac links alive until re-deploy.
+
+# ── terminal core (common) ──
+link	common/tmux/tmux.conf	.config/tmux/tmux.conf
+link	common/nvim	.config/nvim
+link	common/alacritty/alacritty.toml	.config/alacritty/alacritty.toml
+link	macos/alacritty-platform.toml	.config/alacritty/platform.toml
+link	common/cliamp/config.toml	.config/cliamp/config.toml
+link	common/git/config	.config/git/config
+link	common/starship.toml	.config/starship.toml
+link	common/lazygit/config.yml	.config/lazygit/config.yml
+link	common/btop/btop.conf	.config/btop/btop.conf
+
+# ── pi: Mac uses PI_CODING_AGENT_DIR=~/.config/pi -> repo pi dir ──
+link	common/pi	.config/pi
+inject	common/pi/settings.partial.json	.config/pi/settings.json
+link	theme/active/pi.json	.config/pi/themes/omarchy-system.json
+
+# ── theme snapshot (Linux is the theme authority) ──
+link	theme/active/alacritty.toml	.config/alacritty/themes/omarchy-system.toml
+link	theme/active/neovim.lua	.config/nvim/lua/plugins/omarchy-theme.lua
+link	theme/active/btop.theme	.config/btop/themes/current.theme
+
+# ── shell ──
+link	common/zshrc	.zshrc
