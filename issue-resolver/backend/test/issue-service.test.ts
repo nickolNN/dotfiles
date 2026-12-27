@@ -5,6 +5,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -355,13 +356,16 @@ describe('getResultArtifact', () => {
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, 'report.md'), '# Result\n');
 
-    expect(await service.getResultArtifact(db, config, id)).toEqual({
-      body: '# Result\n',
+    const result = await service.getResultArtifact(db, config, id);
+
+    expect(result).toMatchObject({
+      path: join(dir, 'report.md'),
       contentType: 'text/markdown',
       filename: 'report.md',
       source: 'iteration-snapshot',
       mtime: expect.any(String),
     });
+    expect(readFileSync(result?.path ?? '', 'utf8')).toBe('# Result\n');
   });
 
   it('читает report.html при desired_result=html', async () => {
@@ -374,13 +378,16 @@ describe('getResultArtifact', () => {
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, 'report.html'), '<h1>done</h1>');
 
-    expect(await service.getResultArtifact(db, config, id)).toEqual({
-      body: '<h1>done</h1>',
+    const result = await service.getResultArtifact(db, config, id);
+
+    expect(result).toMatchObject({
+      path: join(dir, 'report.html'),
       contentType: 'text/html',
       filename: 'report.html',
       source: 'iteration-snapshot',
       mtime: expect.any(String),
     });
+    expect(readFileSync(result?.path ?? '', 'utf8')).toBe('<h1>done</h1>');
   });
 
   it('корень имеет приоритет над снапшотом → source=root', async () => {
@@ -397,7 +404,11 @@ describe('getResultArtifact', () => {
 
     const result = await service.getResultArtifact(db, config, id);
 
-    expect(result).toMatchObject({ body: '<h1>NEW</h1>', source: 'root' });
+    expect(result).toMatchObject({
+      path: join(root, id, 'report.html'),
+      source: 'root',
+    });
+    expect(readFileSync(result?.path ?? '', 'utf8')).toBe('<h1>NEW</h1>');
   });
 });
 

@@ -22,6 +22,8 @@ import {
   takePendingProposal,
 } from '../../workflow/manager-ask';
 import { managerModelFor } from '../../workflow/manager-settings';
+import { findSessionFile } from '../../pi/session-file';
+import { sendSessionNdjson } from '../session-ndjson';
 import {
   containerNameFor,
   DEFAULT_WORKSPACE_ROOT,
@@ -133,8 +135,23 @@ export function registerIssueManagerChat(ctx: IssuesContext): void {
         return notFound(reply, 'issue not found');
       }
       const pending = peekPendingProposalForIssue(id);
+      const sessionId = SessionAddress.forIssueRun(
+        id,
+        IssueRunKind.managerAsk,
+      ).toString();
+      const chats = (await listManagerChats(db, id)).map((chat) => ({
+        id: chat.id,
+        question: chat.question,
+        answer: chat.answer,
+        status: chat.status,
+        ask_run_id: chat.ask_run_id,
+        model: chat.model,
+        sessionId,
+        created_at: chat.created_at,
+        updated_at: chat.updated_at,
+      }));
       return {
-        chats: await listManagerChats(db, id),
+        chats,
         active: isManagerAskActive(id),
         pending_proposal: pending
           ? {
@@ -144,6 +161,26 @@ export function registerIssueManagerChat(ctx: IssuesContext): void {
             }
           : null,
       };
+    },
+  );
+
+  app.get<{ Params: { id: string } }>(
+    `${ROUTE_PATH}/:id/manager/chat/session`,
+    async (request, reply) => {
+      const { id } = request.params;
+      if (!service.getIssue(db, config, id)) {
+        return notFound(reply, 'issue not found');
+      }
+      const located = await findSessionFile({
+        issueId: id,
+        sessionId: SessionAddress.forIssueRun(
+          id,
+          IssueRunKind.managerAsk,
+        ).toString(),
+        workspaceRoot: deps.workspaceRoot ?? DEFAULT_WORKSPACE_ROOT,
+      });
+      if (!located) return notFound(reply, 'session file not found');
+      return sendSessionNdjson(reply, located);
     },
   );
 

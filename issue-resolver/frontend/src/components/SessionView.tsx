@@ -1,7 +1,7 @@
 import { useMemo, type ReactNode } from 'react';
 import SessionStatsBar from './SessionStatsBar';
 import { useNow } from '../lib/time';
-import { analyzeEvents } from './session-view/analyze';
+import { interpretSession } from './session-view/pi';
 import BashBlock from './session-view/BashBlock';
 import { DEFAULT_EMPTY_MESSAGE } from './session-view/constants';
 import { workingElapsedMs, workingPhase } from './session-view/phase';
@@ -14,6 +14,7 @@ import ThinkingBlock from './session-view/ThinkingBlock';
 import { useDocumentTitle } from './session-view/useDocumentTitle';
 import type { SessionViewProps } from './session-view/types';
 export default function SessionView({
+  entries,
   events,
   stats,
   emptyMessage,
@@ -35,7 +36,7 @@ export default function SessionView({
     liveThinking,
     liveText,
     info,
-  } = useMemo(() => analyzeEvents(events), [events]);
+  } = useMemo(() => interpretSession({ entries, events }), [entries, events]);
 
   useDocumentTitle(info.title);
 
@@ -57,18 +58,24 @@ export default function SessionView({
       {emptyMessage ?? DEFAULT_EMPTY_MESSAGE}
     </div>
   );
-  const eventItems = visible.map((event, index) => (
-    <SessionEventItem
-      key={index}
-      event={event}
-      partialByCallId={partialByCallId}
-      delegationByCallId={delegationByCallId}
-      resultByCallId={resultByCallId}
-      answersByQuestionId={answersByQuestionId}
-      isLast={index === visible.length - 1}
-      running={running}
-    />
-  ));
+  const eventItems = visible.map((event, index) => {
+    let lastContent = visible.length - 1;
+    while (lastContent >= 0 && visible[lastContent].type === 'answer_model') {
+      lastContent -= 1;
+    }
+    return (
+      <SessionEventItem
+        key={index}
+        event={event}
+        partialByCallId={partialByCallId}
+        delegationByCallId={delegationByCallId}
+        resultByCallId={resultByCallId}
+        answersByQuestionId={answersByQuestionId}
+        isLast={index === lastContent}
+        running={running}
+      />
+    );
+  });
   let body: ReactNode = visible.length === 0 ? emptyBody : eventItems;
   if (infoOnly) body = null;
   return (
@@ -106,6 +113,7 @@ export default function SessionView({
           />
           {showFooter && (
             <SessionStatsBar
+              entries={entries}
               events={events}
               stats={stats}
               statuses={info.statuses}

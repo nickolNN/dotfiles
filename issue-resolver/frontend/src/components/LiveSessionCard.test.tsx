@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
-import type { SessionEvent } from '../api/session-events';
+import type { PiLiveEvent } from '@issue-resolver/shared';
+import { piText } from '../test/pi-fixtures';
 import LiveSessionCard from './LiveSessionCard';
 
-const EVENTS: SessionEvent[] = [{ type: 'text', text: 'Привет' }];
+const EVENTS: PiLiveEvent[] = [piText('Привет')];
 const STARTED_AT = '2026-12-17T15:00:00.000Z';
 
 afterEach(cleanup);

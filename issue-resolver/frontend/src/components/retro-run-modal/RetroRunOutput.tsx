@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'react';
 import { RetroRunStatus } from '@issue-resolver/shared';
+import { retroSessionPath } from '../../api/client';
+import { useSessionHistory } from '../../hooks/useSessionHistory';
 import { formatDuration } from '../../lib/time';
 import AgentMarkdown from '../AgentMarkdown';
 import RunOutcome from '../RunOutcome';
 import RunStatsLine from '../RunStatsLine';
+import SessionView from '../SessionView';
 import { resolveFooter } from '../SessionStatsBar';
 import { RUN_STATUS } from './status';
 import type { RetroRunState } from './useRetroRun';
@@ -27,6 +30,10 @@ export default function RetroRunOutput({ state }: RetroRunOutputProps) {
   useEffect(() => {
     setTranscriptOpen(false);
   }, [runId]);
+
+  const history = useSessionHistory(
+    transcriptOpen && runId ? retroSessionPath(runId) : null,
+  );
 
   const errorBlock = error ? (
     <p role="alert" data-testid="retro-error" className="text-sm text-[#FF3B3B]">
@@ -69,7 +76,8 @@ export default function RetroRunOutput({ state }: RetroRunOutputProps) {
       </div>
     ) : undefined;
 
-  const expandButton = logBlock ? (
+  const canExpand = logBlock !== null || run.sessionId !== null;
+  const expandButton = canExpand ? (
     <button
       type="button"
       data-testid="retro-expand"
@@ -100,6 +108,20 @@ export default function RetroRunOutput({ state }: RetroRunOutputProps) {
       </div>
     ) : null;
 
+  const transcriptBlock =
+    history.entries.length > 0 ? (
+      <div data-testid="retro-session" className="max-h-96 overflow-auto">
+        <SessionView
+          entries={history.entries}
+          stats={run.stats}
+          showFooter={false}
+          hideInfo
+        />
+      </div>
+    ) : (
+      logBlock
+    );
+
   return (
     <>
       {errorBlock}
@@ -108,7 +130,6 @@ export default function RetroRunOutput({ state }: RetroRunOutputProps) {
         <RunOutcome
           prefix="retro"
           status={status}
-          events={run.events}
           stats={run.stats}
           report={null}
           startedAt={run.created_at}
@@ -120,7 +141,6 @@ export default function RetroRunOutput({ state }: RetroRunOutputProps) {
           <RunOutcome
             prefix="retro"
             status={status}
-            events={run.events}
             stats={run.stats}
             report={null}
             startedAt={run.created_at}
@@ -134,9 +154,9 @@ export default function RetroRunOutput({ state }: RetroRunOutputProps) {
             )}
             cost={run.stats?.cost ?? null}
             costEstimate={run.stats?.costFromProvider !== true}
-            footer={resolveFooter(run.events, run.stats)}
+            footer={resolveFooter([], history.entries, run.stats)}
           />
-          {transcriptOpen && <div className="mt-2">{logBlock}</div>}
+          {transcriptOpen && <div className="mt-2">{transcriptBlock}</div>}
         </>
       )}
     </>

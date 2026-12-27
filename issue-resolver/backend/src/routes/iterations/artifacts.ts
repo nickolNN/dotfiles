@@ -1,3 +1,4 @@
+import { createReadStream } from 'node:fs';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { ResultArtifact } from '../../workspace/paths';
 import {
@@ -7,21 +8,21 @@ import {
   iterationResultDirFor,
 } from '../../workspace/paths';
 import type { Db } from '../../db/client';
-import { readArtifactFrom } from '../../issues/artifacts';
+import { resolveArtifactFrom } from '../../issues/artifacts';
 import type { IterationRunDeps } from '../../workflow/run-iteration.service';
 import { getIssueRow } from '../../issues/queries';
 import { getIterationRow, notFound } from '../params';
 
 const ROUTE_PATH = '/issue-resolver/api/v1/iterations';
 
-type Artifact = Awaited<ReturnType<typeof readArtifactFrom>>;
+type Artifact = Awaited<ReturnType<typeof resolveArtifactFrom>>;
 
 async function readFirst(
   dir: string,
   artifacts: readonly ResultArtifact[],
 ): Promise<Artifact> {
   for (const artifact of artifacts) {
-    const found = await readArtifactFrom(dir, artifact);
+    const found = await resolveArtifactFrom(dir, artifact);
     if (found) return found;
   }
   return null;
@@ -40,7 +41,8 @@ function sendArtifact(
         ? 'inline'
         : `attachment; filename="${artifact.filename}"`,
     )
-    .send(artifact.body);
+    .header('content-length', artifact.size)
+    .send(createReadStream(artifact.path));
 }
 
 export async function iterationArtifactRoutes(

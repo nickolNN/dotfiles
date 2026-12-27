@@ -39,7 +39,6 @@ export function runRpcSession(run: RpcSessionRun): Promise<StepExecutionResult> 
     const { registry, stepRunId, iterationId } = options;
     let statsHandler: (() => void) | undefined;
     const parser = new RpcSessionParser({
-      onStdout: options.onStdout,
       onEvent: (event) => {
         options.onEvent?.(event);
         if (registry && stepRunId) registry.recordEvent(stepRunId, event);
@@ -71,11 +70,9 @@ export function runRpcSession(run: RpcSessionRun): Promise<StepExecutionResult> 
     const finish = (result: StepExecutionResult) => {
       if (settled) return;
       settled = true;
-      parser.flush();
       const finalResult: StepExecutionResult = {
         ...result,
         stdout: parser.stdout(),
-        events: parser.events(),
       };
       cleanup(agentStatusFor(result));
       try {

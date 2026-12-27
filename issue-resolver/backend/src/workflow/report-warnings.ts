@@ -1,6 +1,7 @@
 import { readTextFileOrNull } from '../util/files';
 import { join } from 'node:path';
-import type { SessionEvent } from '@issue-resolver/shared';
+import type { PiLiveEvent } from '@issue-resolver/shared';
+import { asRecord } from '../util/records';
 
 const AUTHORED_REPORT_FILES = ['report.md', 'report.json'] as const;
 
@@ -41,9 +42,10 @@ export function detectModelLeak(issueDir: string, model?: string): string[] {
 const PREVIOUS_REPORT_PATH =
   /(?:[^\s"'`\\]*\/)?(?:reports|\.iteration-results)\/[^\s"'`\\]+\/report\.(?:md|html)/;
 
-export function anchoredPreviousReportPath(event: SessionEvent): string | null {
-  if (event.type !== 'tool_use') return null;
-  const match = PREVIOUS_REPORT_PATH.exec(JSON.stringify(event.args ?? ''));
+export function anchoredPreviousReportPath(event: PiLiveEvent): string | null {
+  if (event.type !== 'tool_execution_start') return null;
+  const args = asRecord(event)?.args;
+  const match = PREVIOUS_REPORT_PATH.exec(JSON.stringify(args ?? ''));
   return match ? match[0] : null;
 }
 

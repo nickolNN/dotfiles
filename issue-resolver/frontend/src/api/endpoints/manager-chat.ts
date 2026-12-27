@@ -16,6 +16,7 @@ export interface ManagerChat {
   status: 'running' | 'success' | 'failed';
   ask_run_id: string;
   model: string | null;
+  sessionId: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -62,6 +63,7 @@ function isManagerChat(value: unknown): value is ManagerChat {
     isOneOf(CHAT_STATUSES, value.status) &&
     isString(value.ask_run_id) &&
     isNullableString(value.model) &&
+    isNullableString(value.sessionId ?? null) &&
     isString(value.created_at) &&
     isString(value.updated_at)
   );
@@ -122,7 +124,10 @@ export async function getManagerChat(
     );
   }
   return {
-    chats: data.chats,
+    chats: data.chats.map((chat) => ({
+      ...chat,
+      sessionId: chat.sessionId ?? null,
+    })),
     active: data.active,
     pending_proposal: isPendingProposal(proposal) ? proposal : null,
   };

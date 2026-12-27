@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import type { SessionEvent, StepRunStatus } from "@issue-resolver/shared";
+import type { PiLiveEvent, StepRunStatus } from "@issue-resolver/shared";
 import { DELETE_TIMEOUT_MS } from "../../api/sse";
 import type { WorkspaceProgressBoard } from "./types";
 
 export function useLiveEvents() {
   const [liveEventsByRun, setLiveEventsByRun] = useState<
-    Record<string, SessionEvent[]>
+    Record<string, PiLiveEvent[]>
   >({});
   const [liveStatusByRun, setLiveStatusByRun] = useState<
     Record<string, StepRunStatus>

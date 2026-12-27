@@ -1,3 +1,4 @@
+import { createReadStream } from 'node:fs';
 import { basename } from 'node:path';
 import type { IssuesContext } from './context';
 import { DEFAULT_WORKSPACE_ROOT } from '../../workspace/paths';
@@ -28,7 +29,8 @@ function sendArtifact(reply: FastifyReply, input: ArtifactReplyInput) {
     .header('x-artifact-source', result.source)
     .header('x-artifact-mtime', result.mtime)
     .headers(artifactWarningHeaders(issueId, workspaceRoot))
-    .send(result.body);
+    .header('content-length', result.size)
+    .send(createReadStream(result.path));
 }
 
 export function registerIssueArtifacts(ctx: IssuesContext): void {

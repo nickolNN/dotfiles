@@ -9,6 +9,7 @@ import {
 } from '@testing-library/react';
 import type { Issue, Iteration, StepRunWithLog } from '@issue-resolver/shared';
 import TaskDetail from './TaskDetail';
+import { ndjsonResponse, piEntryText, piText, stepEventEnvelope } from '../test/pi-fixtures';
 import { POLL_INTERVAL_MS } from './task-detail/useStatusPoll';
 import { TaskStatus, StepRunStatus, SyntheticDevopsContext } from '@issue-resolver/shared';
 
@@ -81,7 +82,7 @@ function makeRunLog(overrides: Partial<StepRunWithLog> = {}): StepRunWithLog {
     updated_at: '2026-10-09T00:01:00.000Z',
     stdout: 'npm ci\ndone',
     stderr: '',
-    events: [{ type: 'text', text: 'собрано' }] as StepRunWithLog['events'],
+    sessionId: null,
     stats: null,
     report: JSON.stringify({ status: 'pass', summary: 'DevOps: 1/1' }),
     screenshotsDir: null,
@@ -113,6 +114,7 @@ function stubFetch(
     devopsRun?: () => Response;
     onDevopsPost?: () => Response;
     issue?: Issue;
+    sessionEntries?: unknown[];
   } = {},
 ) {
   const issue = options.issue ?? makeIssue();
@@ -120,6 +122,9 @@ function stubFetch(
 
   const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
+    if (url.endsWith('/session')) {
+      return Promise.resolve(ndjsonResponse(options.sessionEntries ?? []));
+    }
     if (url.endsWith('/devops/status')) {
       return Promise.resolve(
         options.devopsStatus
@@ -171,16 +176,11 @@ function stubFetch(
   return fetchMock;
 }
 
-function emitDevopsLog(data: string, stream: 'stdout' | 'stderr' = 'stdout') {
+function emitDevopsLog(data: string): void {
   act(() => {
-    FakeEventSource.instances[0]?.emit({
-      type: 'log',
-      issueId: 'issue-1',
-      stepRunId: DEVOPS_SESSION,
-      stream,
-      data,
-      ts: '2026-10-09T00:00:00.000Z',
-    });
+    FakeEventSource.instances[0]?.emit(
+      stepEventEnvelope(DEVOPS_SESSION, piText(data)),
+    );
   });
 }
 
@@ -281,6 +281,7 @@ describe('TaskDetail — DevOps задачи', () => {
     stubFetch({
       devopsStatus: () => jsonResponse({ status: 'success', runId: 'run-1' }),
       devopsRun: () => jsonResponse(makeRunLog()),
+      sessionEntries: [piEntryText('собрано')],
     });
     render(<TaskDetail issueId="issue-1" />);
 
@@ -295,7 +296,7 @@ describe('TaskDetail — DevOps задачи', () => {
   it('без событий сессии модалка показывает сохранённый stdout', async () => {
     stubFetch({
       devopsStatus: () => jsonResponse({ status: 'success', runId: 'run-1' }),
-      devopsRun: () => jsonResponse(makeRunLog({ events: [] })),
+      devopsRun: () => jsonResponse(makeRunLog({ sessionId: null })),
     });
     render(<TaskDetail issueId="issue-1" />);
 

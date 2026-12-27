@@ -1,14 +1,26 @@
 import { messageOf } from "../../lib/errors";
-import { useMemo, useState } from "react";
-import { IssueRunKind, RunState, SessionAddress } from "@issue-resolver/shared";
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  IssueRunKind,
+  RunState,
+  SessionAddress,
+  type PiLiveEvent,
+  type PiSessionFileEntry,
+} from "@issue-resolver/shared";
 import {
   askManager,
   getManagerChat,
+  managerChatSessionPath,
   sendManagerUiResponse,
   type ManagerChat,
   type ManagerChatResponse,
 } from "../../api/client";
-import type { SessionEvent } from "../../api/session-events";
+import { useSessionHistory } from "../../hooks/useSessionHistory";
+import {
+  interpretSession,
+  piQuestionOf,
+  splitTurnsByUser,
+} from "../../components/session-view/pi";
 import type { QuestionEvent } from "./types";
 import { useStatusPoll } from "./useStatusPoll";
 
@@ -16,7 +28,7 @@ const PROPOSE_TITLE = "Предложить итерацию";
 
 interface UseManagerChatInput {
   issueId: string;
-  liveEventsByRun: Record<string, SessionEvent[]>;
+  liveEventsByRun: Record<string, PiLiveEvent[]>;
   onIterationCreated?: (iterationId: string) => void;
 }
 
@@ -33,14 +45,41 @@ export function useManagerChat({
   const [asking, setAsking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeAskRunId, setActiveAskRunId] = useState<string | null>(null);
+  const [turnOffset, setTurnOffset] = useState(0);
+  const [askedQuestion, setAskedQuestion] = useState<string | null>(null);
   const [proposeSubmitting, setProposeSubmitting] = useState(false);
   const [answeredIds, setAnsweredIds] = useState<Set<string>>(() => new Set());
+  const [historyVersion, setHistoryVersion] = useState(0);
 
   const askRunId = SessionAddress.forIssueRun(
     issueId,
     IssueRunKind.managerAsk,
   ).toString();
   const askEvents = liveEventsByRun[askRunId] ?? [];
+
+  const history = useSessionHistory(
+    managerChatSessionPath(issueId),
+    historyVersion,
+  );
+  const turnEntries = useMemo<PiSessionFileEntry[][]>(
+    () => splitTurnsByUser(history.entries),
+    [history.entries],
+  );
+
+  const turnEvents = useMemo(
+    () => askEvents.slice(turnOffset),
+    [askEvents, turnOffset],
+  );
+
+  const prevTurnCountRef = useRef(0);
+  const prevActiveRef = useRef(false);
+  useEffect(() => {
+    const grew = chats.length > prevTurnCountRef.current;
+    const settled = prevActiveRef.current && !active;
+    prevTurnCountRef.current = chats.length;
+    prevActiveRef.current = active;
+    if (grew || settled) setHistoryVersion((version) => version + 1);
+  }, [chats.length, active]);
 
   const pollRef = useStatusPoll<ManagerChatResponse>({
     enabled: true,
@@ -56,24 +95,25 @@ export function useManagerChat({
     },
   });
 
-  const streamingAnswer = useMemo(
-    () =>
-      askEvents
-        .filter((event) => event.type === "text")
-        .map((event) => event.text)
-        .join(""),
-    [askEvents],
-  );
+  const streamingAnswer = useMemo(() => {
+    const analyzed = interpretSession({ events: turnEvents });
+    const completed = analyzed.visible
+      .filter((item) => item.type === "text")
+      .map((item) => item.text)
+      .join("");
+    return completed + (analyzed.liveText ?? "");
+  }, [turnEvents]);
 
   const pendingPropose = useMemo<QuestionEvent | null>(() => {
     for (const event of askEvents) {
+      const question = piQuestionOf(event);
       if (
-        event.type === "question" &&
-        event.method === "confirm" &&
-        event.title === PROPOSE_TITLE &&
-        !answeredIds.has(event.id)
+        question &&
+        question.method === "confirm" &&
+        question.title === PROPOSE_TITLE &&
+        !answeredIds.has(question.id)
       ) {
-        return event;
+        return question;
       }
     }
     if (pendingProposal !== null && !answeredIds.has(pendingProposal.id)) {
@@ -91,11 +131,14 @@ export function useManagerChat({
   async function ask(question: string): Promise<boolean> {
     const trimmed = question.trim();
     if (!trimmed || active || asking) return false;
+    const offset = askEvents.length;
     setError(null);
     setAsking(true);
     try {
       const result = await askManager(issueId, trimmed);
       setActiveAskRunId(result.askRunId);
+      setTurnOffset(offset);
+      setAskedQuestion(trimmed);
       setActive(true);
       pollRef.current();
       return true;
@@ -142,6 +185,9 @@ export function useManagerChat({
     error,
     activeAskRunId,
     askRunId,
+    turnEntries,
+    turnEvents,
+    askedQuestion,
     streamingAnswer,
     pendingPropose,
     proposeSubmitting,

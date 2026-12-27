@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { SessionEvent, SSEEvent, StepExecutionResult } from '@issue-resolver/shared';
+import type { PiLiveEvent, SSEEvent, StepExecutionResult } from '@issue-resolver/shared';
 import { FakePiRunner, type PiRunner } from '../src/pi/runner';
 import { RpcPiRunner } from '../src/pi/rpc-runner';
 import {
@@ -122,31 +122,27 @@ describe('FakePiRunner', () => {
     expect(err).toEqual([]);
   });
 
-  it('демо-события сессии: result.events непустой и эмитится в onEvent', async () => {
+  it('демо-события сессии: pi-события эмитятся в onEvent', async () => {
     const runner = new FakePiRunner();
-    const events: SessionEvent[] = [];
+    const events: PiLiveEvent[] = [];
 
-    const result = await runner.run('c', 'p', {
+    await runner.run('c', 'p', {
       onEvent: (event) => events.push(event),
     });
 
-    expect(result.events).toHaveLength(3);
-    expect(result.events?.map((event) => event.type)).toEqual([
-      'text',
-      'tool_use',
-      'tool_result',
+    expect(events.map((event) => event.type)).toEqual([
+      'tool_execution_start',
+      'tool_execution_end',
     ]);
-    expect(events).toEqual(result.events);
-    expect(events[1]).toMatchObject({
-      type: 'tool_use',
+    expect(events[0]).toMatchObject({
+      type: 'tool_execution_start',
       toolName: 'bash',
       args: { command: 'pwd' },
     });
-    expect(events[2]).toMatchObject({
-      type: 'tool_result',
+    expect(events[1]).toMatchObject({
+      type: 'tool_execution_end',
       toolName: 'bash',
       isError: false,
-      resultText: '/workspace',
     });
   });
 

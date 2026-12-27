@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { StepAgentStatus, type StepAgent } from '@issue-resolver/shared';
-import type { SessionEvent } from '../../api/session-events';
-import { getStepAgents } from '../../api/client';
+import { StepAgentStatus, type PiLiveEvent, type StepAgent } from '@issue-resolver/shared';
+import { getStepAgents, agentSessionPath } from '../../api/client';
 import { subscribeToAgentEvents } from '../../api/sse';
+import { useSessionHistory } from '../../hooks/useSessionHistory';
 import { AsyncStateStatus, errorState } from '../../lib/async-state';
 import { formatDuration, useNow } from '../../lib/time';
 import {
@@ -16,7 +16,7 @@ import type { AgentsState, StepAgentTabsProps } from './types';
 
 interface UseStepAgentDataOptions {
   iterationId: string;
-  eventsByAgent?: Record<string, SessionEvent[]>;
+  eventsByAgent?: Record<string, PiLiveEvent[]>;
   refreshKey: number;
   statusPollMs: number;
   emptyRetryMs: number;
@@ -36,7 +36,7 @@ export function useStepAgentData({
   });
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [liveByAgent, setLiveByAgent] = useState<
-    Record<string, SessionEvent[]>
+    Record<string, PiLiveEvent[]>
   >({});
   const [pollTick, setPollTick] = useState(0);
   const loadedIterationRef = useRef<string | null>(null);
@@ -141,6 +141,11 @@ export function useStepAgentData({
   const selected: StepAgent | null =
     agents.find((agent) => agent.id === selectedId) ?? agents[0] ?? null;
 
+  const history = useSessionHistory(
+    selected ? agentSessionPath(iterationId, selected.id) : null,
+    selected?.status === StepAgentStatus.running ? 0 : 1,
+  );
+
   const events = useMemo(() => {
     if (!selected) return [];
     return [
@@ -148,7 +153,6 @@ export function useStepAgentData({
       ...(liveByAgent[selected.id] ?? []),
     ];
   }, [eventsByAgent, liveByAgent, selected]);
-
   const stepTotals = useMemo(
     () => computeStepTotals(agents, now),
     [agents, now],
@@ -170,6 +174,7 @@ export function useStepAgentData({
     selectedId,
     selectAgent: setSelectedId,
     selectedDuration,
+    entries: history.entries,
     events,
     stepTotals,
     stageGroups,

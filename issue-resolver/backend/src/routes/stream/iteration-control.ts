@@ -15,6 +15,8 @@ import {
 import { ITERATIONS_PATH, type StreamDeps } from './contracts';
 import { badRequest, conflict, notFound } from '../params';
 import { nowIso } from '../../db/rows';
+import { findSessionFile } from '../../pi/session-file';
+import { sendSessionNdjson } from '../session-ndjson';
 
 function markIterationAborted(
   db: Db,
@@ -248,6 +250,32 @@ export function registerIterationControls(
         return notFound(reply, 'iteration not found');
       }
       return control.listAgents(request.params.id);
+    },
+  );
+
+  app.get<{ Params: { id: string; agentId: string } }>(
+    `${ITERATIONS_PATH}/:id/agents/:agentId/session`,
+    async (request, reply) => {
+      const iteration = db
+        .select({ issue_id: iterations.issue_id })
+        .from(iterations)
+        .where(eq(iterations.id, request.params.id))
+        .get();
+      if (!iteration) {
+        return notFound(reply, 'iteration not found');
+      }
+      const { agentId } = request.params;
+      const located =
+        (await findSessionFile({
+          issueId: iteration.issue_id,
+          sessionId: agentId,
+        })) ??
+        (await findSessionFile({
+          issueId: iteration.issue_id,
+          stepRunId: agentId,
+        }));
+      if (!located) return notFound(reply, 'session file not found');
+      return sendSessionNdjson(reply, located);
     },
   );
 }

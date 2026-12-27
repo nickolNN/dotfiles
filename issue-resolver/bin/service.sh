@@ -6,9 +6,11 @@ MODE="${IR_MODE:-local}"
 PID_DIR="${IR_PID_DIR:-/tmp}"
 LOG_DIR="${IR_LOG_DIR:-/tmp}"
 BACKEND_PID="$PID_DIR/ir-backend.pid"
+BACKEND_CHILD_PID="$PID_DIR/ir-backend-child.pid"
 FRONTEND_PID="$PID_DIR/ir-frontend.pid"
 BACKEND_LOG="$LOG_DIR/ir-backend.log"
 FRONTEND_LOG="$LOG_DIR/ir-frontend.log"
+BACKEND_MEM_LOG="/tmp/ir-backend.mem.log"
 BACKEND_PORT="${IR_BACKEND_PORT:-8080}"
 FRONTEND_PORT="${IR_FRONTEND_PORT:-5173}"
 
@@ -33,6 +35,29 @@ is_port_open() {
   ' /proc/net/tcp /proc/net/tcp6 2>/dev/null
 }
 
+supervise_backend() {
+  cd "$ROOT/backend" || exit 1
+  export_run_env
+  local delay=1 child='' started uptime code
+  trap 'kill "${child:-}" 2>/dev/null || true; exit 0' TERM INT
+  while true; do
+    started=$SECONDS
+    NODE_OPTIONS="--max-old-space-size=4096 --heapsnapshot-near-heap-limit=1" \
+      PORT="$BACKEND_PORT" npm run start >>"$BACKEND_LOG" 2>&1 &
+    child=$!
+    echo "$child" >"$BACKEND_CHILD_PID"
+    wait "$child"
+    code=$?
+    uptime=$((SECONDS - started))
+    if [ "$uptime" -ge 60 ]; then delay=1; fi
+    printf '=== backend pid %s exited code=%s uptime=%ss — restart in %ss ===\n' \
+      "$child" "$code" "$uptime" "$delay" >>"$BACKEND_LOG"
+    sleep "$delay" &
+    wait $!
+    if [ "$delay" -lt 8 ]; then delay=$((delay * 2)); fi
+  done
+}
+
 start_backend() {
   if is_port_open "$BACKEND_PORT"; then
     echo "backend уже слушает :$BACKEND_PORT — пропускаю."
@@ -44,9 +69,10 @@ start_backend() {
   }
 
   export_run_env
-  PORT="$BACKEND_PORT" nohup npm run start >"$BACKEND_LOG" 2>&1 &
+  : >"$BACKEND_LOG"
+  nohup bash "$ROOT/bin/service.sh" __supervise-backend >>"$BACKEND_LOG" 2>&1 &
   echo $! >"$BACKEND_PID"
-  echo "backend  → :$BACKEND_PORT (pid $(cat "$BACKEND_PID")) [$MODE]"
+  echo "backend  → :$BACKEND_PORT (supervisor pid $(cat "$BACKEND_PID")) [$MODE]"
 }
 
 start_frontend() {
@@ -92,6 +118,7 @@ stop() {
   pkill -f '[v]ite --host 0.0.0.0' 2>/dev/null || true
 
   kill_by_pid "$BACKEND_PID"
+  kill_by_pid "$BACKEND_CHILD_PID"
   pkill -f '[t]sx src/server.ts' 2>/dev/null || true
 
   echo "остановлено (backend :$BACKEND_PORT, frontend :$FRONTEND_PORT)"
@@ -101,7 +128,14 @@ status() {
   printf 'mode: %s\n' "$MODE"
   if is_port_open "$BACKEND_PORT"; then echo "backend  :$BACKEND_PORT — UP"; else echo "backend  :$BACKEND_PORT — down"; fi
   if is_port_open "$FRONTEND_PORT"; then echo "frontend :$FRONTEND_PORT — UP"; else echo "frontend :$FRONTEND_PORT — down"; fi
-  printf 'логи: %s, %s\n' "$BACKEND_LOG" "$FRONTEND_LOG"
+  local sup
+  sup="$(cat "$BACKEND_PID" 2>/dev/null || true)"
+  if [ -n "${sup:-}" ] && kill -0 "$sup" 2>/dev/null; then
+    echo "supervisor: pid $sup — жив (автоперезапуск backend, backoff 1→2→4→8 с)"
+  else
+    echo "supervisor: не запущен"
+  fi
+  printf 'логи: %s, %s, %s\n' "$BACKEND_LOG" "$FRONTEND_LOG" "$BACKEND_MEM_LOG"
 }
 
 case "${1:-}" in
@@ -113,6 +147,7 @@ start)
   echo "логи: $BACKEND_LOG, $FRONTEND_LOG"
   ;;
 stop) stop ;;
+__supervise-backend) supervise_backend ;;
 restart)
   stop
   sleep 1

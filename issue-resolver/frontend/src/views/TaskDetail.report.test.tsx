@@ -11,6 +11,7 @@ import {
 import type { Issue, Iteration } from '@issue-resolver/shared';
 import TaskDetail from './TaskDetail';
 import { TaskStatus } from '@issue-resolver/shared';
+import { ndjsonResponse, piEntryText, piText, piUsage } from '../test/pi-fixtures';
 
 const noArtifact = { present: false, bytes: 0, mtime: null };
 
@@ -109,12 +110,16 @@ function stubFetch(options: {
   reportRun?: unknown;
   controlSnapshot?: unknown;
   managerChat?: { chats: unknown[]; active: boolean };
+  sessionEntries?: unknown[];
 } = {}) {
   const issue = makeIssue();
   const iteration = makeIteration();
 
   const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
+    if (url.endsWith('/session')) {
+      return Promise.resolve(ndjsonResponse(options.sessionEntries ?? []));
+    }
     if (url.endsWith('/report/reembed') && init?.method === 'POST') {
       return Promise.resolve(
         options.onReembed
@@ -193,14 +198,13 @@ function stubFetch(options: {
   return fetchMock;
 }
 
-function emitReportLog(text: string, stream: 'stdout' | 'stderr' = 'stdout') {
+function emitReportLog(text: string): void {
   act(() => {
     FakeEventSource.instances[0].emit({
-      type: 'log',
+      type: 'step_event',
       issueId: 'issue-1',
       stepRunId: 'issue.issue-1.manager',
-      stream,
-      data: text,
+      data: JSON.stringify(piText(text)),
       ts: '2026-10-09T00:00:00.000Z',
     });
   });
@@ -531,30 +535,16 @@ function emitReportStats() {
       type: 'step_event',
       issueId: 'issue-1',
       stepRunId: 'issue.issue-1.manager',
-      stream: 'system',
       data: JSON.stringify({
-        stepRunId: 'issue.issue-1.manager',
-        event: {
-          type: 'stats',
-          stats: {
-            model: 'Claude Sonnet 4',
-            userMessages: 1,
-            assistantMessages: 1,
-            toolCalls: 3,
-            toolResults: 3,
-            totalMessages: 2,
-            tokens: {
-              input: 1000,
-              output: 200,
-              cacheRead: 50,
-              cacheWrite: 10,
-              total: 1260,
-            },
-            cost: 0.01,
-            contextUsage: { tokens: 4200, contextWindow: 10000, percent: 42 },
-            avgTokensPerSecond: 30,
-          },
-        },
+        type: 'message_update',
+        usage: piUsage({
+          input: 1000,
+          output: 200,
+          cacheRead: 50,
+          cacheWrite: 10,
+          totalTokens: 1260,
+        }),
+        assistantMessageEvent: { type: 'start' },
       }),
       ts: '2026-10-09T00:00:00.000Z',
     });
@@ -616,7 +606,7 @@ describe('TaskDetail — исход прогона отчёта', () => {
     updated_at: '2026-10-27T16:01:09.000Z',
     stdout: '',
     stderr: '',
-    events: [{ type: 'text', text: 'строка из сохранённой сессии' }],
+    sessionId: 'issue.issue-1.manager',
     stats: null,
     report: null,
     screenshots_dir: null,
@@ -786,6 +776,7 @@ describe('TaskDetail — исход прогона отчёта', () => {
           artifacts: { md: absent, html: absent },
         }),
       reportRun: makeReportRun(),
+      sessionEntries: [piEntryText('строка из сохранённой сессии')],
     });
     render(<TaskDetail issueId="issue-1" />);
     await screen.findByText('Fix login bug');

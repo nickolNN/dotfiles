@@ -8,7 +8,9 @@ import {
   getLatestDevopsRun,
   getLatestSyntheticDevopsRun,
   getStepRunWithLog,
+  previousDevopsSessionId,
 } from '../../repositories/step-runs.repo';
+import { findSessionFile } from '../../pi/session-file';
 import {
   isDevopsRunActive,
   isWorkspacePreparing,
@@ -112,6 +114,20 @@ export function registerIssueDevops(ctx: IssuesContext): void {
       const withLog = await getStepRunWithLog(db, run.id);
       if (!withLog) {
         return notFound(reply, 'devops run not found');
+      }
+      const workspaceRoot = deps.workspaceRoot;
+      const located = await findSessionFile({
+        issueId: id,
+        sessionId: withLog.sessionId ?? undefined,
+        workspaceRoot,
+      });
+      if (!located) {
+        withLog.sessionId = await previousDevopsSessionId(
+          db,
+          id,
+          run.id,
+          workspaceRoot,
+        );
       }
       return withLog;
     },

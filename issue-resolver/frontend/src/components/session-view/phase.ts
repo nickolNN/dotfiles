@@ -1,15 +1,18 @@
-import type { SessionEvent } from '../../api/session-events';
-import { WorkingPhaseKind, type ToolResultInfo, type WorkingPhase } from './types';
+import { WorkingPhaseKind, type SessionViewItem, type ToolResultInfo, type WorkingPhase } from './types';
 
 export function workingPhase(
-  visible: SessionEvent[],
+  visible: SessionViewItem[],
   resultByCallId: Map<string, ToolResultInfo>,
   liveThinking = false,
   liveText = false,
 ): WorkingPhase {
   if (liveThinking) return { kind: WorkingPhaseKind.thinking };
   if (liveText) return { kind: WorkingPhaseKind.text };
-  const last = visible[visible.length - 1];
+  let lastIndex = visible.length - 1;
+  while (lastIndex >= 0 && visible[lastIndex].type === 'answer_model') {
+    lastIndex -= 1;
+  }
+  const last = visible[lastIndex];
   if (!last) return { kind: WorkingPhaseKind.idle };
   if (last.type === 'tool_use' && !resultByCallId.has(last.toolCallId)) {
     return { kind: WorkingPhaseKind.tool, toolName: last.toolName };

@@ -1,14 +1,16 @@
 import type {
   Issue,
   Iteration,
+  PiLiveEvent,
+  PiSessionFileEntry,
+  SessionQuestionEvent,
   StepRunStatus,
   StepRunWithLog,
   WorkspaceProgressStatus,
 } from "@issue-resolver/shared";
-import type { SessionEvent } from "../../api/session-events";
 import type { AsyncState } from "../../lib/async-state";
 
-export type QuestionEvent = Extract<SessionEvent, { type: "question" }>;
+export type QuestionEvent = SessionQuestionEvent;
 
 export type SendMode = "prompt" | "steer" | "followUp";
 
@@ -56,7 +58,8 @@ export interface StepLogTarget {
   attempt: number;
   status: StepRunStatus;
   active: boolean;
-  events: SessionEvent[];
+  entries: PiSessionFileEntry[];
+  live: PiLiveEvent[];
   stats: StepRunWithLog["stats"];
   stdout: string;
   stderr: string;

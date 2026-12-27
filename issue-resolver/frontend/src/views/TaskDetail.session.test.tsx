@@ -10,6 +10,13 @@ import {
 import type { Issue, Iteration, StepRunWithLog } from '@issue-resolver/shared';
 import TaskDetail from './TaskDetail';
 import { TaskStatus, StepRunStatus } from '@issue-resolver/shared';
+import {
+  ndjsonResponse,
+  piEntryToolResult,
+  piQuestion,
+  piText,
+  stepEventEnvelope,
+} from '../test/pi-fixtures';
 
 function makeIssue(overrides: Partial<Issue> = {}): Issue {
   return {
@@ -41,9 +48,7 @@ function makeIteration(overrides: Partial<Iteration> = {}): Iteration {
   };
 }
 
-function makeStepRun(
-  overrides: Partial<StepRunWithLog> = {},
-): StepRunWithLog {
+function makeStepRun(overrides: Partial<StepRunWithLog> = {}): StepRunWithLog {
   return {
     id: 'run-1',
     issue_id: 'issue-1',
@@ -57,7 +62,7 @@ function makeStepRun(
     updated_at: '2026-10-09T00:00:00.000Z',
     stdout: '',
     stderr: '',
-    events: [],
+    sessionId: null,
     stats: null,
     report: null,
     screenshots_dir: null,
@@ -69,11 +74,14 @@ function jsonResponse(body: unknown): Response {
   return { ok: true, status: 200, json: async () => body } as Response;
 }
 
-function stubFetch(stepRuns: StepRunWithLog[]) {
+function stubFetch(stepRuns: StepRunWithLog[], sessionEntries: unknown[] = []) {
   const issue = makeIssue();
   const iteration = makeIteration();
   const fetchMock = vi.fn((input: RequestInfo | URL) => {
     const url = String(input);
+    if (url.endsWith('/session')) {
+      return Promise.resolve(ndjsonResponse(sessionEntries));
+    }
     if (url.endsWith('/step-runs')) {
       return Promise.resolve(jsonResponse(stepRuns));
     }
@@ -125,25 +133,29 @@ afterEach(() => {
 });
 
 describe('TaskDetail — результат шага', () => {
-  it('карточка рендерит session-события (step-session), report/stdout скрыты', async () => {
+  it('карточка running-шага рендерит live-события (step-session), report/stdout скрыты', async () => {
     stubFetch([
       makeStepRun({
         status: StepRunStatus.running,
         stdout: 'raw-fallback',
         stderr: 'raw-error',
         report: '## Итог\nвсё хорошо',
-        events: [{ type: 'text', text: 'работаю над задачей' }],
       }),
     ]);
 
     render(<TaskDetail issueId="issue-1" />);
     await screen.findByText('Fix login bug');
 
+    act(() => {
+      FakeEventSource.instances[0].emit(
+        stepEventEnvelope('run-1', piText('работаю над задачей'), { iterationId: 'iter-1' }),
+      );
+    });
+
     const session = await screen.findByTestId('step-session');
     expect(session).toHaveTextContent('работаю над задачей');
     expect(screen.queryByTestId('step-report')).toBeNull();
     expect(screen.queryByText('Итог')).toBeNull();
-    expect(screen.queryByText(/result null/)).toBeNull();
     expect(screen.queryByTestId('step-stdout')).toBeNull();
     expect(screen.queryByTestId('step-stderr')).toBeNull();
   });
@@ -166,19 +178,17 @@ describe('TaskDetail — результат шага', () => {
     render(<TaskDetail issueId="issue-1" />);
     await screen.findByText('Fix login bug');
 
-    expect(
-      await screen.findByText('Результат отсутствует.'),
-    ).toBeInTheDocument();
+    expect(await screen.findByText('Результат отсутствует.')).toBeInTheDocument();
     expect(screen.queryByTestId('step-session')).toBeNull();
     expect(screen.queryByTestId('step-summary')).toBeNull();
   });
 
-  it('карточка pending-шага → живой session + inline-вопрос, без «Результат отсутствует.»', async () => {
+  it('карточка pending-шага → живой session + inline-вопрос из store', async () => {
     stubFetch([
       makeStepRun({
         status: StepRunStatus.pending,
         stdout: 'raw-fallback',
-        events: [
+        questions: [
           {
             type: 'question',
             id: 'q-1',
@@ -204,28 +214,15 @@ describe('TaskDetail — результат шага', () => {
     render(<TaskDetail issueId="issue-1" />);
     await screen.findByText('Fix login bug');
 
-    expect(
-      await screen.findByText('Результат отсутствует.'),
-    ).toBeInTheDocument();
+    expect(await screen.findByText('Результат отсутствует.')).toBeInTheDocument();
     expect(screen.queryByTestId('step-session')).toBeNull();
   });
 
-  it('полноэкранный modal показывает SessionView по events', async () => {
-    stubFetch([
-      makeStepRun({
-        stdout: 'raw-fallback',
-        events: [
-          {
-            type: 'tool_result',
-            toolCallId: 'call-1',
-            toolName: 'bash',
-            isError: true,
-            durationMs: 5,
-            resultText: 'boom',
-          },
-        ],
-      }),
-    ]);
+  it('полноэкранный modal грузит историю по expand и показывает SessionView', async () => {
+    stubFetch(
+      [makeStepRun({ stdout: 'raw-fallback' })],
+      [piEntryToolResult('call-1', 'bash', 'boom', true)],
+    );
 
     render(<TaskDetail issueId="issue-1" />);
     await screen.findByText('Fix login bug');
@@ -233,11 +230,8 @@ describe('TaskDetail — результат шага', () => {
     fireEvent.click(await screen.findByTestId('step-expand'));
 
     const modal = within(screen.getByTestId('step-log-modal'));
-    expect(modal.getByTestId('modal-session')).toBeInTheDocument();
-    expect(modal.getByTestId('tool-result-bash')).toHaveAttribute(
-      'data-error',
-      'true',
-    );
+    expect(await modal.findByTestId('modal-session')).toBeInTheDocument();
+    expect(await modal.findByTestId('tool-result-bash')).toHaveAttribute('data-error', 'true');
     expect(modal.queryByTestId('modal-stdout')).toBeNull();
   });
 
@@ -249,18 +243,9 @@ describe('TaskDetail — результат шага', () => {
     fireEvent.click(await screen.findByTestId('step-expand'));
 
     act(() => {
-      FakeEventSource.instances[0].emit({
-        type: 'step_event',
-        issueId: 'issue-1',
-        iterationId: 'iter-1',
-        stepRunId: 'run-1',
-        stream: 'system',
-        data: JSON.stringify({
-          stepRunId: 'run-1',
-          event: { type: 'text', text: 'живой ответ агента' },
-        }),
-        ts: '2026-10-09T00:00:00.000Z',
-      });
+      FakeEventSource.instances[0].emit(
+        stepEventEnvelope('run-1', piText('живой ответ агента'), { iterationId: 'iter-1' }),
+      );
     });
 
     const modal = within(screen.getByTestId('step-log-modal'));
@@ -275,18 +260,9 @@ describe('TaskDetail — результат шага', () => {
     await screen.findByText('Fix login bug');
 
     act(() => {
-      FakeEventSource.instances[0].emit({
-        type: 'step_event',
-        issueId: 'issue-1',
-        iterationId: 'iter-1',
-        stepRunId: 'run-unknown',
-        stream: 'system',
-        data: JSON.stringify({
-          stepRunId: 'run-unknown',
-          event: { type: 'text', text: 'чужая сессия' },
-        }),
-        ts: '2026-10-09T00:00:00.000Z',
-      });
+      FakeEventSource.instances[0].emit(
+        stepEventEnvelope('run-unknown', piText('чужая сессия'), { iterationId: 'iter-1' }),
+      );
     });
 
     const session = await screen.findByTestId('step-session');

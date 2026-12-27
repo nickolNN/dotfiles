@@ -14,12 +14,10 @@ import {
   appendStepRunEvent,
   createStepRun,
   listStepRunsByIssue,
-  previousDevopsEvents,
   updateStepRun,
 } from '../repositories/step-runs.repo';
 import type { Db } from '../db/client';
 import type { WorkingRepository } from '../git/checkout';
-import { capSessionEvents } from '../pi/session-events-cap';
 import { startAgentSession } from '../pi/agent-session';
 import type { AgentSession } from '../pi/agent-session';
 import type { StepSessionRegistry } from '../pi/session-registry';
@@ -194,12 +192,6 @@ export async function finishDevopsSession(
   handle.session.stop();
 
   const snapshot = handle.session.snapshot();
-  let events = capSessionEvents(snapshot.events);
-  if (events.length === 0 && input.status === StepRunStatus.success) {
-    events = capSessionEvents(
-      previousDevopsEvents(db, input.issueId, handle.stepRunId),
-    );
-  }
   await persistStepRunResult(db, handle.stepRunId, {
     label: 'devops',
     status: input.status,
@@ -213,7 +205,7 @@ export async function finishDevopsSession(
     },
     stdout: snapshot.stdout,
     stderr: snapshot.stderr,
-    events,
+    notices: snapshot.notices,
     stats: input.stats ?? snapshot.stats,
   });
 

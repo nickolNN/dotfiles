@@ -1,5 +1,4 @@
 import ModelThinkingSelect from "../../components/ModelThinkingSelect";
-import type { SessionEvent } from "../../api/session-events";
 import type { ChatDraftApi } from "./chat-drafts";
 import { CYCLE_MODEL_ID, inputClass } from "./constants";
 import type { StepLogIteration, StepLogTarget } from "./types";
@@ -180,22 +179,27 @@ export default function AgentComposer({
                     </select>
                   )}
                   {(() => {
-                    let queueEvent: SessionEvent | undefined;
-                    for (
-                      let i = target.events.length - 1;
-                      i >= 0;
-                      i -= 1
-                    ) {
-                      if (target.events[i].type === "queue") {
-                        queueEvent = target.events[i];
+                    let steering: string[] = [];
+                    let followUp: string[] = [];
+                    let found = false;
+                    for (let i = target.live.length - 1; i >= 0; i -= 1) {
+                      const event = target.live[i];
+                      if (
+                        event.type === "queue_update" &&
+                        Array.isArray(event.steering) &&
+                        Array.isArray(event.followUp)
+                      ) {
+                        steering = event.steering.filter(
+                          (item): item is string => typeof item === "string",
+                        );
+                        followUp = event.followUp.filter(
+                          (item): item is string => typeof item === "string",
+                        );
+                        found = true;
                         break;
                       }
                     }
-                    if (!queueEvent || queueEvent.type !== "queue")
-                      return null;
-                    const steering: string[] = queueEvent.steering ?? [];
-                    const followUp: string[] = queueEvent.followUp ?? [];
-                    if (steering.length === 0 && followUp.length === 0)
+                    if (!found || (steering.length === 0 && followUp.length === 0))
                       return null;
                     return (
                       <span

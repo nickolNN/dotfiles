@@ -23,6 +23,7 @@ export default function StepAgentTabs({
     selectedId,
     selectAgent,
     selectedDuration,
+    entries,
     events,
     stepTotals,
     stageGroups,
@@ -85,6 +86,7 @@ export default function StepAgentTabs({
 
             <div data-testid="step-agent-session" data-agent-id={selected.id}>
               <LiveSessionCard
+                entries={entries}
                 events={events}
                 stats={selectedStats}
                 running={selected.status === StepAgentStatus.running}

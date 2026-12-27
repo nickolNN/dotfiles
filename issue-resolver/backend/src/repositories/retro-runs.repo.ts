@@ -4,14 +4,12 @@ import {
   RetroRunStatus,
   type RetroRun,
   type RetroRunWithLog,
-  type SessionEvent,
   type SessionStats,
   type ThinkingLevel,
 } from '@issue-resolver/shared';
 
 import { desc, eq } from 'drizzle-orm';
 import type { Db } from '../db/client';
-import { capSessionEvents } from '../pi/session-events-cap';
 import { nowIso } from '../db/rows';
 import { retroRuns } from '../db/schema';
 
@@ -36,7 +34,6 @@ export interface UpdateRetroRunPatch {
   error?: string | null;
   stdout?: string;
   stderr?: string;
-  events?: SessionEvent[];
   stats?: SessionStats | null;
 }
 
@@ -91,7 +88,6 @@ export function updateRetroRun(
   if (patch.error !== undefined) values.error = patch.error;
   if (patch.stdout !== undefined) values.stdout = patch.stdout;
   if (patch.stderr !== undefined) values.stderr = patch.stderr;
-  if (patch.events !== undefined) values.events = patch.events;
   if (patch.stats !== undefined) {
     values.stats = patch.stats ? JSON.stringify(patch.stats) : null;
   }
@@ -113,7 +109,7 @@ export function getRetroRunWithLog(
     ...toRun(row),
     stdout: row.stdout,
     stderr: row.stderr,
-    events: capSessionEvents(row.events ?? []),
+    sessionId: row.id,
     stats: parseSessionStats(row.stats),
   };
 }

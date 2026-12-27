@@ -1,17 +1,86 @@
-import type { DelegationProgress, SessionStats } from '@issue-resolver/shared';
-import type { SessionEvent } from '../../api/session-events';
+import type {
+  CompactionReason,
+  DelegationProgress,
+  PiLiveEvent,
+  PiSessionFileEntry,
+  RetryKind,
+  SessionNoticeLevel,
+  SessionNoticeReason,
+  SessionQuestion,
+  SessionStats,
+  SummarizationRetrySource,
+} from '@issue-resolver/shared';
 
-export type QuestionEvent = Extract<SessionEvent, { type: 'question' }>;
+export type SessionViewItem =
+  | { type: 'text'; text: string }
+  | { type: 'thinking'; thinking: string }
+  | ({ type: 'question' } & SessionQuestion)
+  | { type: 'tool_use'; toolCallId: string; toolName: string; args: unknown }
+  | {
+      type: 'tool_result';
+      toolCallId: string;
+      toolName: string;
+      isError: boolean;
+      durationMs: number | null;
+      resultText: string;
+    }
+  | { type: 'compaction_start'; reason: CompactionReason }
+  | {
+      type: 'compaction_end';
+      reason: CompactionReason;
+      summary: string | null;
+      aborted: boolean;
+      willRetry: boolean;
+      errorMessage: string | null;
+      tokensBefore: number | null;
+      estimatedTokensAfter: number | null;
+    }
+  | {
+      type: 'retry_start';
+      kind: RetryKind;
+      attempt: number | null;
+      maxAttempts: number | null;
+      delayMs: number | null;
+      errorMessage: string | null;
+      source: SummarizationRetrySource | null;
+      reason: CompactionReason | null;
+    }
+  | {
+      type: 'retry_end';
+      kind: RetryKind;
+      success: boolean | null;
+      attempt: number | null;
+      finalError: string | null;
+    }
+  | {
+      type: 'notice';
+      level: SessionNoticeLevel;
+      message: string;
+      reason?: SessionNoticeReason;
+    }
+  | { type: 'extension_error'; message: string }
+  | {
+      type: 'answer_model';
+      model: string | null;
+      responseModel: string | null;
+      thinkingLevel: string | null;
+      providerThinkingLevel: string | null;
+    };
+
+export type QuestionEvent = Extract<SessionViewItem, { type: 'question' }>;
 export type CompactionEvent = Extract<
-  SessionEvent,
+  SessionViewItem,
   { type: 'compaction_start' | 'compaction_end' }
 >;
 export type RetryEvent = Extract<
-  SessionEvent,
+  SessionViewItem,
   { type: 'retry_start' | 'retry_end' }
 >;
-export type NoticeEvent = Extract<SessionEvent, { type: 'notice' }>;
-export type AnswerModelEvent = Extract<SessionEvent, { type: 'answer_model' }>;
+export type NoticeEvent = Extract<SessionViewItem, { type: 'notice' }>;
+export type AnswerModelEvent = Extract<
+  SessionViewItem,
+  { type: 'answer_model' }
+>;
 
 export const ToolStatus = Object.freeze({
   running: 'running',
@@ -35,8 +104,12 @@ export type WorkingPhase =
   | { kind: typeof WorkingPhaseKind.text }
   | { kind: typeof WorkingPhaseKind.idle };
 
-export interface SessionViewProps {
-  events: SessionEvent[];
+export interface SessionSources {
+  entries?: readonly PiSessionFileEntry[];
+  events?: readonly PiLiveEvent[];
+}
+
+export interface SessionViewProps extends SessionSources {
   stats?: SessionStats | null;
   emptyMessage?: string;
   running?: boolean;
@@ -75,7 +148,7 @@ export interface ToolResultInfo {
 }
 
 export interface AnalyzedEvents {
-  visible: SessionEvent[];
+  visible: SessionViewItem[];
   partialByCallId: Map<string, string>;
   delegationByCallId: Map<string, DelegationProgress>;
   resultByCallId: Map<string, ToolResultInfo>;

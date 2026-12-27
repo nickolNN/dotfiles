@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { StepRunStatus, TaskStatus, isIterationActive } from "@issue-resolver/shared";
-import type { Iteration } from "@issue-resolver/shared";
-import { sessionEventsOf, type SessionEvent } from "../../api/session-events";
+import type { Iteration, PiLiveEvent } from "@issue-resolver/shared";
 import { formatDateTime, formatRelativeTime } from "@issue-resolver/shared";
 import IssueFilesList from "../../components/IssueFilesList";
 import type { IssueFile } from "@issue-resolver/shared";
@@ -31,7 +30,7 @@ export interface IterationFiles {
 
 export interface StepLive {
   statusByRun: Record<string, StepRunStatus>;
-  eventsByRun: Record<string, SessionEvent[]>;
+  eventsByRun: Record<string, PiLiveEvent[]>;
   now: number;
   refreshTick: number;
 }
@@ -245,10 +244,7 @@ export default function IterationCard({
                 <StepRunLog
                   key={run.id}
                   run={run}
-                  events={[
-                    ...sessionEventsOf(run),
-                    ...(live.eventsByRun[run.id] ?? []),
-                  ]}
+                  events={live.eventsByRun[run.id] ?? []}
                   status={statusOf(run, live.statusByRun)}
                   now={live.now}
                   agentsIteration={agentsIteration}

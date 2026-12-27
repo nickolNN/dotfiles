@@ -175,7 +175,10 @@ describe('runRetroSession — один maintenance-прогон', () => {
     const { runner, calls } = fakeRunner((_prompt, options) => {
       options.onStdout?.('stdout line\n');
       options.onStderr?.('stderr line\n');
-      options.onEvent?.({ type: 'text', text: 'думаю' });
+      options.onEvent?.({
+        type: 'message_update',
+        assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: 'думаю' },
+      });
       writeFileSync(retroReportPath(run.id), '# Отчёт\n');
       return okResult();
     });
@@ -194,7 +197,7 @@ describe('runRetroSession — один maintenance-прогон', () => {
     expect(stored?.status).toBe('success');
     expect(stored?.stdout).toContain('stdout line');
     expect(stored?.stderr).toContain('stderr line');
-    expect(stored?.events.map((event) => event.type)).toContain('text');
+    expect(stored?.sessionId).toBe(run.id);
 
     expect(calls[0]?.options.model).toBe('qwen-test');
     expect(calls[0]?.options.cwd).toBe(dir);

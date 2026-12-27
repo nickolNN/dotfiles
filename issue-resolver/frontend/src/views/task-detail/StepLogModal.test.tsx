@@ -2,22 +2,21 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render } from '@testing-library/react';
 import { createRef } from 'react';
 import { StepRunStatus } from '@issue-resolver/shared';
-import type { SessionEvent } from '../../api/session-events';
-import { analyzeEvents } from '../../components/session-view/analyze';
+import type { PiLiveEvent } from '@issue-resolver/shared';
+import { interpretSession } from '../../components/session-view/pi';
+import { piText } from '../../test/pi-fixtures';
 import StepLogModal from './StepLogModal';
 import type { ChatDraftApi } from './chat-drafts';
 import type { StepLogIteration, StepLogTarget } from './types';
 import type { useAgentChat } from './useAgentChat';
 
-vi.mock('../../components/session-view/analyze', async (importOriginal) => {
+vi.mock('../../components/session-view/pi', async (importOriginal) => {
   const actual =
-    await importOriginal<
-      typeof import('../../components/session-view/analyze')
-    >();
-  return { ...actual, analyzeEvents: vi.fn(actual.analyzeEvents) };
+    await importOriginal<typeof import('../../components/session-view/pi')>();
+  return { ...actual, interpretSession: vi.fn(actual.interpretSession) };
 });
 
-const EVENTS: SessionEvent[] = [{ type: 'text', text: 'строка лога' }];
+const LIVE: PiLiveEvent[] = [piText('строка лога')];
 
 function makeTarget(): StepLogTarget {
   return {
@@ -25,7 +24,8 @@ function makeTarget(): StepLogTarget {
     attempt: 1,
     status: StepRunStatus.success,
     active: false,
-    events: EVENTS,
+    entries: [],
+    live: LIVE,
     stats: null,
     stdout: '',
     stderr: '',
@@ -58,8 +58,8 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-describe('StepLogModal — мемоизация analyzeEvents', () => {
-  it('повторный рендер с тем же массивом событий не зовёт analyzeEvents снова', () => {
+describe('StepLogModal — мемоизация interpretSession', () => {
+  it('повторный рендер с теми же массивами не зовёт interpretSession снова', () => {
     const target = makeTarget();
     const props = {
       target,
@@ -71,13 +71,13 @@ describe('StepLogModal — мемоизация analyzeEvents', () => {
       onScroll: vi.fn(),
     };
     const { rerender } = render(<StepLogModal {...props} />);
-    const callsAfterMount = vi.mocked(analyzeEvents).mock.calls.length;
+    const callsAfterMount = vi.mocked(interpretSession).mock.calls.length;
     expect(callsAfterMount).toBeGreaterThan(0);
 
     rerender(
       <StepLogModal {...props} target={{ ...target, title: 'Другой заголовок' }} />,
     );
 
-    expect(vi.mocked(analyzeEvents).mock.calls.length).toBe(callsAfterMount);
+    expect(vi.mocked(interpretSession).mock.calls.length).toBe(callsAfterMount);
   });
 });

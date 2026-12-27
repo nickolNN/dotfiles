@@ -185,7 +185,6 @@ function seedStepRun(
     attempt: number;
     context: string;
     status: StepRunStatus;
-    events?: number;
   },
 ): string {
   const id = randomUUID();
@@ -199,12 +198,6 @@ function seedStepRun(
       status: input.status,
       context: input.context,
       feedback: null,
-      events: input.events
-        ? Array.from({ length: input.events }, (_unused, index) => ({
-            type: 'text' as const,
-            text: `x${index}`.padEnd(256, 'x'),
-          }))
-        : [],
       created_at: NOW,
       updated_at: NOW,
     })
@@ -934,7 +927,7 @@ describe('номер попытки и ширина чтения step_runs', () 
     });
   });
 
-  it('списочные чтения step_runs в apply больше не тянут events', async () => {
+  it('списочные чтения step_runs в apply используют count и не тянут transcript', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'ir-apply-trace-'));
     const root = mkdtempSync(join(tmpdir(), 'ir-apply-'));
     roots.push(root);
@@ -950,7 +943,6 @@ describe('номер попытки и ширина чтения step_runs', () 
       attempt: 1,
       context: SyntheticDevopsContext.repos_edited,
       status: StepRunStatus.pending,
-      events: 400,
     });
     const git = new FakeGitService();
     git.failNextWith(new Error('clone refused'));
@@ -965,9 +957,6 @@ describe('номер попытки и ширина чтения step_runs', () 
     expect(listSelects.length).toBeGreaterThan(0);
     expect(listSelects.some((statement) => /count\(/i.test(statement))).toBe(
       true,
-    );
-    expect(listSelects.filter((statement) => /"events"/.test(statement))).toEqual(
-      [],
     );
 
     const closed = db

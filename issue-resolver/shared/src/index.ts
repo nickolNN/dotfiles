@@ -1,4 +1,5 @@
 export * from './types';
+export * from './types/pi-session';
 export * from './status';
 export * from './session-freshness';
 export * from './session-address';

@@ -3,10 +3,10 @@ import { RunState } from "@issue-resolver/shared";
 import type {
   Issue,
   ModelDescriptor,
+  PiLiveEvent,
   WorkspaceFile,
 } from "@issue-resolver/shared";
 import { API_BASE } from "../../api/client";
-import type { SessionEvent } from "../../api/session-events";
 import ModelThinkingSelect, { fullModelId } from "../../components/ModelThinkingSelect";
 import RunOutcome from "../../components/RunOutcome";
 import RunStatsLine from "../../components/RunStatsLine";
@@ -30,7 +30,7 @@ export interface ReportSectionProps {
   resultReady: boolean;
   report: ReturnType<typeof useReportState>;
   actions: ReportSectionActions;
-  liveEventsByRun: Record<string, SessionEvent[]>;
+  liveEventsByRun: Record<string, PiLiveEvent[]>;
   onIterationCreated: (iterationId: string) => void;
 }
 
@@ -123,7 +123,7 @@ export default function ReportSection({
     reportDuration,
     reportError,
     reportRunLog,
-    reportModalEvents,
+    reportLive,
     reportOutcomeStatus,
     reportModel,
     reportThinkingLevel,
@@ -160,7 +160,7 @@ export default function ReportSection({
               </span>
             )}
           </span>
-          {reportModalEvents.length > 0 && (
+          {(reportLive.length > 0 || reportRunLog?.sessionId != null) && (
             <button
               type="button"
               data-testid="report-expand"
@@ -311,7 +311,7 @@ export default function ReportSection({
           <RunOutcome
             prefix="report"
             status={reportOutcomeStatus}
-            events={reportModalEvents}
+            events={reportLive}
             stats={reportRunLog?.stats ?? null}
             report={reportCardReport}
             startedAt={reportStartedAt ?? reportRunLog?.created_at}
@@ -324,7 +324,8 @@ export default function ReportSection({
           cost={reportRunLog?.stats?.cost ?? null}
           costEstimate={reportRunLog?.stats?.costFromProvider !== true}
           footer={resolveFooter(
-            reportModalEvents,
+            reportLive,
+            undefined,
             reportRunLog?.stats ?? null,
           )}
         />

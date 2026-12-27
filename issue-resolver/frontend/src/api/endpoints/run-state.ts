@@ -5,7 +5,7 @@ import {
   type StepRunWithLog,
 } from '@issue-resolver/shared';
 import { isNullableString } from '../guards';
-import { isSessionEvent, isSessionStats } from '../sse/guards';
+import { isSessionStats } from '../sse/guards';
 import { requestJson } from './http';
 
 export const RUN_STATES: ReadonlySet<string> = new Set(Object.values(RunState));
@@ -31,7 +31,7 @@ function isStepRunWithLog(
     typeof value.updated_at === 'string' &&
     typeof value.stdout === 'string' &&
     typeof value.stderr === 'string' &&
-    Array.isArray(value.events) &&
+    isNullableString(value.sessionId ?? null) &&
     (value.stats === undefined ||
       value.stats === null ||
       isSessionStats(value.stats)) &&
@@ -54,10 +54,10 @@ export async function readStepRun(
   return {
     ...payload,
     stats: payload.stats ?? null,
+    sessionId: payload.sessionId ?? null,
     iteration_id: payload.iteration_id ?? null,
     feedback: payload.feedback ?? null,
     report: payload.report ?? null,
     screenshots_dir: payload.screenshots_dir ?? null,
-    events: payload.events.filter(isSessionEvent),
   };
 }

@@ -57,6 +57,20 @@
 - "Verified live" means observed on the user's surface (his page, his open
   session). Tests and logs prove code, not his screen; report them as such.
 
+## Reuse first
+
+Before creating a component, service, or other module, walk the chain and stop
+at the first hit:
+
+1. An existing one fits the job — use it as is.
+2. A near one fits — extend its interface or behaviour minimally and use it;
+   extending a live component is cheaper than building and maintaining a twin.
+3. Nothing fits, or the project is too young to hold it — create new.
+
+The search is the work: grep the project's components/services and neighbouring
+folders before writing a new file. When a copy of what you are about to build
+already exists, reuse it or consolidate onto it — one implementation per job.
+
 ## Internet & browser tools
 
 - Two regimes, by the address the tool points at. **Local work**:

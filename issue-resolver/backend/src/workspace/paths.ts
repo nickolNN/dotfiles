@@ -1,4 +1,19 @@
+import { join } from 'node:path';
+
 export const DEFAULT_WORKSPACE_ROOT = '/workspaces';
+
+export const DEFAULT_LOCAL_WORKSPACE_ROOT =
+  '/home/agent/workspace/.issue-resolver/workspaces';
+
+export function localWorkspaceRootFromEnv(env: NodeJS.ProcessEnv): string {
+  if (env.ISSUE_RESOLVER_WORKSPACE_ROOT) {
+    return env.ISSUE_RESOLVER_WORKSPACE_ROOT;
+  }
+  if (env.ISSUE_RESOLVER_DATA_DIR) {
+    return join(env.ISSUE_RESOLVER_DATA_DIR, 'workspaces');
+  }
+  return DEFAULT_LOCAL_WORKSPACE_ROOT;
+}
 
 const CONTAINER_WORKSPACE_ROOT = '/workspaces';
 

@@ -3,7 +3,7 @@ import { subscribeToGlobalStream } from '../api/sse';
 import {
   agentKeyOf,
   applyIssueRunning,
-  applySessionEvent,
+  applyPiEvent,
   isRunningStatus,
   totalStreams,
   type LiveStreams,
@@ -26,7 +26,7 @@ export function useLiveStreamsTotal(): number {
       onStepEvent: (payload, raw) => {
         const issueId = raw.issueId;
         if (!issueId) return;
-        state = applySessionEvent(
+        state = applyPiEvent(
           state,
           issueId,
           agentKeyOf(payload.stepRunId, payload.agentId),

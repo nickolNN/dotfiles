@@ -1,5 +1,5 @@
 import { StepAgentRole } from '@issue-resolver/shared';
-import type { SessionCost, SessionEvent, SessionStats } from '@issue-resolver/shared';
+import type { SessionCost, SessionStats, SessionUsageEvent } from '@issue-resolver/shared';
 import { describe, expect, it } from 'vitest';
 import {
   buildAgentStats,
@@ -43,7 +43,7 @@ const cost = (total: number, fromProvider?: boolean): SessionCost => ({
 const usageEvent = (
   total: number,
   spent: SessionCost | null,
-): Extract<SessionEvent, { type: 'usage' }> => ({
+): SessionUsageEvent => ({
   type: 'usage',
   usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, total },
   cost: spent,

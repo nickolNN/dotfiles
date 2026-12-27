@@ -12,6 +12,8 @@ import {
 } from './column-migrations';
 import { STEP_RUN_UNIQUE_INDEXES } from './ddl';
 import { migrateReportStepToManager } from './report-manager-migration';
+import { migrateStepRunSessions } from '../pi/session-migrate';
+import { localWorkspaceRootFromEnv } from '../workspace/paths';
 
 function columnsOf(sqlite: Database.Database, table: string): Set<string> {
   return new Set(
@@ -142,6 +144,48 @@ FROM step_runs s LEFT JOIN iterations i ON i.id = s.iteration_id`);
   }
 }
 
+const EVENTS_COLUMNS = [
+  { table: 'step_runs', drop: 'ALTER TABLE step_runs DROP COLUMN events' },
+  {
+    table: 'step_outputs',
+    drop: 'ALTER TABLE step_outputs DROP COLUMN events',
+  },
+  {
+    table: 'manager_chats',
+    drop: 'ALTER TABLE manager_chats DROP COLUMN events',
+  },
+  { table: 'retro_runs', drop: 'ALTER TABLE retro_runs DROP COLUMN events' },
+] as const;
+
+function convertAndDropSessionEvents(sqlite: Database.Database): void {
+  const pending = EVENTS_COLUMNS.filter(({ table }) =>
+    columnsOf(sqlite, table).has('events'),
+  );
+  if (pending.length === 0) return;
+  const report = migrateStepRunSessions(sqlite, {
+    write: true,
+    workspaceRoot: localWorkspaceRootFromEnv(process.env),
+  });
+  if (report.migrated > 0) {
+    console.log(
+      'session events migration: migrated %d, skipped %d, bytes %d',
+      report.migrated,
+      report.skippedExisting + report.skippedEmpty,
+      report.bytesWritten,
+    );
+  }
+  if (report.errors.length > 0) {
+    console.error(
+      'session events migration: %d rows failed to convert, their blobs are dropped',
+      report.errors.length,
+      report.errors,
+    );
+  }
+  for (const { drop } of pending) {
+    sqlite.exec(drop);
+  }
+}
+
 export function runMigrations(sqlite: Database.Database): void {
   applyColumnMigrations(sqlite, 'iterations', ITERATION_COLUMNS);
   applyColumnMigrations(sqlite, 'issues', ISSUE_COLUMNS);
@@ -156,4 +200,5 @@ export function runMigrations(sqlite: Database.Database): void {
   applyColumnMigrations(sqlite, 'step_outputs', STEP_OUTPUT_COLUMNS);
   applyColumnMigrations(sqlite, 'repositories', REPOSITORY_COLUMNS);
   migrateReportStepToManager(sqlite);
+  convertAndDropSessionEvents(sqlite);
 }

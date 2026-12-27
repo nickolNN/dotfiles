@@ -2,7 +2,7 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { ExecutionPlan, Iteration, PipelineStep, SessionEvent, SessionStats, SSEEvent, StepExecutionResult, StepOutput, StepReportFinding, StepRun } from '@issue-resolver/shared';
+import type { ExecutionPlan, Iteration, PipelineStep, PiLiveEvent, SessionNoticeEvent, SessionQuestionEvent, SessionStats, SSEEvent, StepExecutionResult, StepOutput, StepReportFinding, StepRun } from '@issue-resolver/shared';
 import {
   MAX_PIPELINE_ATTEMPTS,
   MAX_SELF_RETRIES,
@@ -32,11 +32,14 @@ const NOW = '2026-01-01T00:00:00.000Z';
 
 class InMemoryStepRunStore implements StepRunStore {
   readonly runs: StepRun[] = [];
-  readonly outputs: StepOutput[] = [];
-  readonly persistedEvents = new Map<string, SessionEvent[]>();
+  readonly outputs: (StepOutput & { notices: SessionNoticeEvent[] })[] = [];
+  readonly persistedEvents = new Map<string, (SessionQuestionEvent | SessionNoticeEvent)[]>();
   private seq = 0;
 
-  async appendStepRunEvent(id: string, event: SessionEvent): Promise<void> {
+  async appendStepRunEvent(
+    id: string,
+    event: SessionQuestionEvent | SessionNoticeEvent,
+  ): Promise<void> {
     const events = this.persistedEvents.get(id) ?? [];
     events.push(event);
     this.persistedEvents.set(id, events);
@@ -83,17 +86,17 @@ class InMemoryStepRunStore implements StepRunStore {
     screenshotsDir?: string;
     stdout?: string;
     stderr?: string;
-    events?: SessionEvent[];
+    notices?: SessionNoticeEvent[];
     stats?: SessionStats | null;
   }): Promise<StepOutput> {
-    const output: StepOutput = {
+    const output: StepOutput & { notices: SessionNoticeEvent[] } = {
       id: `out-${++this.seq}`,
       step_run_id: input.stepRunId,
       report: input.report,
       screenshots_dir: input.screenshotsDir ?? null,
       stdout: input.stdout ?? '',
       stderr: input.stderr ?? '',
-      events: input.events ?? [],
+      notices: input.notices ?? [],
       stats: input.stats ?? null,
       created_at: NOW,
       updated_at: NOW,
@@ -259,11 +262,10 @@ const enqueueSelfRetries = (
   }
 };
 
-const errorNotices = (events: SSEEvent[]): SessionEvent[] =>
+const errorNotices = (events: SSEEvent[]): SessionNoticeEvent[] =>
   events
     .filter((event) => event.type === 'step_event')
-    .map((event) => JSON.parse(event.data) as { event: SessionEvent })
-    .map((payload) => payload.event)
+    .map((event) => JSON.parse(event.data) as SessionNoticeEvent)
     .filter((event) => event.type === 'notice' && event.level === 'error');
 
 describe('runIteration — один шаг', () => {
@@ -484,61 +486,61 @@ describe('runIteration — один шаг', () => {
     expect(store.outputs[1].stdout).toBe('');
   });
 
-  it('events прокидываются в createStepOutput и живьём в step_event', async () => {
+  it('pi-события пробрасываются живьём в step_event, блоб не пишется', async () => {
     const { deps, store, pi } = makeDeps();
-    const sessionEvents: SessionEvent[] = [
-      { type: 'text', text: 'hi' },
-      { type: 'thinking', thinking: 'размышляю над задачей' },
+    const sessionEvents: PiLiveEvent[] = [
       {
-        type: 'tool_use',
+        type: 'message_update',
+        assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: 'hi' },
+      },
+      {
+        type: 'tool_execution_start',
         toolCallId: 'c1',
         toolName: 'bash',
         args: { command: 'pwd' },
       },
     ];
-    pi.enqueue({
-      step: 'resolve',
-      exitCode: 0,
-      report: { status: StepReportStatus.pass, summary: 'ok' },
-      stdout: 'hi',
-      stderr: '',
-      events: sessionEvents,
-    });
+    pi.enqueue(
+      {
+        step: 'resolve',
+        exitCode: 0,
+        report: { status: StepReportStatus.pass, summary: 'ok' },
+        stdout: 'hi',
+        stderr: '',
+      },
+      sessionEvents,
+    );
 
     const seen: SSEEvent[] = [];
     deps.sse.subscribe('iter-1', (event) => seen.push(event));
 
     await runIteration(deps, makeInput(['resolve']));
 
-    expect(store.outputs[0].events).toEqual(sessionEvents);
+    expect(store.outputs[0]).not.toHaveProperty('events');
     const stepEvents = seen.filter((event) => event.type === 'step_event');
-    expect(stepEvents).toHaveLength(3);
+    expect(stepEvents).toHaveLength(2);
     expect(stepEvents[0].stepRunId).toBe(store.runs[0].id);
-    expect(JSON.parse(stepEvents[0].data)).toEqual({
-      stepRunId: store.runs[0].id,
-      event: sessionEvents[0],
-    });
-    expect(JSON.parse(stepEvents[1].data).event).toEqual({
-      type: 'thinking',
-      thinking: 'размышляю над задачей',
-    });
+    expect(JSON.parse(stepEvents[0].data)).toEqual(sessionEvents[0]);
+    expect(JSON.parse(stepEvents[1].data)).toEqual(sessionEvents[1]);
   });
 
   it('вопрос агента → question, ответ → running (хук статуса задачи)', async () => {
     const { deps, pi } = makeDeps();
     const statuses: Array<'question' | 'running'> = [];
     deps.onQuestionStatus = (status) => statuses.push(status);
-    pi.enqueue({
-      step: 'resolve',
-      exitCode: 0,
-      report: { status: StepReportStatus.pass, summary: 'ok' },
-      stdout: '',
-      stderr: '',
-      events: [
-        { type: 'question', id: 'q1', method: 'select', title: 'Выбор?' },
+    pi.enqueue(
+      {
+        step: 'resolve',
+        exitCode: 0,
+        report: { status: StepReportStatus.pass, summary: 'ok' },
+        stdout: '',
+        stderr: '',
+      },
+      [
+        { type: 'extension_ui_request', id: 'q1', method: 'select', title: 'Выбор?' },
         { type: 'question_answered', questionId: 'q1', answer: 'A' },
       ],
-    });
+    );
 
     await runIteration(deps, makeInput(['resolve']));
 
@@ -1544,8 +1546,8 @@ describe('runIteration — pr-шаг (git commit/push + MR)', () => {
     );
     expect(prRun?.status).toBe('success');
     expect(
-      prOutput?.events?.some(
-        (event) => event.type === 'notice' && event.level === 'warning',
+      prOutput?.notices.some(
+        (notice) => notice.level === 'warning',
       ),
     ).toBe(true);
   });
@@ -1596,11 +1598,10 @@ describe('runIteration — pr-шаг (git commit/push + MR)', () => {
     expect(persisted?.pr_error).toContain('MR');
     expect(persisted?.pr_error).toContain('mr api 403');
     expect(
-      prOutput?.events?.some(
-        (event) =>
-          event.type === 'notice' &&
-          event.level === 'error' &&
-          event.message.includes('mr api 403'),
+      prOutput?.notices.some(
+        (notice) =>
+          notice.level === 'error' &&
+          notice.message.includes('mr api 403'),
       ),
     ).toBe(true);
     expect(
@@ -2084,14 +2085,14 @@ describe('runIteration — resolve как комната (multi-agent)', () => {
     for (const event of tagged) {
       perAgent.set(event.agentId ?? '', (perAgent.get(event.agentId ?? '') ?? 0) + 1);
     }
-    expect(perAgent.get(`run.${resolveRunId}.s1.w0`)).toBe(3);
-    expect(perAgent.get(`run.${resolveRunId}.s1.w1`)).toBe(3);
-    expect(perAgent.get(resolveRunId)).toBe(3);
-    expect(
-      JSON.parse(tagged[0].data) as { agentId?: string },
-    ).toMatchObject({
-      stepRunId: resolveRunId,
-      agentId: `run.${resolveRunId}.s1.w0`,
+    expect(perAgent.get(`run.${resolveRunId}.s1.w0`)).toBe(2);
+    expect(perAgent.get(`run.${resolveRunId}.s1.w1`)).toBe(2);
+    expect(perAgent.get(resolveRunId)).toBe(2);
+    expect(tagged[0].stepRunId).toBe(resolveRunId);
+    expect(tagged[0].agentId).toBe(`run.${resolveRunId}.s1.w0`);
+    expect(JSON.parse(tagged[0].data)).toMatchObject({
+      type: 'tool_execution_start',
+      toolName: 'bash',
     });
   });
 

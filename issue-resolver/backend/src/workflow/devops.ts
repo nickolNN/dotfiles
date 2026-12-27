@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PipelineStep } from '@issue-resolver/shared';
-import type { SessionEvent, SessionStats, ThinkingLevel } from '@issue-resolver/shared';
+import type { PiLiveEvent, SessionStats, ThinkingLevel } from '@issue-resolver/shared';
 import { childRosterDirFor, stepChildAllow } from '../pi/child-agents';
 import type { PiRunner } from '../pi/runner';
 import { PORT_RANGE_LABEL } from '../port-allocator';
@@ -61,7 +61,7 @@ export interface PiDevOpsAgentOptions {
   promptPath?: string;
   onStdout?: (chunk: string) => void;
   onStderr?: (chunk: string) => void;
-  onEvent?: (event: SessionEvent) => void;
+  onEvent?: (event: PiLiveEvent) => void;
 }
 
 export function renderDevOpsPrompt(

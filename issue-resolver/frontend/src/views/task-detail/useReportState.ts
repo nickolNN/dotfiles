@@ -1,5 +1,5 @@
 import { messageOf } from "../../lib/errors";
-import { useMemo, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import {
   IssueRunKind,
   RunState,
@@ -16,10 +16,7 @@ import {
   runManagerAgent,
   type ReportStatus,
 } from "../../api/client";
-import {
-  sessionEventsOf,
-  type SessionEvent,
-} from "../../api/session-events";
+import type { PiLiveEvent } from "@issue-resolver/shared";
 import { REPORT_POLL_FAILURES, REPORT_STALE_MS } from "./constants";
 import { formatStepDuration, stepDurationMs } from "./format";
 import {
@@ -31,7 +28,7 @@ import { useNow } from "../../lib/time";
 
 interface UseReportStateInput {
   issueId: string | null | undefined;
-  liveEventsByRun: Record<string, SessionEvent[]>;
+  liveEventsByRun: Record<string, PiLiveEvent[]>;
   stepsActive: boolean;
   onArtifactsChange: () => void;
 }
@@ -120,20 +117,7 @@ export function useReportState({
     reportStatusInfo?.artifacts?.html.present ?? false;
   const reportMdAvailable = reportStatusInfo?.artifacts?.md.present ?? false;
   const reportStartedAt = reportStatusInfo?.startedAt;
-  const reportModalEvents = useMemo(() => {
-    const seen = new Set<string>();
-    const merged: SessionEvent[] = [];
-    for (const event of [
-      ...(reportRunLog ? sessionEventsOf(reportRunLog) : []),
-      ...reportEvents,
-    ]) {
-      const key = JSON.stringify(event);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      merged.push(event);
-    }
-    return merged;
-  }, [reportRunLog, reportEvents]);
+  const reportLive = reportEvents;
 
   const now = useNow(stepsActive || reportPhase === RunState.running);
 
@@ -278,7 +262,7 @@ export function useReportState({
     reportHtmlAvailable,
     reportMdAvailable,
     reportStartedAt,
-    reportModalEvents,
+    reportLive,
     reportCardReport,
     reportOutcomeStatus,
     reportDuration,

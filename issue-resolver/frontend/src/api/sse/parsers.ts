@@ -1,7 +1,7 @@
 import { IssueDeletingPhase, StepRunStatus } from '@issue-resolver/shared';
 import type { SSEEvent } from '@issue-resolver/shared';
 import { isNumber, isOneOf, isRecord, isString } from '../guards';
-import { isSessionEvent, parseSessionEvent } from './guards';
+import { parsePiLiveEvent } from './guards';
 import type {
   AgentEventPayload,
   ContainerStatsPayload,
@@ -38,12 +38,9 @@ export function parseStepEventPayload(data: string): StepEventPayload | null {
   const stepRunId = isString(record.stepRunId) ? record.stepRunId : undefined;
   const agentId = isString(record.agentId) ? record.agentId : undefined;
 
-  if (isSessionEvent(record.event)) {
-    return { stepRunId, agentId, event: record.event };
-  }
-
-  if (isSessionEvent(record)) {
-    return { stepRunId, agentId, event: record };
+  const event = parsePiLiveEvent(record);
+  if (event) {
+    return { stepRunId, agentId, event };
   }
 
   return null;
@@ -122,7 +119,7 @@ export function parseAgentEventPayload(
   const agentId = isString(record.agentId) ? record.agentId : undefined;
   const stepRunId = isString(record.stepRunId) ? record.stepRunId : undefined;
 
-  const event = parseSessionEvent(record.event) ?? parseSessionEvent(record);
+  const event = parsePiLiveEvent(record);
   if (event) {
     return { stepRunId, agentId, event };
   }

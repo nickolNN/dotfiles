@@ -10,12 +10,13 @@ import {
 import type {
   IssueFile,
   ModelDescriptor,
+  PiLiveEvent,
+  PiSessionFileEntry,
   SavedRepo,
   SessionModelInfo,
   StepRunWithLog,
 } from '@issue-resolver/shared';
 import { isRecord } from '../../api/guards';
-import type { SessionEvent } from '../../api/session-events';
 import type { RepoRowData } from '../../components/RepoRow';
 import type { BranchReloadReport } from '../../components/issue-form/useIssueRepositories';
 import {
@@ -91,17 +92,40 @@ function toolPathOf(args: unknown): string | null {
   return typeof path === 'string' && path.length > 0 ? path : null;
 }
 
-export function stepChangedFiles(events: SessionEvent[]): string[] {
+export function stepChangedFiles(
+  events: readonly PiLiveEvent[],
+  entries?: readonly PiSessionFileEntry[],
+): string[] {
   const seen = new Set<string>();
   const files: string[] = [];
-  for (const event of events) {
-    if (event.type !== 'tool_use') continue;
-    if (!FILE_CHANGING_TOOLS.has(event.toolName)) continue;
-    const path = toolPathOf(event.args);
-    if (path === null || path.endsWith(HARNESS_RESULT_FILE)) continue;
-    if (seen.has(path)) continue;
+  const consider = (toolName: string, args: unknown): void => {
+    if (!FILE_CHANGING_TOOLS.has(toolName)) return;
+    const path = toolPathOf(args);
+    if (path === null || path.endsWith(HARNESS_RESULT_FILE)) return;
+    if (seen.has(path)) return;
     seen.add(path);
     files.push(path);
+  };
+  for (const entry of entries ?? []) {
+    if (!isRecord(entry) || entry.type !== 'message' || !isRecord(entry.message)) {
+      continue;
+    }
+    const message = entry.message;
+    if (message.role !== 'assistant' || !Array.isArray(message.content)) continue;
+    for (const block of message.content) {
+      if (isRecord(block) && block.type === 'toolCall' && typeof block.name === 'string') {
+        consider(block.name, block.arguments);
+      }
+    }
+  }
+  for (const event of events) {
+    if (
+      isRecord(event) &&
+      event.type === 'tool_execution_start' &&
+      typeof event.toolName === 'string'
+    ) {
+      consider(event.toolName, event.args);
+    }
   }
   return files;
 }

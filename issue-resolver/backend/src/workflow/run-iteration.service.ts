@@ -46,7 +46,6 @@ export {
   type RunManagerAgentInput,
 } from './manager-run';
 export {
-  finalAssistantText,
   isManagerAskActive,
   markManagerAskActive,
   runManagerAskAgent,

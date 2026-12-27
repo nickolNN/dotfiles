@@ -1,10 +1,9 @@
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { RetroRunStatus } from '@issue-resolver/shared';
-import type { SessionEvent, SessionStats } from '@issue-resolver/shared';
+import type { PiLiveEvent, SessionStats } from '@issue-resolver/shared';
 import { getRetroRun, updateRetroRun } from '../repositories/retro-runs.repo';
 import type { PiRunOptions } from '../pi/runner';
-import { capSessionEvents } from '../pi/session-events-cap';
 import { stepExcludeTools } from '../pi/tool-policy';
 import { markRetroRunActive, markRetroRunDone } from './active-runs';
 import {
@@ -49,7 +48,6 @@ function runOptionsFor(
   sink: {
     appendStdout: (chunk: string) => void;
     appendStderr: (chunk: string) => void;
-    appendEvent: (event: SessionEvent) => void;
   },
 ): PiRunOptions {
   const model = deps.model;
@@ -72,7 +70,6 @@ function runOptionsFor(
       publishLog(deps, runId, SSEStream.stderr, chunk);
     },
     onEvent: (event) => {
-      sink.appendEvent(event);
       publishSessionEvent(deps, runId, event);
     },
   };
@@ -93,7 +90,6 @@ export async function runRetroSession(
 
   let stdout = '';
   let stderr = '';
-  const events: SessionEvent[] = [];
   let stats: SessionStats | null = null;
 
   try {
@@ -105,9 +101,6 @@ export async function runRetroSession(
       },
       appendStderr: (chunk) => {
         stderr += chunk;
-      },
-      appendEvent: (event) => {
-        events.push(event);
       },
     });
     const result = await deps.pi.run(RETRO_SCOPE_ID, prompt, runOptions);
@@ -128,7 +121,6 @@ export async function runRetroSession(
       ),
       stdout,
       stderr: finalStderr,
-      events: capSessionEvents(events),
       stats,
     });
   } catch (error) {
@@ -137,7 +129,6 @@ export async function runRetroSession(
       error: messageOf(error),
       stdout,
       stderr,
-      events: capSessionEvents(events),
       stats,
     });
   } finally {

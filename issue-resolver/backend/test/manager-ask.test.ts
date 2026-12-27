@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PipelineStep } from '@issue-resolver/shared';
-import type { SessionEvent, StepExecutionResult } from '@issue-resolver/shared';
+import type { PiLiveEvent, StepExecutionResult } from '@issue-resolver/shared';
 import { createDb } from '../src/db/client';
 import type { Db } from '../src/db/client';
 import { issues } from '../src/db/schema';
@@ -17,7 +17,6 @@ import {
   getManagerChat,
 } from '../src/repositories/manager-chats.repo';
 import {
-  finalAssistantText,
   isManagerAskActive,
   markManagerAskActive,
   PENDING_PROPOSAL_TTL_MS,
@@ -36,34 +35,45 @@ afterEach(() => {
   while (cleanups.length > 0) cleanups.pop()?.();
 });
 
-function askResult(events: SessionEvent[], exitCode = 0): StepExecutionResult {
+function askResult(exitCode = 0): StepExecutionResult {
   return {
     step: PipelineStep.manager,
     exitCode,
     report: null,
     stdout: '',
     stderr: '',
-    events,
   };
 }
 
-const text = (value: string): SessionEvent => ({ type: 'text', text: value });
+const answerEnd = (value: string): PiLiveEvent => ({
+  type: 'message_end',
+  message: {
+    role: 'assistant',
+    stopReason: 'stop',
+    content: [{ type: 'text', text: value }],
+  },
+});
 
-const toolUse: SessionEvent = {
-  type: 'tool_use',
-  toolCallId: 't1',
-  toolName: 'bash',
-  args: { command: 'ls' },
+const toolCallEnd: PiLiveEvent = {
+  type: 'message_end',
+  message: {
+    role: 'assistant',
+    stopReason: 'toolUse',
+    content: [{ type: 'toolCall', id: 't1', name: 'bash', arguments: { command: 'ls' } }],
+  },
 };
 
-const toolResult: SessionEvent = {
-  type: 'tool_result',
-  toolCallId: 't1',
-  toolName: 'bash',
-  isError: false,
-  durationMs: 5,
-  resultText: 'ok',
-};
+const confirmRequest = (
+  id: string,
+  title: string,
+  message: string,
+): PiLiveEvent => ({
+  type: 'extension_ui_request',
+  id,
+  method: 'confirm',
+  title,
+  message,
+});
 
 function makeEnv(): {
   db: Db;
@@ -127,41 +137,18 @@ async function runAskWithProposal(
 ): Promise<RunManagerAskInput> {
   const input = await makeInput(env);
   env.pi.enqueue(
-    askResult([
-      {
-        type: 'question',
-        id: questionId,
-        method: 'confirm',
-        title: PROPOSE_ITERATION_TITLE,
-        message: context,
-      },
-    ]),
+    askResult(),
+    [confirmRequest(questionId, PROPOSE_ITERATION_TITLE, context)],
   );
   await runManagerAskAgent(env.deps, input);
   return input;
 }
 
-describe('finalAssistantText', () => {
-  it('joins all text events when there are no tool events', () => {
-    expect(finalAssistantText([text('раз'), text('два')])).toBe('раз\nдва');
-  });
-
-  it('keeps only the text after the last tool event', () => {
-    const events = [text('рано'), toolUse, toolResult, text('Итог: да'), text('хвост')];
-    expect(finalAssistantText(events)).toBe('Итог: да\nхвост');
-  });
-
-  it('returns empty for no events and for tools without trailing text', () => {
-    expect(finalAssistantText([])).toBe('');
-    expect(finalAssistantText([text('рано'), toolUse, toolResult])).toBe('');
-  });
-});
-
 describe('runManagerAskAgent', () => {
   it('spawns an ask run with read/bash plus the manager tools, managerAsk and the task-manager skill', async () => {
     const env = makeEnv();
     const input = await makeInput(env);
-    env.pi.enqueue(askResult([text('Ответ')]));
+    env.pi.enqueue(askResult(), [answerEnd('Ответ')]);
 
     await runManagerAskAgent(env.deps, input);
 
@@ -181,11 +168,12 @@ describe('runManagerAskAgent', () => {
     expect(isManagerAskActive(env.issueId)).toBe(false);
   });
 
-  it('finishes the chat row with the trailing text answer on success', async () => {
+  it('finishes the chat row with the last assistant answer (no tool call after it)', async () => {
     const env = makeEnv();
     const input = await makeInput(env);
     env.pi.enqueue(
-      askResult([text('черновик'), toolUse, toolResult, text('Итог: всё работает')]),
+      askResult(),
+      [toolCallEnd, answerEnd('Итог: всё работает')],
     );
 
     await runManagerAskAgent(env.deps, input);
@@ -195,10 +183,21 @@ describe('runManagerAskAgent', () => {
     expect(chat?.answer).toBe('Итог: всё работает');
   });
 
+  it('an assistant message that ends on a tool call is not the answer', async () => {
+    const env = makeEnv();
+    const input = await makeInput(env);
+    env.pi.enqueue(askResult(), [answerEnd('рано'), toolCallEnd]);
+
+    await runManagerAskAgent(env.deps, input);
+
+    const chat = await getManagerChat(env.db, input.chatId);
+    expect(chat?.answer).toBe('(менеджер не ответил)');
+  });
+
   it('falls back to the no-answer placeholder when the agent stayed silent', async () => {
     const env = makeEnv();
     const input = await makeInput(env);
-    env.pi.enqueue(askResult([]));
+    env.pi.enqueue(askResult(), []);
 
     await runManagerAskAgent(env.deps, input);
 
@@ -210,7 +209,7 @@ describe('runManagerAskAgent', () => {
   it('marks the chat failed on a non-zero exit code', async () => {
     const env = makeEnv();
     const input = await makeInput(env);
-    env.pi.enqueue(askResult([text('обрыв')], 1));
+    env.pi.enqueue(askResult(1), [answerEnd('обрыв')]);
 
     await runManagerAskAgent(env.deps, input);
 
@@ -257,7 +256,7 @@ describe('runManagerAskAgent', () => {
     const env = makeEnv();
     const input1 = await makeInput(env, 'Первый?');
     const input2 = await makeInput(env, 'Второй?');
-    env.pi.enqueue(askResult([text('Итог: один')]));
+    env.pi.enqueue(askResult(), [answerEnd('Итог: один')]);
 
     const first = runManagerAskAgent(env.deps, input1);
     const second = runManagerAskAgent(env.deps, input2);
@@ -278,16 +277,11 @@ describe('runManagerAskAgent', () => {
     const input = await makeInput(env);
     const questionId = `q-${randomUUID()}`;
     env.pi.enqueue(
-      askResult([
-        {
-          type: 'question',
-          id: questionId,
-          method: 'confirm',
-          title: PROPOSE_ITERATION_TITLE,
-          message: 'Доработать X',
-        },
-        text('Предложил итерацию'),
-      ]),
+      askResult(),
+      [
+        confirmRequest(questionId, PROPOSE_ITERATION_TITLE, 'Доработать X'),
+        answerEnd('Предложил итерацию'),
+      ],
     );
 
     await runManagerAskAgent(env.deps, input);
@@ -306,15 +300,8 @@ describe('runManagerAskAgent', () => {
     const input = await makeInput(env);
     const questionId = `q-${randomUUID()}`;
     env.pi.enqueue(
-      askResult([
-        {
-          type: 'question',
-          id: questionId,
-          method: 'confirm',
-          title: 'Другой вопрос',
-          message: 'не предложение',
-        },
-      ]),
+      askResult(),
+      [confirmRequest(questionId, 'Другой вопрос', 'не предложение')],
     );
 
     await runManagerAskAgent(env.deps, input);

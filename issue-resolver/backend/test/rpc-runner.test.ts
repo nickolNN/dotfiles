@@ -1,8 +1,9 @@
 import type { ChildProcess } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import type { SessionEvent } from '@issue-resolver/shared';
+import type { PiLiveEvent } from '@issue-resolver/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RpcPiRunner } from '../src/pi/rpc-runner';
+import { isUsageSignal } from '../src/pi/session-signals';
 import {
   InMemoryStepSessionRegistry,
   iterationTarget,
@@ -95,7 +96,6 @@ describe('RpcPiRunner — статистика сессии', () => {
     const result = await promise;
     expect(result.stats).toEqual(STATS);
     expect(result.exitCode).toBe(0);
-    expect(result.events?.at(-1)).toEqual({ type: 'stats', stats: STATS });
     expect(commands(child).at(-1)).toEqual({ type: 'exit' });
     expect(child.kills).toContain('SIGTERM');
   });
@@ -179,7 +179,7 @@ describe('RpcPiRunner — статистика сессии', () => {
   it('stats-событие уходит в onEvent во время сессии', async () => {
     const child = makeFakeChild();
     spawnMock.mockReturnValue(child as unknown as ChildProcess);
-    const events: SessionEvent[] = [];
+    const events: PiLiveEvent[] = [];
 
     const runner = new RpcPiRunner('resolve', 'local');
     const promise = runner.run('container-1', 'prompt', {
@@ -233,7 +233,7 @@ describe('RpcPiRunner — статистика сессии', () => {
     emit(child, { type: 'response', command: 'get_session_stats', success: true, data: {} });
 
     const result = await promise;
-    expect(events).toEqual(['thinking_update', 'thinking', 'stats']);
+    expect(events).toEqual(['message_update', 'message_update', 'stats']);
     expect(chunks).toEqual([]);
     expect(result.stdout).toBe('');
     expect(result.stats?.userMessages).toBe(0);
@@ -265,12 +265,14 @@ describe('RpcPiRunner — статистика сессии', () => {
     const child = makeFakeChild();
     spawnMock.mockReturnValue(child as unknown as ChildProcess);
     const registry = new InMemoryStepSessionRegistry();
+    const events: PiLiveEvent[] = [];
 
     const runner = new RpcPiRunner('resolve', 'local');
     const promise = runner.run('container-1', 'prompt', {
       registry,
       stepRunId: 'run-1',
       iterationId: 'iter-1',
+      onEvent: (event) => events.push(event),
     });
 
     expect(registry.respond('run-1', { id: 'ui-1', value: 'да' })).toBe(true);
@@ -289,7 +291,7 @@ describe('RpcPiRunner — статистика сессии', () => {
     });
     const result = await promise;
     expect(result.stats).toEqual(STATS);
-    expect(result.events).toContainEqual({
+    expect(events).toContainEqual({
       type: 'question_answered',
       questionId: 'ui-1',
       answer: 'да',
@@ -300,20 +302,22 @@ describe('RpcPiRunner — статистика сессии', () => {
     const child = makeFakeChild();
     spawnMock.mockReturnValue(child as unknown as ChildProcess);
     const registry = new InMemoryStepSessionRegistry();
+    const events: PiLiveEvent[] = [];
 
     const runner = new RpcPiRunner('resolve', 'local');
     const promise = runner.run('container-1', 'prompt', {
       registry,
       stepRunId: 'run-2',
       iterationId: 'iter-2',
+      onEvent: (event) => events.push(event),
     });
 
     expect(registry.respond('run-2', { id: 'ui-2', confirmed: true })).toBe(
       true,
     );
     settle(child);
-    const result = await promise;
-    expect(result.events).toContainEqual({
+    await promise;
+    expect(events).toContainEqual({
       type: 'question_answered',
       questionId: 'ui-2',
       answer: 'Да',
@@ -616,7 +620,7 @@ describe('RpcPiRunner — скорость генерации', () => {
     vi.setSystemTime(0);
     const child = makeFakeChild();
     spawnMock.mockReturnValue(child as unknown as ChildProcess);
-    const events: SessionEvent[] = [];
+    const events: PiLiveEvent[] = [];
 
     const runner = new RpcPiRunner('resolve', 'local');
     const promise = runner.run('container-1', 'prompt', {
@@ -627,17 +631,14 @@ describe('RpcPiRunner — скорость генерации', () => {
     vi.setSystemTime(1000);
     emit(child, { type: 'message_update', usage: { output: 30, totalTokens: 40 } });
 
-    const usage = events.filter(
-      (event): event is Extract<SessionEvent, { type: 'usage' }> =>
-        event.type === 'usage',
-    );
+    const usage = events.filter(isUsageSignal);
     expect(usage.at(-1)).toMatchObject({
       speed: { tokensPerSecond: 20, avgTokensPerSecond: 30 },
     });
 
     settle(child);
-    const result = await promise;
-    expect(result.events?.some((event) => event.type === 'usage')).toBe(true);
+    await promise;
+    expect(events.some(isUsageSignal)).toBe(true);
   });
 });
 describe('RpcPiRunner — идентификатор сессии (--session-id)', () => {

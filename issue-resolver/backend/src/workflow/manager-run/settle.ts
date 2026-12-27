@@ -1,15 +1,14 @@
 import { join } from 'node:path';
 import {
   FindingSeverity,
+  SessionNoticeReason,
   StepReportStatus,
   StepRunStatus,
 } from '@issue-resolver/shared';
 import type {
   ChangeClass,
-  SessionEvent,
   StepReport,
 } from '@issue-resolver/shared';
-import { capSessionEvents } from '../../pi/session-events-cap';
 import { reportArtifactsPresent } from '../report-archive';
 import { rebuildReportPage } from '../report-page';
 import { REPORT_MD_FILE } from '../report-render';
@@ -132,9 +131,8 @@ export async function settleManagerRun(
   }
 
   const snapshot = session.snapshot();
-  const truncated = snapshot.events.some(
-    (event: SessionEvent) =>
-      event.type === 'notice' && event.message.includes('лимитом вывода'),
+  const truncated = snapshot.notices.some(
+    (notice) => notice.reason === SessionNoticeReason.max_tokens,
   );
   await persistStepRunResult(deps.db, stepRunId, {
     label: 'manager',
@@ -148,7 +146,7 @@ export async function settleManagerRun(
     ),
     stdout: snapshot.stdout,
     stderr: snapshot.stderr,
-    events: capSessionEvents(snapshot.events),
+    notices: snapshot.notices,
     stats: snapshot.stats,
     report: stepReportFor(state, input.hostDir),
   });

@@ -15,6 +15,7 @@ import {
   iterations,
   repositories as repositoriesTable,
   stepOutputs,
+  stepQuestions,
   stepRuns,
 } from '../src/db/schema';
 import {
@@ -267,17 +268,19 @@ describe('runIssueIteration — прямой вызов', () => {
       });
     });
 
-    pi.enqueue({
-      step: 'resolve',
-      exitCode: 0,
-      report: { status: StepReportStatus.pass, summary: 'ok' },
-      stdout: '',
-      stderr: '',
-      events: [
-        { type: 'question', id: 'q1', method: 'select', title: 'Выбор?' },
+    pi.enqueue(
+      {
+        step: 'resolve',
+        exitCode: 0,
+        report: { status: StepReportStatus.pass, summary: 'ok' },
+        stdout: '',
+        stderr: '',
+      },
+      [
+        { type: 'extension_ui_request', id: 'q1', method: 'select', title: 'Выбор?' },
         { type: 'question_answered', questionId: 'q1', answer: 'A' },
       ],
-    });
+    );
 
     await runIssueIteration(db, deps, {
       issue: { id: issueId, title: 'Wiring задача', pipelineSteps: ['resolve'] },
@@ -304,10 +307,13 @@ describe('runIssueIteration — прямой вызов', () => {
       .from(stepRuns)
       .where(eq(stepRuns.iteration_id, iteration.id))
       .get();
-    expect(run?.events).toEqual([
-      { type: 'question', id: 'q1', method: 'select', title: 'Выбор?' },
-      { type: 'question_answered', questionId: 'q1', answer: 'A' },
-    ]);
+    expect(run?.id).toBeTruthy();
+    const questions = db
+      .select()
+      .from(stepQuestions)
+      .where(eq(stepQuestions.step_run_id, run?.id ?? ''))
+      .all();
+    expect(questions.map((row) => row.question_id)).toEqual(['q1']);
   });
 
   it('refine: description и jiraText из workspace-файла попадают в промпт', async () => {

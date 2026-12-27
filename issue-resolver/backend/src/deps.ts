@@ -17,7 +17,10 @@ import {
   LEGACY_DEVOPS_TIMEOUT_ENV,
   resolveDevOpsTimeoutMs,
 } from './workflow/timeout';
-import { DEFAULT_WORKSPACE_ROOT } from './workspace/paths';
+import {
+  DEFAULT_WORKSPACE_ROOT,
+  localWorkspaceRootFromEnv,
+} from './workspace/paths';
 
 const DEFAULT_DOCKER_SOCKET = '/var/run/docker.sock';
 
@@ -65,9 +68,6 @@ export function devOpsFactoryFor(
       onEvent,
     });
 }
-
-const DEFAULT_LOCAL_WORKSPACE_ROOT =
-  '/home/agent/workspace/.issue-resolver/workspaces';
 
 export function buildDepsFromEnv(env: NodeJS.ProcessEnv): AppDeps {
   if (env.ISSUE_RESOLVER_USE_REAL === '1') {
@@ -121,11 +121,7 @@ export function buildDepsFromEnv(env: NodeJS.ProcessEnv): AppDeps {
     devopsFactory: devOpsFactoryFor(pi, devopsTimeoutMs),
     modelSource: modelSourceFromEnv(env),
     devopsTimeoutMs,
-    workspaceRoot:
-      env.ISSUE_RESOLVER_WORKSPACE_ROOT ||
-      (env.ISSUE_RESOLVER_DATA_DIR
-        ? join(env.ISSUE_RESOLVER_DATA_DIR, 'workspaces')
-        : DEFAULT_LOCAL_WORKSPACE_ROOT),
+    workspaceRoot: localWorkspaceRootFromEnv(env),
     local: true,
   };
 }

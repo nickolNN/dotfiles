@@ -42,10 +42,25 @@ describe('getManagerChat — защита полей ответа', () => {
     const result = await getManagerChat('issue-1');
 
     expect(result).toEqual({
-      chats: [CHAT],
+      chats: [{ ...CHAT, sessionId: null }],
       active: true,
       pending_proposal: PROPOSAL,
     });
+  });
+
+  it('sessionId сохраняется, отсутствующий нормализуется в null', async () => {
+    stubBody({
+      chats: [
+        { ...CHAT, sessionId: 'issue.issue-1.manager-ask' },
+        { ...CHAT, id: 'chat-2' },
+      ],
+      active: false,
+    });
+
+    const result = await getManagerChat('issue-1');
+
+    expect(result.chats[0].sessionId).toBe('issue.issue-1.manager-ask');
+    expect(result.chats[1].sessionId).toBeNull();
   });
 
   it('pending_proposal отсутствует → null', async () => {
@@ -74,6 +89,10 @@ describe('getManagerChat — защита полей ответа', () => {
     [
       'чат с неизвестным статусом',
       { chats: [{ ...CHAT, status: 'idle' }], active: false },
+    ],
+    [
+      'чат с sessionId не строкой',
+      { chats: [{ ...CHAT, sessionId: 42 }], active: false },
     ],
     ['active не boolean', { chats: [], active: 'yes' }],
     [

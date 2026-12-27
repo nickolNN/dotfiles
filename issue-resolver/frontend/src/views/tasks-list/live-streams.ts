@@ -3,9 +3,9 @@ import {
   numberOrNull,
   DelegatedChildStatus,
 } from '@issue-resolver/shared';
-import type { DelegationProgress } from '@issue-resolver/shared';
+import type { DelegationProgress, PiLiveEvent, ToolUsage } from '@issue-resolver/shared';
 import { isRecord } from '../../api/guards';
-import type { SessionEvent } from '../../api/session-events';
+import { piToolResultText, subagentDelegation } from '../../components/session-view/pi';
 
 export interface AgentActivity {
   /** Tool the agent is blocked in; null means the agent is generating. */
@@ -165,25 +165,61 @@ export function clearDelegated(
   return next;
 }
 
-export function applySessionEvent(
+export function nestedToolUsageOf(
+  result: unknown,
+): { usage: ToolUsage | null; malformed: boolean } {
+  if (!isRecord(result) || !isRecord(result.usage)) {
+    return { usage: null, malformed: false };
+  }
+  const usage = result.usage;
+  const input = numberOrNull(usage.input);
+  const output = numberOrNull(usage.output);
+  if (input === null && output === null) return { usage: null, malformed: false };
+  const counter = (value: unknown): number | null =>
+    value === undefined ? 0 : numberOrNull(value);
+  const cacheRead = counter(usage.cacheRead);
+  const cacheWrite = counter(usage.cacheWrite);
+  const totalTokens = counter(usage.totalTokens);
+  if (
+    input === null ||
+    output === null ||
+    cacheRead === null ||
+    cacheWrite === null ||
+    totalTokens === null
+  ) {
+    return { usage: null, malformed: true };
+  }
+  return {
+    usage: { input, output, cacheRead, cacheWrite, totalTokens },
+    malformed: false,
+  };
+}
+
+export function applyPiEvent(
   state: LiveStreams,
   issueId: string,
   agentKey: string,
-  event: SessionEvent,
+  event: PiLiveEvent,
 ): LiveStreams {
-  if (event.type === 'tool_use') {
-    return applyToolUse(state, issueId, agentKey, event.toolName);
+  if (!isRecord(event)) return state;
+  if (event.type === 'tool_execution_start') {
+    return applyToolUse(
+      state,
+      issueId,
+      agentKey,
+      typeof event.toolName === 'string' ? event.toolName : '',
+    );
   }
-  if (event.type === 'tool_result') {
+  if (event.type === 'tool_execution_end') {
     return applyToolResult(state, issueId, agentKey);
   }
-  if (event.type === 'tool_update' && event.toolName === DELEGATING_TOOL) {
+  if (event.type === 'tool_execution_update' && event.toolName === DELEGATING_TOOL) {
     return applyDelegationProgress(
       state,
       issueId,
       agentKey,
-      event.partialText,
-      event.delegation,
+      piToolResultText(event.partialResult),
+      subagentDelegation(event.partialResult) ?? undefined,
     );
   }
   return applyAgentSeen(state, issueId, agentKey);

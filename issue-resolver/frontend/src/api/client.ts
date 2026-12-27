@@ -28,5 +28,7 @@ export type {
 export { abortRetroRun, getRetroRun, getRetroRuns, startRetroRun } from './endpoints/retro';
 export { getIterationControl, getQuestionAnswers, getStepAgents, promptIteration, sendIterationCommand, sendIterationMessage, sendUiResponse } from './endpoints/sessions';
 export { getHostname, getStepModelDefaults, setHostname, setStepModelDefaults } from './endpoints/settings';
+export { fetchSessionHistory, managerChatSessionPath, retroSessionPath, stepSessionPath, agentSessionPath } from './endpoints/session-history';
+export type { SessionHistory, SessionSource } from './endpoints/session-history';
 export { createTag, deleteTag, getTags, updateTag } from './endpoints/tags';
 export { buildUploadFormData, createIssueWithFiles, createIterationWithFiles } from './endpoints/upload';

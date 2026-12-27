@@ -102,10 +102,10 @@ concept, one identifier.
   `'pending' | 'cloning' | 'cloned'`) may keep its literals until it is used in
   more than one module; then it earns its own frozen object next to its
   consumer.
-- **Wire discriminants.** A `SessionEvent.type` (`'question'`, `'text'`) is
-  compared inline on purpose — a frozen object would be a third copy of the same
-  18 names. Those sites sit in the linter's exception table with the reason, so
-  they are a decision and not an accident.
+- **Wire discriminants.** A pi event/entry `type` (`'compaction'`, `'error'`)
+  is compared inline on purpose — a frozen object would be a third copy of the
+  wire vocabulary. Those sites sit in the linter's exception table with the
+  reason, so they are a decision and not an accident.
 
 ### Adding a domain
 

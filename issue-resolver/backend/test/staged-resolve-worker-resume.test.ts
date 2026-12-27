@@ -6,7 +6,7 @@ import type {
   ExecutionPlan,
   Iteration,
   PipelineStep,
-  SessionEvent,
+  SessionNoticeEvent,
   SessionStats,
   StepExecutionResult,
   StepOutput,
@@ -271,7 +271,7 @@ class InMemoryStepRunStore implements StepRunStore {
     screenshotsDir?: string;
     stdout?: string;
     stderr?: string;
-    events?: SessionEvent[];
+    notices?: SessionNoticeEvent[];
     stats?: SessionStats | null;
   }): Promise<StepOutput> {
     const output: StepOutput = {
@@ -281,7 +281,6 @@ class InMemoryStepRunStore implements StepRunStore {
       screenshots_dir: input.screenshotsDir ?? null,
       stdout: input.stdout ?? '',
       stderr: input.stderr ?? '',
-      events: input.events ?? [],
       stats: input.stats ?? null,
       created_at: NOW,
       updated_at: NOW,

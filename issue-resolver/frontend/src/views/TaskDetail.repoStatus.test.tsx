@@ -126,7 +126,7 @@ function makeDevopsRunLog(overrides: Partial<StepRunWithLog> = {}): StepRunWithL
     updated_at: '2026-10-09T00:01:00.000Z',
     stdout: '',
     stderr: '',
-    events: [],
+    sessionId: null,
     stats: null,
     report: null,
     screenshots_dir: null,

@@ -1,7 +1,7 @@
 import type {
   ContainerSpec,
   RunInstructionsStatus,
-  SessionEvent,
+  PiLiveEvent,
   ThinkingLevel,
 } from '@issue-resolver/shared';
 import type { ContainerController } from '../../docker/controller';
@@ -35,7 +35,7 @@ export type DevOpsFactory = (params: {
   timeoutMs?: number;
   onStdout?: (chunk: string) => void;
   onStderr?: (chunk: string) => void;
-  onEvent?: (event: SessionEvent) => void;
+  onEvent?: (event: PiLiveEvent) => void;
   reposNames?: string | null;
   reposRequireDevServer?: string | null;
   reposInstructions?: string | null;
@@ -52,7 +52,7 @@ export interface PrepareWorkspaceDeps extends DevopsModelSettings {
   devServerPort?: number;
   onDevOpsStdout?: (repo: string, chunk: string) => void;
   onDevOpsStderr?: (repo: string, chunk: string) => void;
-  onDevOpsEvent?: (repo: string, event: SessionEvent) => void;
+  onDevOpsEvent?: (repo: string, event: PiLiveEvent) => void;
   issueId?: string;
   iterationId?: string;
   control?: StepSessionRegistry;

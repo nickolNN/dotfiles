@@ -351,15 +351,16 @@ and a child's answer returns as text — the step still owns its deliverable and
 verdict. The roster invariants and the `project`-scope trap: DESIGN-NOTES §11.
 
 Child token usage is added to the calling session's totals and shown on the task
-card as delegated spend. A report whose counts cannot be read is marked
-`usageMalformed` and counted separately instead of being folded into zero.
+card as delegated spend. A result whose usage counts cannot be read is counted
+as malformed separately instead of being folded into zero.
 
 While a delegation runs, the tool narrates one progress line and the engine turns
 the extension's own per-child detail into a roster the UI can read: each child is
 shown in the step's session view with its name, status (pending, running, done,
 failed, aborted), turn and token counters, model, and a one-line tail of what it
-said last (`subagentDelegation` in `backend/src/pi/rpc-events.ts`, carried on the
-`tool_update` event as `delegation`, rendered by
+said last (`subagentDelegation` in
+`frontend/src/components/session-view/pi.ts`, extracted from the pi-native
+`tool_execution_update` of the `subagent` tool, rendered by
 `components/session-view/DelegationBlock.tsx`). Only that summary crosses the
 stream — a child's transcript never leaves the parent's event. At most eight
 children are listed, matching `MAX_PARALLEL_TASKS`; the rest are counted in
@@ -421,6 +422,12 @@ timeline kind, and a declared diagram whose title words reappear in an ASCII
 figure of `report.md` is dropped with a warning — one carrier per shape.
 
 Before each emit/run the previous pair is archived into `<task>/reports/<ISO-ts>/`.
+The pi session files archived alongside are COPIED, never moved or deleted —
+they are the agent history now.
+Artifact responses stream from disk (`createReadStream`): resolution is
+stat-only and never buffers the file, and the source/mtime/warning headers are
+computed before the first chunk. The tar.gz archive route is the deliberate
+exception — it materialises buffers.
 The engine's collection is synchronous; the manager run is tracked by an
 issue-level `manager` step_runs row, and `running` is its in-flight signal. The
 manager can only write fresh files. While the root is empty, `/result` serves the last completed iteration's
@@ -456,6 +463,13 @@ question spawns a fresh read-capable manager (`IssueRunKind.managerAsk`, tools
 to ground the answer. Answers are in Russian, brief and verdict-first; the
 manager reads and analyzes — code edits, builds and tests stay with iteration
 steps. Chat never changes the task status, and one ask per task runs at a time.
+The chat opens in the same full-size session modal as any step run: every turn
+renders through `SessionView` with its tool calls and the session stats bar.
+The whole chat is ONE pi session with a constant id per issue
+(`issue.<issueId>.manager-ask`); the frontend fetches it and splits turns at user
+messages, so the history survives reloads as full sessions, not just answer
+text. The chat row keeps question/answer/status and the session id — no
+transcript column. A turn with no session falls back to the answer text.
 
 The manager can propose a new iteration (`propose_iteration` with a context
 brief) — when the user asks for more work or the answer shows the task is not
@@ -477,8 +491,11 @@ previous runs + 1, and are registered under the addresses
 shapes, because SQLite treats NULLs in a `UNIQUE` index as distinct. Their live
 session is steerable through the same control routes as a step
 (`/iterations/:id/{control,prompt,abort,message}`), and `GET
-/issues/:id/{report,devops}/run` returns the stored `StepRunWithLog`, which is how
-the UI restores the output panel after a reload.
+/issues/:id/{report,devops}/run` returns the stored `StepRunWithLog`
+(stdout/stderr tails, `sessionId`, questions, stats), which is how the UI
+restores the output panel after a reload — the transcript itself is fetched from
+the pi session file («Session history» above). A devops run with no transcript of
+its own answers with the previous real devops run's `sessionId`.
 
 `PUT /issues/:id/repositories` replaces the repository list of an idle task. The body
 is the whole desired list. A row carrying an `id` updates that stored row, and the
@@ -610,10 +627,13 @@ Each step is a live steerable `pi --mode rpc` session (`RpcPiRunner`, transport
 with `: connected`. `SSEEvent` is `{ type, issueId, iterationId?, stepRunId?,
 stream?, data, ts }` with types `log`, `step_status`, `step_event`,
 `iteration_status`, `workspace_progress`, `issue_deleting`, `issue_deleted`,
-`container_stats`. Structured session events (text, thinking, tool calls,
-questions, compaction, retries, queue, notices) are forwarded as `step_event`;
-a live `stats` event per ~3 s feeds the footer, and after `agent_settled` the
-runner adds `SessionStats` to the step result.
+`container_stats`. `step_event` carries the raw pi live event as JSON
+(message/tool/turn/compaction/retry/queue events, `extension_ui_request`, …) —
+pi's format is the contract, there is no translation layer. A small set of
+domain signals with no pi-native source (`usage`, `stats`, `notice`,
+`answer_model`, `question_answered`, the synthetic needs-input `question`) rides
+the same channel; a live `stats` event per ~3 s feeds the footer, and after
+`agent_settled` the runner adds `SessionStats` to the step result.
 
 Control: `GET /iterations/:id/control` is a snapshot (`state`, `models`,
 `thinkingLevels`, `commands`), `POST` takes a `SessionCommand`, `POST
@@ -649,6 +669,20 @@ DESIGN-NOTES §3).
 
 **Abort** always answers `ok`: it cancels the live step or, with no session,
 drives the iteration to terminal `cancelled`.
+
+**Session history.** Agent history is pi's own session JSONL, not a DB blob: pi
+writes its files under `<sessions root>/issue-<issueId>/` (retro runs under the
+retro sessions root), and the engine writes nothing. The UI loads history on
+demand when a session is expanded — `GET /step-runs/:id/session`,
+`GET /retro/:id/session`, `GET /issues/:id/manager/chat/session` stream NDJSON
+with `x-session-source: live|archive` — and releases it on collapse/unmount.
+One interpreter (`frontend/src/components/session-view/pi.ts`) folds pi session
+entries and pi live events into the render model; unknown pi event types pass
+through for forward compatibility. Legacy DB transcripts were converted to pi
+session files by a one-time migration (`backend/src/pi/session-migrate.ts`,
+applied 2026-12-25). Questions and notices persist in their own tables
+(`step_questions`, `step_notices`), so the question feed survives a reload;
+answered ids come from `question_answers`.
 
 ## Publishing
 
@@ -739,6 +773,23 @@ and the image-guard routes closed visual questions to inline image classificatio
 instead of spawning a vision child. Both degrade gracefully when no classifier is
 configured (DESIGN-NOTES §11).
 
+## Backend supervision and memory
+
+`bin/service.sh` runs the backend under a bash supervisor:
+`NODE_OPTIONS=--max-old-space-size=4096 --heapsnapshot-near-heap-limit=1`,
+restart backoff 1→2→4→8 s (cap 8, reset after ≥60 s uptime), the log appended
+across crash-restarts with `=== backend pid N exited code=C uptime=Us — restart
+in Ns ===` markers. `ir-backend.pid` holds the supervisor pid,
+`ir-backend-child.pid` the child. A near-limit heap snapshot lands in
+`backend/Heap.<date>.<pid>.<seq>.heapsnapshot`.
+
+The two measured OOM paths are closed: artifact responses stream instead of
+buffering, and every SSE subscriber goes through one backpressure guard (120 s
+grace for an unread client, cancelled on drain, plus a 32 MB buffered cap).
+A minimal memory logger (`backend/src/observability/memory-log.ts`) writes one
+JSON line every 30 s to `/tmp/ir-backend.mem.log` (heapUsed, heapTotal, rss,
+external, arrayBuffers, activeHandles), rotating at 5 MB with two files kept.
+
 ## UI
 
 Screens: new task, task list, task detail, repositories, tags, settings. Every
@@ -749,9 +800,9 @@ hash, and the header holds the «Задачи» / «Репозитории» tab
 The task page is composition only (`views/TaskDetail.tsx`): a header card with
 status, repository preparation (`repo-status`), MR links and the artifact
 actions; the iteration island; and per-stateful-concern hooks in
-`views/task-detail/`. A running step shows the live session (one growing
-`text_update` block, not one line per token); a finished one shows the status chip
-and the parsed summary. In staged mode the active `resolve` card gets tabs per
+`views/task-detail/`. A running step shows the live session (message deltas folded into one growing
+block per content index, not one line per token); a finished one shows the status
+chip and the parsed summary. In staged mode the active `resolve` card gets tabs per
 agent (worker 1..N, stage lead, final lead). Run output and transcripts live
 behind «Развернуть» in one shared modal frame (`components/ModalShell.tsx`), and
 every run kind renders through `components/RunOutcome.tsx` — a new kind is a

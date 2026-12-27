@@ -175,7 +175,7 @@ export class ScenarioPiRunner implements PiRunner {
     const answered = new Promise<UiResponsePayload | null>((resolve) => {
       this.pending.set(cursorKey, resolve);
     });
-    opts.onEvent?.({ type: 'question', ...question });
+    opts.onEvent?.({ type: 'extension_ui_request', ...question });
 
     const answer = await Promise.race([
       answered,
@@ -208,7 +208,6 @@ export class ScenarioPiRunner implements PiRunner {
       report,
       stdout: `E2E scenario: ${step} ok\n`,
       stderr: '',
-      events: [{ type: 'text', text: `E2E scenario: ${step} done` }],
       stats: null,
     };
   }
@@ -228,7 +227,6 @@ export class ScenarioPiRunner implements PiRunner {
       report,
       stdout: '',
       stderr: `E2E scenario: ${step} failed on purpose\n`,
-      events: [{ type: 'text', text: `E2E scenario: ${step} failed` }],
       stats: null,
     };
   }

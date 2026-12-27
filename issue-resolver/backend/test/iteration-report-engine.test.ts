@@ -69,7 +69,7 @@ function runRow(
     updated_at: NOW,
     stdout: '',
     stderr: '',
-    events: [],
+    sessionId: null,
     stats: null,
     report: report === null ? null : JSON.stringify(report),
     screenshots_dir: null,

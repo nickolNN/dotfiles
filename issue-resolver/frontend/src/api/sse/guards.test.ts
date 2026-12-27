@@ -1,117 +1,92 @@
 import { describe, expect, it } from 'vitest';
-import { isSessionEvent, parseSessionEvent } from './guards';
+import { isPiLiveEvent, isSessionStats, parsePiLiveEvent } from './guards';
+import {
+  piCompactionEnd,
+  piMessageStart,
+  piQuestion,
+  piRetryStart,
+  piText,
+  piToolResult,
+  piToolUse,
+} from '../../test/pi-fixtures';
 
-const ANSWER_EVENT: Record<string, unknown> = {
-  type: 'answer_model',
-  model: 'claude-sonnet-4-5',
-  responseModel: 'claude-sonnet-4-5',
-  thinkingLevel: 'high',
-  providerThinkingLevel: 'medium',
-};
-
-describe('sse/guards — answer_model', () => {
-  it('принимает строки и null в каждом из четырёх полей', () => {
-    expect(isSessionEvent(ANSWER_EVENT)).toBe(true);
-
-    const allNull: Record<string, unknown> = {
-      type: 'answer_model',
-      model: null,
-      responseModel: null,
-      thinkingLevel: null,
-      providerThinkingLevel: null,
-    };
-    expect(isSessionEvent(allNull)).toBe(true);
-    expect(parseSessionEvent(allNull)).toEqual(allNull);
+describe('sse/guards — pi live events', () => {
+  it('принимает message_end с assistant-сообщением', () => {
+    const event = piText('Привет');
+    expect(isPiLiveEvent(event)).toBe(true);
+    expect(parsePiLiveEvent(event)).toEqual(event);
   });
 
-  it('отклоняет событие с отсутствующим полем', () => {
-    const { thinkingLevel: omittedLevel, ...withoutLevel } = ANSWER_EVENT;
-    expect(omittedLevel).toBe('high');
-    expect(isSessionEvent(withoutLevel)).toBe(false);
-    expect(parseSessionEvent(withoutLevel)).toBeNull();
-  });
-
-  it('отклоняет нестроковое значение, в том числе вместо null', () => {
-    expect(isSessionEvent({ ...ANSWER_EVENT, model: 42 })).toBe(false);
+  it('принимает message_start и message_update', () => {
+    expect(isPiLiveEvent(piMessageStart())).toBe(true);
     expect(
-      isSessionEvent({ ...ANSWER_EVENT, providerThinkingLevel: false }),
+      isPiLiveEvent({
+        type: 'message_update',
+        usage: { input: 1, output: 1 },
+        assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: 'x' },
+      }),
+    ).toBe(true);
+  });
+
+  it('отклоняет message_update без assistantMessageEvent', () => {
+    expect(isPiLiveEvent({ type: 'message_update', usage: {} })).toBe(false);
+    expect(parsePiLiveEvent({ type: 'message_update' })).toBeNull();
+  });
+
+  it('принимает tool_execution_start/end и отклоняет без toolCallId', () => {
+    expect(isPiLiveEvent(piToolUse('c1', 'bash', { command: 'ls' }))).toBe(true);
+    expect(isPiLiveEvent(piToolResult('c1', 'bash', 'out'))).toBe(true);
+    expect(isPiLiveEvent({ type: 'tool_execution_start', toolName: 'bash' })).toBe(false);
+    expect(
+      isPiLiveEvent({ type: 'tool_execution_end', toolCallId: 'c1', toolName: 'bash' }),
     ).toBe(false);
+  });
+
+  it('принимает extension_ui_request с id и method', () => {
+    expect(isPiLiveEvent(piQuestion('q1', 'confirm', 'Вопрос'))).toBe(true);
+    expect(isPiLiveEvent({ type: 'extension_ui_request', id: 'q1' })).toBe(false);
+  });
+
+  it('принимает compaction_end и auto_retry_start', () => {
+    expect(isPiLiveEvent(piCompactionEnd('summary'))).toBe(true);
+    expect(isPiLiveEvent(piRetryStart())).toBe(true);
+    expect(
+      isPiLiveEvent({ type: 'compaction_end', reason: 'threshold', aborted: false }),
+    ).toBe(false);
+  });
+
+  it('пропускает неизвестный тип как UnknownPiEvent', () => {
+    expect(isPiLiveEvent({ type: 'future_event', foo: 1 })).toBe(true);
+  });
+
+  it('отклоняет не-объекты и объекты без строкового type', () => {
+    expect(isPiLiveEvent(null)).toBe(false);
+    expect(isPiLiveEvent('text')).toBe(false);
+    expect(isPiLiveEvent({ type: 42 })).toBe(false);
+    expect(parsePiLiveEvent({})).toBeNull();
   });
 });
 
-const RETRY_START_EVENT: Record<string, unknown> = {
-  type: 'retry_start',
-  kind: 'summarization',
-  attempt: 1,
-  maxAttempts: 3,
-  delayMs: 500,
-  errorMessage: 'terminated',
-  source: 'compaction',
-  reason: 'threshold',
-};
+describe('sse/guards — isSessionStats', () => {
+  const STATS = {
+    userMessages: 1,
+    assistantMessages: 2,
+    toolCalls: 3,
+    toolResults: 3,
+    totalMessages: 6,
+    tokens: { input: 10, output: 20, cacheRead: 0, cacheWrite: 0, total: 30 },
+    cost: 0.01,
+    contextUsage: { tokens: 30, contextWindow: 200000, percent: 0.015 },
+  };
 
-describe('sse/guards — происхождение retry_start', () => {
-  it('известные source и reason проходят без изменений', () => {
-    expect(isSessionEvent({ ...RETRY_START_EVENT })).toBe(true);
-    expect(parseSessionEvent({ ...RETRY_START_EVENT })).toEqual(
-      RETRY_START_EVENT,
-    );
+  it('принимает корректную статистику', () => {
+    expect(isSessionStats(STATS)).toBe(true);
+    expect(isSessionStats({ ...STATS, cost: null, contextUsage: null })).toBe(true);
   });
 
-  it('ветка branchSummary без reason проходит с null вместо reason', () => {
-    const event: Record<string, unknown> = {
-      ...RETRY_START_EVENT,
-      source: 'branchSummary',
-      reason: null,
-    };
-    expect(isSessionEvent(event)).toBe(true);
-    expect(event.reason).toBeNull();
-  });
-
-  it('неизвестный source сужается в null, событие остаётся', () => {
-    const event: Record<string, unknown> = {
-      ...RETRY_START_EVENT,
-      source: 'branchImport',
-    };
-    expect(isSessionEvent(event)).toBe(true);
-    expect(event.source).toBeNull();
-    expect(event.reason).toBe('threshold');
-  });
-
-  it('неизвестный reason сужается в null, source остаётся', () => {
-    const event: Record<string, unknown> = {
-      ...RETRY_START_EVENT,
-      reason: 'nightly',
-    };
-    expect(parseSessionEvent(event)).not.toBeNull();
-    expect(event.reason).toBeNull();
-    expect(event.source).toBe('compaction');
-  });
-
-  it('нечисловое значение поля источника отклоняет событие', () => {
-    expect(isSessionEvent({ ...RETRY_START_EVENT, source: 42 })).toBe(false);
-    expect(isSessionEvent({ ...RETRY_START_EVENT, reason: {} })).toBe(false);
-  });
-
-  it('отсутствующее поле источника отклоняет событие', () => {
-    const { source: omittedSource, ...withoutSource } = {
-      ...RETRY_START_EVENT,
-      source: 'compaction',
-    };
-    expect(omittedSource).toBe('compaction');
-    expect(isSessionEvent(withoutSource)).toBe(false);
-  });
-
-  it('структурно неверное событие отклоняется при верном источнике', () => {
-    const badKind: Record<string, unknown> = {
-      ...RETRY_START_EVENT,
-      kind: 'manual',
-    };
-    const badAttempt: Record<string, unknown> = {
-      ...RETRY_START_EVENT,
-      attempt: 'один',
-    };
-    expect(isSessionEvent(badKind)).toBe(false);
-    expect(isSessionEvent(badAttempt)).toBe(false);
+  it('отклоняет статистику без счётчиков или токенов', () => {
+    expect(isSessionStats({ ...STATS, toolCalls: '3' })).toBe(false);
+    expect(isSessionStats({ ...STATS, tokens: { input: 1 } })).toBe(false);
+    expect(isSessionStats(null)).toBe(false);
   });
 });

@@ -1,4 +1,4 @@
-import type { SessionEvent } from '@issue-resolver/shared';
+import type { PiLiveEvent } from '@issue-resolver/shared';
 import { describe, expect, it } from 'vitest';
 import { InMemoryStepSessionRegistry } from '../src/pi/session-registry';
 import { ScenarioController, ScenarioPiRunner } from './e2e-scenarios';
@@ -53,7 +53,7 @@ describe('ScenarioPiRunner', () => {
     });
     const runner = new ScenarioPiRunner(controller);
     const registry = new InMemoryStepSessionRegistry();
-    const events: SessionEvent[] = [];
+    const events: PiLiveEvent[] = [];
     const promise = runner.run('container', 'Pipeline step: resolve.', {
       iterationId: 'it',
       stepRunId: 'step-run',
@@ -63,7 +63,7 @@ describe('ScenarioPiRunner', () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(registry.respondByIteration('it', { id: 'q', value: 'да' })).toBe(true);
     await promise;
-    expect(events.some((event) => event.type === 'question')).toBe(true);
+    expect(events.some((event) => event.type === 'extension_ui_request')).toBe(true);
     const answered = events.find((event) => event.type === 'question_answered');
     expect(answered && answered.type === 'question_answered' && answered.answer).toBe(
       'да',

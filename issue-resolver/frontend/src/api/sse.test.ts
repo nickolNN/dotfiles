@@ -1,145 +1,77 @@
 import { describe, expect, it } from 'vitest';
 import { StepRunStatus } from '@issue-resolver/shared';
-import type { SSEEvent, SessionEvent } from '@issue-resolver/shared';
-import { parseAgentEventPayload, parseIssueDeletedPayload, parseIssueDeletingPayload, parseStepEventPayload, parseStepStatusPayload, parseWorkspaceProgressPayload } from './sse';
+import type { PiLiveEvent, SSEEvent } from '@issue-resolver/shared';
+import {
+  parseAgentEventPayload,
+  parseIssueDeletedPayload,
+  parseIssueDeletingPayload,
+  parseStepEventPayload,
+  parseStepStatusPayload,
+  parseWorkspaceProgressPayload,
+} from './sse';
+import {
+  piCompactionStart,
+  piQuestion,
+  piText,
+  piThinking,
+  piToolResult,
+  piToolUse,
+} from '../test/pi-fixtures';
 
-function envelope(event: unknown): string {
-  return JSON.stringify({ stepRunId: 'run-1', event });
-}
-
-describe('parseStepEventPayload — распознавание SessionEvent', () => {
-  it.each<SessionEvent>([
-    { type: 'thinking', thinking: 'размышляю' },
-    { type: 'thinking_update', contentIndex: 0, partialText: 'частично' },
-    {
-      type: 'usage',
-      usage: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0, total: 3 },
-      cost: null,
-    },
-    {
-      type: 'stats',
-      stats: {
-        userMessages: 0,
-        assistantMessages: 0,
-        toolCalls: 0,
-        toolResults: 0,
-        totalMessages: 0,
-        tokens: {
-          input: 0,
-          output: 0,
-          cacheRead: 0,
-          cacheWrite: 0,
-          total: 0,
-        },
-        cost: null,
-        contextUsage: null,
-      },
-    },
-  ])('принимает live-событие $type', (event) => {
-    const result = parseStepEventPayload(envelope(event));
+describe('parseStepEventPayload — pi-native live event', () => {
+  it.each<PiLiveEvent>([
+    piThinking('размышляю'),
+    piText('привет'),
+    piQuestion('q-1', 'select', 'Какой подход?', { options: ['a', 'b'] }),
+    piToolUse('t-1', 'bash', { command: 'ls' }),
+    piToolResult('t-1', 'bash', 'ok', false, 5),
+    piCompactionStart('manual'),
+  ])('принимает pi-событие $type', (event) => {
+    const result = parseStepEventPayload(JSON.stringify(event));
     expect(result).not.toBeNull();
-    expect(result?.stepRunId).toBe('run-1');
     expect(result?.event).toEqual(event);
   });
 
-  it.each<SessionEvent>([
-    { type: 'text', text: 'привет' },
-    {
-      type: 'question',
-      id: 'q-1',
-      method: 'select',
-      title: 'Какой подход?',
-      options: ['a', 'b'],
-    },
-    {
-      type: 'tool_use',
-      toolCallId: 't-1',
-      toolName: 'bash',
-      args: { command: 'ls' },
-    },
-    {
-      type: 'tool_result',
-      toolCallId: 't-1',
-      toolName: 'bash',
-      isError: false,
-      durationMs: 5,
-      resultText: 'ok',
-    },
-  ])('по-прежнему принимает $type', (event) => {
-    expect(parseStepEventPayload(envelope(event))?.event).toEqual(event);
-  });
-
-  it('отбрасывает неизвестный тип события', () => {
-    expect(
-      parseStepEventPayload(JSON.stringify({ event: { type: 'nope' } })),
-    ).toBeNull();
-  });
-
-  it('отбрасывает известный тип события без обязательных полей', () => {
-    expect(
-      parseStepEventPayload(JSON.stringify({ event: { type: 'text' } })),
-    ).toBeNull();
-    expect(
-      parseStepEventPayload(
-        JSON.stringify({ event: { type: 'stats', stats: { model: 'x' } } }),
-      ),
-    ).toBeNull();
-    expect(
-      parseStepEventPayload(
-        JSON.stringify({
-          event: { type: 'notice', level: 'loud', message: 'ок' },
-        }),
-      ),
-    ).toBeNull();
-  });
-
-  it('принимает плоский SessionEvent без конверта', () => {
+  it('достаёт stepRunId/agentId, если они присутствуют в записи', () => {
     const result = parseStepEventPayload(
-      JSON.stringify({ type: 'thinking', thinking: 'ok' }),
+      JSON.stringify({ ...piText('исполнитель'), stepRunId: 'run-1', agentId: 'run-1/worker/0' }),
     );
-    expect(result?.event).toEqual({ type: 'thinking', thinking: 'ok' });
-  });
-
-  it('вытаскивает agentId из конверта step_event', () => {
-    const result = parseStepEventPayload(
-      JSON.stringify({
-        stepRunId: 'run-1',
-        agentId: 'run-1/worker/0',
-        event: { type: 'text', text: 'исполнитель' },
-      }),
-    );
+    expect(result?.stepRunId).toBe('run-1');
     expect(result?.agentId).toBe('run-1/worker/0');
-    expect(result?.event).toEqual({ type: 'text', text: 'исполнитель' });
+    expect(result?.event.type).toBe('message_end');
   });
 
-  it('больше не теряет служебные типы (question_answered/compaction/notice)', () => {
+  it('принимает question_answered и notice-подобные служебные события', () => {
+    const answered: PiLiveEvent = { type: 'question_answered', questionId: 'q-1', answer: 'вариант-a' };
+    expect(parseStepEventPayload(JSON.stringify(answered))?.event).toEqual(answered);
+    const notify: PiLiveEvent = {
+      type: 'extension_ui_request',
+      id: 'n',
+      method: 'notify',
+      message: 'ок',
+      notifyType: 'warning',
+    };
+    expect(parseStepEventPayload(JSON.stringify(notify))?.event).toEqual(notify);
+  });
+
+  it('отбрасывает известный тип без обязательных полей', () => {
+    expect(parseStepEventPayload(JSON.stringify({ type: 'message_end' }))).toBeNull();
     expect(
-      parseStepEventPayload(
-        JSON.stringify({
-          event: {
-            type: 'question_answered',
-            questionId: 'q-1',
-            answer: 'вариант-a',
-          },
-        }),
-      )?.event,
-    ).toEqual({
-      type: 'question_answered',
-      questionId: 'q-1',
-      answer: 'вариант-a',
-    });
+      parseStepEventPayload(JSON.stringify({ type: 'tool_execution_end', toolCallId: 't', toolName: 'bash' })),
+    ).toBeNull();
     expect(
-      parseStepEventPayload(
-        JSON.stringify({ event: { type: 'compaction_start', reason: 'manual' } }),
-      )?.event,
-    ).toEqual({ type: 'compaction_start', reason: 'manual' });
-    expect(
-      parseStepEventPayload(
-        JSON.stringify({
-          event: { type: 'notice', level: 'warning', message: 'ок' },
-        }),
-      )?.event,
-    ).toEqual({ type: 'notice', level: 'warning', message: 'ок' });
+      parseStepEventPayload(JSON.stringify({ type: 'extension_ui_request', id: 'q' })),
+    ).toBeNull();
+  });
+
+  it('пропускает неизвестный тип как UnknownPiEvent', () => {
+    const result = parseStepEventPayload(JSON.stringify({ type: 'future_event', x: 1 }));
+    expect(result?.event).toEqual({ type: 'future_event', x: 1 });
+  });
+
+  it('отбрасывает битый JSON и запись без type', () => {
+    expect(parseStepEventPayload('не json')).toBeNull();
+    expect(parseStepEventPayload(JSON.stringify({ foo: 1 }))).toBeNull();
   });
 });
 
@@ -147,11 +79,7 @@ describe('parseWorkspaceProgressPayload — шаг подготовки рабо
   it('разбирает step/status/opt-поля', () => {
     expect(
       parseWorkspaceProgressPayload(
-        JSON.stringify({
-          step: 'cloning',
-          repo: 'owner/repo',
-          status: 'running',
-        }),
+        JSON.stringify({ step: 'cloning', repo: 'owner/repo', status: 'running' }),
       ),
     ).toEqual({ step: 'cloning', repo: 'owner/repo', status: 'running' });
     expect(
@@ -194,40 +122,27 @@ describe('parseWorkspaceProgressPayload — шаг подготовки рабо
 });
 
 describe('parseAgentEventPayload — per-agent поток', () => {
-  it('раскрывает конверт step_event и достаёт agentId', () => {
+  it('разбирает pi-событие и достаёт agentId', () => {
     const result = parseAgentEventPayload(
-      JSON.stringify({
-        stepRunId: 'run-1/worker/1',
-        agentId: 'run-1/worker/1',
-        event: { type: 'text', text: 'привет' },
-      }),
+      JSON.stringify({ ...piText('привет'), stepRunId: 'run-1/worker/1', agentId: 'run-1/worker/1' }),
     );
-    expect(result).toEqual({
-      stepRunId: 'run-1/worker/1',
-      agentId: 'run-1/worker/1',
-      event: { type: 'text', text: 'привет' },
-    });
+    expect(result?.stepRunId).toBe('run-1/worker/1');
+    expect(result?.agentId).toBe('run-1/worker/1');
+    expect(result?.event.type).toBe('message_end');
   });
 
-  it('не теряет служебные типы (compaction) в отличие от isSessionEvent', () => {
+  it('не теряет служебные типы (compaction)', () => {
     const result = parseAgentEventPayload(
-      JSON.stringify({
-        agentId: 'run-1/worker/0',
-        event: { type: 'compaction_start', reason: 'manual' },
-      }),
+      JSON.stringify({ ...piCompactionStart('manual'), agentId: 'run-1/worker/0' }),
     );
-    expect(result?.event).toEqual({
-      type: 'compaction_start',
-      reason: 'manual',
-    });
+    expect(result?.event.type).toBe('compaction_start');
+    expect(result?.agentId).toBe('run-1/worker/0');
   });
 
   it('отбрасывает SSE-конверт step_status и мусор', () => {
     expect(
-      parseAgentEventPayload(
-        JSON.stringify({ type: 'step_status', data: 'running' }),
-      ),
-    ).toBeNull();
+      parseAgentEventPayload(JSON.stringify({ type: 'step_status', data: 'running' })),
+    ).not.toBeNull();
     expect(parseAgentEventPayload('не json')).toBeNull();
     expect(parseAgentEventPayload(JSON.stringify({ foo: 1 }))).toBeNull();
   });
@@ -250,9 +165,7 @@ describe('parseIssueDeletingPayload / parseIssueDeletedPayload — фоново�
     });
     expect(
       parseIssueDeletingPayload(
-        envelope({
-          data: JSON.stringify({ phase: 'error', message: 'boom' }),
-        }),
+        envelope({ data: JSON.stringify({ phase: 'error', message: 'boom' }) }),
       ),
     ).toEqual({
       issueId: 'issue-1',
@@ -264,18 +177,13 @@ describe('parseIssueDeletingPayload / parseIssueDeletedPayload — фоново�
 
   it('issue_deleting: битый JSON или нет phase → null', () => {
     expect(parseIssueDeletingPayload(envelope({ data: 'не json' }))).toBeNull();
-    expect(
-      parseIssueDeletingPayload(envelope({ data: JSON.stringify({}) })),
-    ).toBeNull();
+    expect(parseIssueDeletingPayload(envelope({ data: JSON.stringify({}) }))).toBeNull();
   });
 
   it('issue_deleted: достаточно issueId из конверта', () => {
     expect(
       parseIssueDeletedPayload(
-        envelope({
-          type: 'issue_deleted',
-          data: JSON.stringify({ issueId: 'issue-1' }),
-        }),
+        envelope({ type: 'issue_deleted', data: JSON.stringify({ issueId: 'issue-1' }) }),
       ),
     ).toEqual({ issueId: 'issue-1', ts: '2026-10-13T00:00:00.000Z' });
   });

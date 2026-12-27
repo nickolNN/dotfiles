@@ -1,8 +1,8 @@
 import { StepAgentStatus } from '@issue-resolver/shared';
 import type {
-  SessionEvent,
   SessionStats,
   SessionUsage,
+  SessionUsageEvent,
   StepAgent,
 } from '@issue-resolver/shared';
 import { nowIso } from '../../db/rows';
@@ -105,7 +105,7 @@ export function buildAgentStats(entry: AgentEntry): SessionStats | null {
 
 export function recordUsageEvent(
   entry: AgentEntry,
-  event: Extract<SessionEvent, { type: 'usage' }>,
+  event: SessionUsageEvent,
 ): void {
   if (entry.pending && event.usage.total < entry.pending.total) {
     addUsage(entry.usage, entry.pending);

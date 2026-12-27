@@ -19,17 +19,19 @@ import {
 import { getIssueRow, latestCompletedIterationId } from './queries';
 import type { IssueServiceConfig, ResultArtifactResponse } from './types';
 
-export async function readArtifactFrom(
+export async function resolveArtifactFrom(
   dir: string,
   artifact: ResultArtifact,
-): Promise<({ body: string; mtime: string } & ResultArtifact) | null> {
+): Promise<
+  ({ path: string; size: number; mtime: string } & ResultArtifact) | null
+> {
   const path = join(dir, artifact.filename);
   try {
     const fileStat = await stat(path);
-    const body = await readFile(path, 'utf8');
     return {
       ...artifact,
-      body,
+      path,
+      size: fileStat.size,
       mtime: fileStat.mtime.toISOString().replace(/\.\d{3}Z$/, 'Z'),
     };
   } catch (error) {
@@ -41,11 +43,12 @@ export async function readArtifactFrom(
 }
 
 function artifactResponse(
-  read: { body: string; mtime: string } & ResultArtifact,
+  read: { path: string; size: number; mtime: string } & ResultArtifact,
   source: ResultArtifactResponse['source'],
 ): ResultArtifactResponse {
   return {
-    body: read.body,
+    path: read.path,
+    size: read.size,
     contentType: read.contentType,
     filename: read.filename,
     source,
@@ -64,7 +67,7 @@ export async function getResultArtifact(
   const latest = latestCompletedIterationId(db, id);
 
   const wsDir = workspaceHostDirFor(config.workspaceRoot, id);
-  const rootHtml = await readArtifactFrom(wsDir, HTML_ARTIFACT);
+  const rootHtml = await resolveArtifactFrom(wsDir, HTML_ARTIFACT);
   if (rootHtml) {
     return artifactResponse(rootHtml, 'root');
   }
@@ -72,7 +75,7 @@ export async function getResultArtifact(
   if (!latest) return null;
   const iterDir = iterationResultDirFor(config.workspaceRoot, id, latest);
 
-  const htmlResult = await readArtifactFrom(iterDir, HTML_ARTIFACT);
+  const htmlResult = await resolveArtifactFrom(iterDir, HTML_ARTIFACT);
   if (htmlResult) {
     return artifactResponse(htmlResult, 'iteration-snapshot');
   }
@@ -80,11 +83,11 @@ export async function getResultArtifact(
   const desiredResult: DesiredResult | undefined =
     (row.desired_result as DesiredResult) ?? undefined;
   if (desiredResult === DesiredResult.md || desiredResult === undefined) {
-    const rootMd = await readArtifactFrom(wsDir, MD_ARTIFACT);
+    const rootMd = await resolveArtifactFrom(wsDir, MD_ARTIFACT);
     if (rootMd) {
       return artifactResponse(rootMd, 'root');
     }
-    const mdResult = await readArtifactFrom(iterDir, MD_ARTIFACT);
+    const mdResult = await resolveArtifactFrom(iterDir, MD_ARTIFACT);
     if (mdResult) {
       return artifactResponse(mdResult, 'iteration-snapshot');
     }
@@ -103,7 +106,7 @@ export async function getMdArtifact(
 
   const wsDir = workspaceHostDirFor(config.workspaceRoot, id);
 
-  const rootMd = await readArtifactFrom(wsDir, MD_ARTIFACT);
+  const rootMd = await resolveArtifactFrom(wsDir, MD_ARTIFACT);
   if (rootMd) {
     return artifactResponse(rootMd, 'root');
   }
@@ -111,7 +114,7 @@ export async function getMdArtifact(
   const latest = latestCompletedIterationId(db, id);
   if (!latest) return null;
   const iterDir = iterationResultDirFor(config.workspaceRoot, id, latest);
-  const result = await readArtifactFrom(iterDir, MD_ARTIFACT);
+  const result = await resolveArtifactFrom(iterDir, MD_ARTIFACT);
   if (!result) return null;
 
   return artifactResponse(result, 'iteration-snapshot');
@@ -171,13 +174,15 @@ export async function getResultArchive(
 
   const snapshotDir = iterationResultDirFor(config.workspaceRoot, id, latest);
   for (const artifact of ALL_RESULT_ARTIFACTS) {
-    const result = await readArtifactFrom(snapshotDir, artifact);
-    if (result) {
+    try {
       entries.push({
         name: artifact.filename,
         relPath: artifact.filename,
-        body: Buffer.from(result.body),
+        body: await readFile(join(snapshotDir, artifact.filename)),
       });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
+      throw error;
     }
   }
 

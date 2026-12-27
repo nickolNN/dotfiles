@@ -4,10 +4,11 @@ import {
   addDelegatedUsage,
   agentKeyOf,
   applyIssueRunning,
-  applySessionEvent,
+  applyPiEvent,
   clearDelegated,
   countStreams,
   isRunningStatus,
+  nestedToolUsageOf,
   parseExecutors,
   type DelegatedByIssue,
   type LiveStreams,
@@ -65,18 +66,19 @@ export function useLiveStreams(
         const issueId = raw.issueId;
         if (!issueId) return;
         const key = agentKeyOf(payload.stepRunId, payload.agentId);
-        stateRef.current = applySessionEvent(
+        stateRef.current = applyPiEvent(
           stateRef.current,
           issueId,
           key,
           payload.event,
         );
-        if (payload.event.type === 'tool_result') {
+        if (payload.event.type === 'tool_execution_end') {
+          const { usage, malformed } = nestedToolUsageOf(payload.event.result);
           delegatedRef.current = addDelegatedUsage(
             delegatedRef.current,
             issueId,
-            payload.event.usage,
-            payload.event.usageMalformed === true,
+            usage ?? undefined,
+            malformed,
           );
         }
         commit(issueId);

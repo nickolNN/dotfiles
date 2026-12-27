@@ -1,96 +1,88 @@
 import { describe, expect, it } from 'vitest';
+import {
+  SessionNoticeLevel,
+  SessionNoticeReason,
+  type SSEEvent,
+} from '@issue-resolver/shared';
 import { startAgentSession } from '../src/pi/agent-session';
 
-const deps = { sse: { publish: () => {} } };
-
-function session() {
-  return startAgentSession(deps, { issueId: 'i', sessionId: 's' });
+function harness() {
+  const published: SSEEvent[] = [];
+  const session = startAgentSession(
+    { sse: { publish: (event) => published.push(event) } },
+    { issueId: 'i', sessionId: 's' },
+  );
+  return { session, published };
 }
 
-describe('agent-session — память длинного прогона', () => {
-  it('кумулятивный text_update держит один слот, а не копию на каждый дельта-чанк', () => {
-    const s = session();
-    let text = '';
-    for (let i = 0; i < 2000; i += 1) {
-      text += 'слово ';
-      s.callbacks.onEvent({ type: 'text_update', contentIndex: 0, partialText: text });
-    }
-    const events = s.snapshot().events;
-    expect(events).toHaveLength(1);
-    const only = events[0] as { type: string; partialText: string };
-    expect(only.type).toBe('text_update');
-    expect(only.partialText).toBe(text);
+describe('agent-session — pi владеет историей, блоба нет', () => {
+  it('снапшот не содержит транскрипт-блоб, только notices', () => {
+    const { session } = harness();
+    session.callbacks.onEvent({
+      type: 'message_update',
+      assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: 'x' },
+    });
+    session.callbacks.onEvent({
+      type: 'tool_execution_end',
+      toolCallId: 'c',
+      toolName: 'bash',
+      isError: false,
+      result: { content: [{ type: 'text', text: 'y'.repeat(50_000) }] },
+    });
+    const snap = session.snapshot();
+    expect(snap).not.toHaveProperty('events');
+    expect(snap.notices).toEqual([]);
   });
 
-  it('два потока с разными contentIndex не перетирают друг друга', () => {
-    const s = session();
-    s.callbacks.onEvent({ type: 'text_update', contentIndex: 0, partialText: 'A1' });
-    s.callbacks.onEvent({ type: 'thinking_update', contentIndex: 0, partialText: 'T1' });
-    s.callbacks.onEvent({ type: 'text_update', contentIndex: 0, partialText: 'A1A2' });
-    s.callbacks.onEvent({ type: 'text_update', contentIndex: 1, partialText: 'B1' });
-    expect(s.snapshot().events).toEqual([
-      { type: 'text_update', contentIndex: 0, partialText: 'A1A2' },
-      { type: 'thinking_update', contentIndex: 0, partialText: 'T1' },
-      { type: 'text_update', contentIndex: 1, partialText: 'B1' },
-    ]);
+  it('pi-событие пробрасывается в SSE как есть (data = pi-событие)', () => {
+    const { session, published } = harness();
+    const event = {
+      type: 'tool_execution_start',
+      toolCallId: 'c',
+      toolName: 'bash',
+      args: { command: 'pwd' },
+    };
+    session.callbacks.onEvent(event);
+    const stepEvents = published.filter((e) => e.type === 'step_event');
+    expect(stepEvents).toHaveLength(1);
+    expect(JSON.parse(stepEvents[0].data)).toEqual(event);
   });
 
-  it('tool_update схлопывается по toolCallId', () => {
-    const s = session();
-    for (let i = 0; i < 100; i += 1) {
-      s.callbacks.onEvent({
-        type: 'tool_update',
-        toolCallId: 'call-1',
-        toolName: 'bash',
-        partialText: 'x'.repeat(i * 10),
-      });
-    }
-    const events = s.snapshot().events;
-    expect(events).toHaveLength(1);
-    expect((events[0] as { partialText: string }).partialText).toHaveLength(990);
-  });
-
-  it('некумулятивные события не теряются', () => {
-    const s = session();
-    s.callbacks.onEvent({ type: 'text', text: 'первый' });
-    s.callbacks.onEvent({ type: 'text', text: 'второй' });
-    s.callbacks.onEvent({ type: 'tool_use', toolCallId: 'c', toolName: 'bash', args: {} });
-    expect(s.snapshot().events).toHaveLength(3);
-  });
-
-  it('stdout/stderr держат хвост, а не весь вывод прогона', () => {
-    const s = session();
-    const chunk = 'z'.repeat(64_000);
-    for (let i = 0; i < 64; i += 1) s.callbacks.onStdout(chunk);
-    for (let i = 0; i < 64; i += 1) s.callbacks.onStderr(chunk);
-    const snap = s.snapshot();
-    expect(snap.stdout.length).toBeLessThanOrEqual(512_000);
-    expect(snap.stdout.endsWith('z')).toBe(true);
-    expect(snap.stderr.length).toBeLessThanOrEqual(512_000);
-  });
-});
-
-describe('agent-session — бюджет событий во время прогона', () => {
-  it('крупные tool_result не копятся без предела: массив обрезается по ходу', () => {
-    const s = session();
-    const blob = 'y'.repeat(50_000);
+  it('крупные tool_result не копятся в памяти прогона', () => {
+    const { session } = harness();
     for (let i = 0; i < 200; i += 1) {
-      s.callbacks.onEvent({
-        type: 'tool_result',
+      session.callbacks.onEvent({
+        type: 'tool_execution_end',
         toolCallId: `c${i}`,
         toolName: 'read',
         isError: false,
-        durationMs: 1,
-        resultText: blob,
+        result: { content: [{ type: 'text', text: 'y'.repeat(50_000) }] },
       });
     }
-    const events = s.snapshot().events;
-    const bytes = events.reduce((total, e) => total + JSON.stringify(e).length, 0);
-    expect(bytes).toBeLessThan(4_100_000);
-    expect(events.length).toBeGreaterThan(0);
-    const first = events[0] as { type: string; text?: string };
-    if (first.type === 'text' && typeof first.text === 'string') {
-      expect(first.text).toContain('session log truncated');
-    }
+    expect(session.snapshot().notices).toEqual([]);
+  });
+
+  it('notice копится в снапшоте для структурного truncation', () => {
+    const { session } = harness();
+    session.callbacks.onEvent({
+      type: 'notice',
+      level: SessionNoticeLevel.warning,
+      message: 'обрыв',
+      reason: SessionNoticeReason.max_tokens,
+    });
+    const notices = session.snapshot().notices;
+    expect(notices).toHaveLength(1);
+    expect(notices[0].reason).toBe(SessionNoticeReason.max_tokens);
+  });
+
+  it('stdout/stderr держат хвост, а не весь вывод прогона', () => {
+    const { session } = harness();
+    const chunk = 'z'.repeat(64_000);
+    for (let i = 0; i < 64; i += 1) session.callbacks.onStdout(chunk);
+    for (let i = 0; i < 64; i += 1) session.callbacks.onStderr(chunk);
+    const snap = session.snapshot();
+    expect(snap.stdout.length).toBeLessThanOrEqual(512_000);
+    expect(snap.stdout.endsWith('z')).toBe(true);
+    expect(snap.stderr.length).toBeLessThanOrEqual(512_000);
   });
 });

@@ -21,9 +21,9 @@ export interface FinishManagerChatInput {
 export async function createManagerChat(
   db: Db,
   input: CreateManagerChatInput,
-): Promise<ManagerChatRow> {
+): Promise<Omit<ManagerChatRow, 'events'>> {
   const now = nowIso();
-  const row: ManagerChatRow = {
+  const row: Omit<ManagerChatRow, 'events'> = {
     id: randomUUID(),
     issue_id: input.issueId,
     question: input.question,
@@ -43,14 +43,12 @@ export async function finishManagerChat(
   id: string,
   input: FinishManagerChatInput,
 ): Promise<void> {
-  db.update(managerChats)
-    .set({
-      answer: input.answer,
-      status: input.status,
-      updated_at: nowIso(),
-    })
-    .where(eq(managerChats.id, id))
-    .run();
+  const values: Partial<typeof managerChats.$inferInsert> = {
+    answer: input.answer,
+    status: input.status,
+    updated_at: nowIso(),
+  };
+  db.update(managerChats).set(values).where(eq(managerChats.id, id)).run();
 }
 
 export async function listManagerChats(

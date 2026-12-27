@@ -147,23 +147,45 @@ describe('startDevopsSession — своя строка закрывается т
   });
 });
 
-function outputEvents(db: Db, stepRunId: string): unknown[] {
-  const row = db
-    .select({ events: stepOutputs.events })
+function outputRow(db: Db, stepRunId: string) {
+  return db
+    .select()
     .from(stepOutputs)
     .where(eq(stepOutputs.step_run_id, stepRunId))
     .get();
-  return row ? (JSON.parse(row.events) as unknown[]) : [];
 }
 
-describe('finishDevopsSession — транскрипт переиспользуемой сессии', () => {
-  it('завершённый no-op прогон наследует транскрипт той же сессии, а не пустой лог', async () => {
+describe('finishDevopsSession — история в pi-сессии, блоб не пишется', () => {
+  it('завершённый прогон не пишет events-блоб в step_output', async () => {
     const db = createDb(':memory:');
     const sse = new InMemorySseHub();
     const issueId = seedIssue(db);
 
     const first = await start(db, sse, issueId, 'manual');
-    first?.session.callbacks.onEvent({ type: 'text', text: 'devops transcript' });
+    first?.session.callbacks.onEvent({
+      type: 'message_update',
+      assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: 'devops transcript' },
+    });
+    await finishDevopsSession(db, { sse }, first, {
+      issueId,
+      status: StepRunStatus.success,
+      summary: 'DevOps: 1/1 репозиториев',
+      feedback: null,
+    });
+
+    expect(outputRow(db, first!.stepRunId)).not.toHaveProperty('events');
+  });
+
+  it('повторный no-op прогон тоже не пишет блоб и не наследует чужой', async () => {
+    const db = createDb(':memory:');
+    const sse = new InMemorySseHub();
+    const issueId = seedIssue(db);
+
+    const first = await start(db, sse, issueId, 'manual');
+    first?.session.callbacks.onEvent({
+      type: 'message_update',
+      assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: 'old' },
+    });
     await finishDevopsSession(db, { sse }, first, {
       issueId,
       status: StepRunStatus.success,
@@ -179,61 +201,6 @@ describe('finishDevopsSession — транскрипт переиспользу�
       feedback: null,
     });
 
-    const events = outputEvents(db, second!.stepRunId);
-    expect(events.length).toBeGreaterThan(0);
-    expect(events).toContainEqual({ type: 'text', text: 'devops transcript' });
-  });
-
-  it('собственные события прогона важнее унаследованного транскрипта', async () => {
-    const db = createDb(':memory:');
-    const sse = new InMemorySseHub();
-    const issueId = seedIssue(db);
-
-    const first = await start(db, sse, issueId, 'manual');
-    first?.session.callbacks.onEvent({ type: 'text', text: 'old' });
-    await finishDevopsSession(db, { sse }, first, {
-      issueId,
-      status: StepRunStatus.success,
-      summary: 'DevOps: 1/1 репозиториев',
-      feedback: null,
-    });
-
-    const second = await start(db, sse, issueId, 'manual');
-    second?.session.callbacks.onEvent({ type: 'text', text: 'new' });
-    await finishDevopsSession(db, { sse }, second, {
-      issueId,
-      status: StepRunStatus.success,
-      summary: 'DevOps: 1/1 репозиториев',
-      feedback: null,
-    });
-
-    expect(outputEvents(db, second!.stepRunId)).toEqual([
-      { type: 'text', text: 'new' },
-    ]);
-  });
-
-  it('провальный no-op не наследует чужой успешный транскрипт', async () => {
-    const db = createDb(':memory:');
-    const sse = new InMemorySseHub();
-    const issueId = seedIssue(db);
-
-    const first = await start(db, sse, issueId, 'manual');
-    first?.session.callbacks.onEvent({ type: 'text', text: 'old' });
-    await finishDevopsSession(db, { sse }, first, {
-      issueId,
-      status: StepRunStatus.success,
-      summary: 'DevOps: 1/1 репозиториев',
-      feedback: null,
-    });
-
-    const second = await start(db, sse, issueId, 'post-prepare');
-    await finishDevopsSession(db, { sse }, second, {
-      issueId,
-      status: StepRunStatus.failed,
-      summary: 'Workspace preparation failed',
-      feedback: 'boom',
-    });
-
-    expect(outputEvents(db, second!.stepRunId)).toEqual([]);
+    expect(outputRow(db, second!.stepRunId)).not.toHaveProperty('events');
   });
 });

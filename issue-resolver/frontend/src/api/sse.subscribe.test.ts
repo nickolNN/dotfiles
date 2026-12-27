@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { subscribeToAgentEvents, subscribeToIssueEvents } from './sse';
+import { piText } from '../test/pi-fixtures';
 
 class FakeEventSource {
   static instances: FakeEventSource[] = [];
@@ -82,16 +83,14 @@ describe('subscribeToIssueEvents — конверт SSE', () => {
 });
 
 describe('subscribeToAgentEvents — конверт и плоское событие', () => {
-  it('плоское session-событие без конверта доезжает', () => {
+  it('плоское pi-событие без конверта доезжает', () => {
     const onEvent = vi.fn();
     subscribeToAgentEvents('iter-1', 'agent-1', { onEvent });
 
-    FakeEventSource.instances[0].emit({ type: 'text', text: 'привет' });
+    FakeEventSource.instances[0].emit(piText('привет'));
 
     expect(onEvent).toHaveBeenCalledTimes(1);
-    expect(onEvent.mock.calls[0][0]).toMatchObject({
-      event: { type: 'text', text: 'привет' },
-    });
+    expect(onEvent.mock.calls[0][0].event.type).toBe('message_end');
   });
 
   it('неизвестный конверт не роняет поток', () => {
@@ -100,19 +99,17 @@ describe('subscribeToAgentEvents — конверт и плоское событ
     subscribeToAgentEvents('iter-1', 'agent-1', { onEvent, onError });
     const source = FakeEventSource.instances[0];
 
-    source.emit({ type: 'nope', issueId: 'issue-1', data: '', ts: 't' });
+    source.emit({ foo: 1 });
     source.emit({
       type: 'step_event',
       issueId: 'issue-1',
       agentId: 'agent-1',
-      data: JSON.stringify({ event: { type: 'text', text: 'дальше' } }),
+      data: JSON.stringify(piText('дальше')),
       ts: '2026-10-13T00:00:00.000Z',
     });
 
     expect(onEvent).toHaveBeenCalledTimes(1);
-    expect(onEvent.mock.calls[0][0]).toMatchObject({
-      event: { type: 'text', text: 'дальше' },
-    });
+    expect(onEvent.mock.calls[0][0].event.type).toBe('message_end');
   });
 });
 
@@ -219,7 +216,7 @@ describe('watchdog тишины', () => {
     const first = FakeEventSource.instances[0];
 
     vi.advanceTimersByTime(44_000);
-    first.emit({ type: 'text', text: 'привет' });
+    first.emit(piText('привет'));
     vi.advanceTimersByTime(44_000);
     expect(FakeEventSource.instances).toHaveLength(1);
 

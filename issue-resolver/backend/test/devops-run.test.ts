@@ -13,7 +13,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:http';
-import type { SessionEvent, SSEEvent } from '@issue-resolver/shared';
+import type { PiLiveEvent, SSEEvent } from '@issue-resolver/shared';
 import { SessionAddress } from '@issue-resolver/shared';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
@@ -176,7 +176,7 @@ type AgentBehaviour = (
   emit: {
     stdout: (chunk: string) => void;
     stderr: (chunk: string) => void;
-    event: (event: SessionEvent) => void;
+    event: (event: PiLiveEvent) => void;
   },
 ) => Promise<DevOpsResult> | DevOpsResult;
 
@@ -292,7 +292,10 @@ describe('runDevopsAgent — прогон DevOps на уровне задачи'
     const { factory } = trackingFactory((repoName, emit) => {
       emit.stdout(`npm ci ${repoName}`);
       emit.stderr('warn: deprecated');
-      emit.event({ type: 'text', text: 'собрал инструкции' });
+      emit.event({
+        type: 'message_update',
+        assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: 'собрал инструкции' },
+      });
       return { success: true, instructions: '# Install', stats: null };
     });
 
@@ -305,7 +308,7 @@ describe('runDevopsAgent — прогон DevOps на уровне задачи'
     const withLog = await getStepRunWithLog(db, run?.id ?? '');
     expect(withLog?.stdout).toContain('npm ci app');
     expect(withLog?.stderr).toContain('warn: deprecated');
-    expect(withLog?.events.map((event) => event.type)).toContain('text');
+    expect(withLog?.sessionId).toBe(`issue.${issueId}.devops`);
     expect(JSON.parse(withLog?.report ?? '{}').summary).toContain('1/1');
   });
 

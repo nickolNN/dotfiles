@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import type { PipelineStep, SessionEvent, SessionStats } from '@issue-resolver/shared';
+import type { PipelineStep, SessionNoticeEvent, SessionQuestionEvent, SessionStats } from '@issue-resolver/shared';
 import Database from 'better-sqlite3';
 import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
@@ -14,7 +14,6 @@ import { DDL } from '../src/db/ddl';
 import { runMigrations } from '../src/db/migrations';
 import * as schema from '../src/db/schema';
 import { issues, iterations, stepOutputs, stepRuns } from '../src/db/schema';
-import { isTruncationMarker } from '../src/pi/session-events-cap';
 import {
   appendStepRunEvent,
   countStepRunsForIssueStep,
@@ -23,7 +22,6 @@ import {
   getLatestDevopsRun,
   getLatestSyntheticDevopsRun,
   getStepRun,
-  listStepRunsByIssue,
   listStepRunsByIteration,
   listStepRunsWithLog,
   updateStepRun,
@@ -258,7 +256,7 @@ describe('createStepOutput', () => {
     expect(stored?.stderr).toBe('сырой stderr');
   });
 
-  it('сохраняет events (JSON-массив), а битый JSON деградирует до []', async () => {
+  it('не пишет events-блоб, персистит notices и отдаёт sessionId', async () => {
     const db = makeDb();
     const iterationId = seedIteration(db);
     const run = await createStepRun(db, {
@@ -268,43 +266,28 @@ describe('createStepOutput', () => {
       context: 'ctx',
     });
 
-    const events: SessionEvent[] = [
-      { type: 'text', text: 'hello' },
-      {
-        type: 'tool_use',
-        toolCallId: 'c1',
-        toolName: 'bash',
-        args: { command: 'pwd' },
-      },
-      {
-        type: 'tool_result',
-        toolCallId: 'c1',
-        toolName: 'bash',
-        isError: false,
-        durationMs: 1,
-        resultText: '/workspace',
-      },
-    ];
+    const notice: SessionNoticeEvent = {
+      type: 'notice',
+      level: 'warning',
+      message: 'pr-шаг: нет репозиториев для MR',
+    };
     const output = await createStepOutput(db, {
       stepRunId: run.id,
       report: '{}',
-      events,
+      notices: [notice],
     });
 
-    expect(output.events).toEqual(events);
+    expect(output).not.toHaveProperty('events');
     const stored = db
       .select()
       .from(stepOutputs)
       .where(eq(stepOutputs.id, output.id))
       .get();
-    expect(JSON.parse(stored?.events ?? '[]')).toEqual(events);
+    expect(stored).not.toHaveProperty('events');
 
-    db.update(stepOutputs)
-      .set({ events: '{not-json' })
-      .where(eq(stepOutputs.id, output.id))
-      .run();
     const rows = await listStepRunsWithLog(db, iterationId);
-    expect(rows[0].events).toEqual([]);
+    expect(rows[0]).not.toHaveProperty('events');
+    expect(rows[0].sessionId).toBe(`run.${run.id}`);
   });
 
   it('сохраняет stats (JSON) и отдаёт их обратно в StepRunWithLog', async () => {
@@ -384,19 +367,14 @@ describe('createStepOutput', () => {
 });
 
 describe('appendStepRunEvent', () => {
-  const questionEvent: SessionEvent = {
+  const questionEvent: SessionQuestionEvent = {
     type: 'question',
     id: 'q1',
     method: 'select',
     title: 'Выбор?',
   };
-  const answeredEvent: SessionEvent = {
-    type: 'question_answered',
-    questionId: 'q1',
-    answer: 'A',
-  };
 
-  it('дозаписывает события по одному, сохраняя порядок', async () => {
+  it('пишет вопрос в store, а не в блоб', async () => {
     const db = makeDb();
     const iterationId = seedIteration(db);
     const run = await createStepRun(db, {
@@ -407,13 +385,14 @@ describe('appendStepRunEvent', () => {
     });
 
     await appendStepRunEvent(db, run.id, questionEvent);
-    await appendStepRunEvent(db, run.id, answeredEvent);
 
     const stored = db.select().from(stepRuns).where(eq(stepRuns.id, run.id)).get();
-    expect(stored?.events).toEqual([questionEvent, answeredEvent]);
+    expect(stored).not.toHaveProperty('events');
+    const rows = await listStepRunsWithLog(db, iterationId);
+    expect(rows[0].questions).toEqual([questionEvent]);
   });
 
-  it('до output-строки события отдаются в StepRunWithLog.events (переживают reload)', async () => {
+  it('вопрос переживает reload через store, блоб не пишется', async () => {
     const db = makeDb();
     const iterationId = seedIteration(db);
     const run = await createStepRun(db, {
@@ -427,33 +406,8 @@ describe('appendStepRunEvent', () => {
 
     const rows = await listStepRunsWithLog(db, iterationId);
     expect(rows[0].report).toBeNull();
-    expect(rows[0].events).toEqual([questionEvent]);
-  });
-
-  it('полный набор output-строки имеет приоритет над дозалитыми событиями', async () => {
-    const db = makeDb();
-    const iterationId = seedIteration(db);
-    const run = await createStepRun(db, {
-      iterationId,
-      step: 'resolve',
-      attempt: 1,
-      context: 'ctx',
-    });
-
-    await appendStepRunEvent(db, run.id, questionEvent);
-    const fullEvents: SessionEvent[] = [
-      { type: 'text', text: 'готово' },
-      questionEvent,
-      answeredEvent,
-    ];
-    await createStepOutput(db, {
-      stepRunId: run.id,
-      report: '{}',
-      events: fullEvents,
-    });
-
-    const rows = await listStepRunsWithLog(db, iterationId);
-    expect(rows[0].events).toEqual(fullEvents);
+    expect(rows[0].questions).toEqual([questionEvent]);
+    expect(rows[0]).not.toHaveProperty('events');
   });
 
   it('несуществующий прогон — no-op без исключения', async () => {
@@ -591,9 +545,9 @@ describe('ensureStepRunIssueColumn (миграция)', () => {
       );
       const migrated = check
         .prepare(
-          "SELECT issue_id, iteration_id, events FROM step_runs WHERE id = 'r1'",
+          "SELECT issue_id, iteration_id FROM step_runs WHERE id = 'r1'",
         )
-        .get() as { issue_id: string; iteration_id: string | null; events: string };
+        .get() as { issue_id: string; iteration_id: string | null };
 
       check
         .prepare(
@@ -608,7 +562,7 @@ describe('ensureStepRunIssueColumn (миграция)', () => {
       expect(columns.get('issue_id')).toBe(1);
       expect(columns.get('iteration_id')).toBe(0);
       expect(migrated.issue_id).toBe('i1');
-      expect(migrated.events).toBe('[]');
+      expect(columns.has('events')).toBe(false);
       expect(reportRun.iteration_id).toBeNull();
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -645,7 +599,7 @@ describe('ensureStepOutputColumns (миграция)', () => {
 
       expect(columns).toContain('stdout');
       expect(columns).toContain('stderr');
-      expect(columns).toContain('events');
+      expect(columns).not.toContain('events');
       expect(columns).toContain('stats');
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -653,8 +607,8 @@ describe('ensureStepOutputColumns (миграция)', () => {
   });
 });
 
-describe('appendStepRunEvent — бюджет лога', () => {
-  it('длинный лог усечён при записи, маркер один', async () => {
+describe('appendStepRunEvent — блоб не пишется', () => {
+  it('много notices не создают events-блоб в step_runs', async () => {
     const db = makeDb();
     const iterationId = seedIteration(db);
     const run = await createStepRun(db, {
@@ -666,21 +620,14 @@ describe('appendStepRunEvent — бюджет лога', () => {
 
     for (let index = 0; index < 40; index += 1) {
       await appendStepRunEvent(db, run.id, {
-        type: 'text',
-        text: `${index}:`.padEnd(100_000, 'x'),
+        type: 'notice',
+        level: 'warning',
+        message: `${index}:`.padEnd(1000, 'x'),
       });
     }
 
     const stored = db.select().from(stepRuns).where(eq(stepRuns.id, run.id)).get();
-    const events = (stored?.events ?? []) as SessionEvent[];
-    const bytes = events.reduce(
-      (sum, event) => sum + JSON.stringify(event).length + 1,
-      0,
-    );
-
-    expect(bytes).toBeLessThanOrEqual(2_000_000 + 10_000);
-    expect(events.filter(isTruncationMarker)).toHaveLength(1);
-    expect(JSON.stringify(events.at(-1))).toContain('39:');
+    expect(stored).not.toHaveProperty('events');
   });
 });
 
@@ -717,18 +664,13 @@ function tracedDb(file: string, trace: string[]): Db {
 }
 
 describe('countStepRunsForIssueStep — номер попытки без чтения транскрипта', () => {
-  const blobEvents = Array.from({ length: 400 }, (_unused, index) => ({
-    type: 'text' as const,
-    text: `e${index}`.padEnd(256, 'x'),
-  }));
-
-  it('считает строки шага задачи, старый путь читает events, новый — нет', async () => {
+  it('считает строки шага задачи, не читая транскрипт', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'ir-step-count-'));
     const trace: string[] = [];
     const db = tracedDb(join(dir, 'trace.db'), trace);
     const issueId = seedIssueOnly(db);
     const otherIssueId = seedIssueOnly(db);
-    const withBlob = await createStepRun(db, {
+    await createStepRun(db, {
       issueId,
       iterationId: null,
       step: 'devops',
@@ -756,17 +698,7 @@ describe('countStepRunsForIssueStep — номер попытки без чте�
       attempt: 1,
       context: 'manual',
     });
-    db.update(stepRuns)
-      .set({ events: blobEvents })
-      .where(eq(stepRuns.id, withBlob.id))
-      .run();
-
-    let mark = trace.length;
-    await listStepRunsByIssue(db, issueId);
-    const oldPath = trace.slice(mark).join('\n');
-    expect(oldPath).toContain('"events"');
-
-    mark = trace.length;
+    const mark = trace.length;
     const counted = await countStepRunsForIssueStep(db, issueId, 'devops');
     const newPath = trace.slice(mark).join('\n');
 
@@ -833,10 +765,6 @@ describe('getLatestSyntheticDevopsRun и getLatestDevopsRun не пересек�
       step: 'devops',
       attempt: 1,
       context: SyntheticDevopsContext.repos_edited,
-    });
-    await appendStepRunEvent(db, marker.id, {
-      type: 'text',
-      text: 'x'.padEnd(50_000, 'log'),
     });
     await updateStepRun(db, marker.id, {
       status: StepRunStatus.failed,
