@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { StepAgentStatus, type PiLiveEvent, type StepAgent } from '@issue-resolver/shared';
-import { getStepAgents } from '../../api/client';
+import { getStepAgents, agentSessionPath } from '../../api/client';
 import { subscribeToAgentEvents } from '../../api/sse';
+import { useSessionHistory } from '../../hooks/useSessionHistory';
 import { AsyncStateStatus, errorState } from '../../lib/async-state';
 import { formatDuration, useNow } from '../../lib/time';
 import {
@@ -140,6 +141,11 @@ export function useStepAgentData({
   const selected: StepAgent | null =
     agents.find((agent) => agent.id === selectedId) ?? agents[0] ?? null;
 
+  const history = useSessionHistory(
+    selected ? agentSessionPath(iterationId, selected.id) : null,
+    selected?.status === StepAgentStatus.running ? 0 : 1,
+  );
+
   const events = useMemo(() => {
     if (!selected) return [];
     return [
@@ -168,6 +174,7 @@ export function useStepAgentData({
     selectedId,
     selectAgent: setSelectedId,
     selectedDuration,
+    entries: history.entries,
     events,
     stepTotals,
     stageGroups,

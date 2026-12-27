@@ -878,8 +878,20 @@ URL afterwards.
 - **History loads on expand and is released on collapse/unmount.**
   `api/endpoints/session-history.ts` fetches NDJSON (LF-only split, 404 → empty)
   and `hooks/useSessionHistory.ts` aborts and clears when the path goes null;
-  the live buffer is sliced at an offset captured on expand. There is no
+  the live tail is everything after the boundary event captured on expand (the
+  buffer's last event at that moment, matched by identity). An index offset is
+  wrong here: the live buffer is a sliding 500-event window
+  (`useIssueSubscription`), so once it is full at expand time an offset-based
+  slice is empty forever — the modal shows history but no live stream. If the
+  boundary event has slid out, the whole buffer is newer than the history
+  snapshot and is shown in full. There is no
   permanent transcript cache — a collapsed modal holds no transcript in memory.
+  The agent preview (`useStepAgentData`) loads the selected agent's history on
+  selection (`/iterations/:id/agents/:agentId/session`; a worker's id IS its
+  session id, the coordinator falls back to `run.<id>`), refetched once when
+  the agent leaves `running`; history and live tail merge through the same
+  fold dedup, so a finished agent's preview shows its session instead of an
+  empty live card.
 - Usage comes from pi: `sessionUsageOf` reads assistant-message `usage` (always
   present) and standalone `usage` entries; an all-zero usage means "no data" and
   renders no footer. An `answer_model` item is pushed per assistant message;
@@ -897,7 +909,9 @@ URL afterwards.
   persists in the DB beyond the chat row (§6). The live tail is
   `liveEventsByRun[askRunId]` sliced at the offset captured on ask — the buffer
   accumulates across turns — and history refetches when `chats.length`/`active`
-  settle. The answer text is the fallback for a turn with no session.
+  settle. This index offset carries the same sliding-window hazard as the step
+  modal had (empty live tail once the buffer is at the 500 cap on ask);
+  unverified, left as is. The answer text is the fallback for a turn with no session.
 - The iteration card's description (`iteration.context`) is collapsible:
   `IterationDescription` shows the first 5 newline-separated lines by default
   with a «Развернуть»/«Свернуть» toggle (`iteration-context` /

@@ -88,6 +88,10 @@ export function stepSessionPath(runId: string): string {
   return `/step-runs/${encodeURIComponent(runId)}/session`;
 }
 
+export function agentSessionPath(iterationId: string, agentId: string): string {
+  return `/iterations/${encodeURIComponent(iterationId)}/agents/${encodeURIComponent(agentId)}/session`;
+}
+
 export function retroSessionPath(runId: string): string {
   return `/retro/${encodeURIComponent(runId)}/session`;
 }

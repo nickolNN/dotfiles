@@ -9,7 +9,7 @@ import {
   within,
 } from '@testing-library/react';
 import type { StepAgent, SessionStats, PiLiveEvent } from '@issue-resolver/shared';
-import { piStatus, piText } from '../test/pi-fixtures';
+import { piStatus, piText, ndjsonResponse, piEntryText } from '../test/pi-fixtures';
 import StepAgentTabs from './StepAgentTabs';
 import { StepAgentStatus } from '@issue-resolver/shared';
 
@@ -101,6 +101,9 @@ function stubFetchDynamic(getAgents: () => StepAgent[]): { agents: number } {
     if (url.endsWith('/iterations/iter-1/agents')) {
       calls.agents += 1;
       return Promise.resolve(jsonResponse(getAgents()));
+    }
+    if (url.endsWith('/session')) {
+      return Promise.resolve(ndjsonResponse([]));
     }
     return Promise.resolve(jsonResponse([]));
   });
@@ -291,6 +294,30 @@ describe('StepAgentTabs — вкладки агентов комнаты', () =>
     fireEvent.click(tabs[1]);
 
     expect(await screen.findByText('из персиста')).toBeInTheDocument();
+  });
+
+  it('завершённый агент: превью показывает историю его сессии, а не пустую карточку', async () => {
+    const agent = makeAgent({ status: StepAgentStatus.finished });
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/iterations/iter-1/agents')) {
+        return Promise.resolve(jsonResponse([agent]));
+      }
+      if (
+        url.endsWith('/iterations/iter-1/agents/run-1%2Fworker%2F0/session')
+      ) {
+        return Promise.resolve(
+          ndjsonResponse([piEntryText('история воркера')]),
+        );
+      }
+      return Promise.resolve(jsonResponse([]));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<StepAgentTabs iterationId="iter-1" />);
+
+    expect(await screen.findByText('история воркера')).toBeInTheDocument();
+    expect(screen.queryByText('Событий сессии пока нет.')).toBeNull();
   });
 
   it('пустой список агентов показывает заглушку и не открывает SSE', async () => {

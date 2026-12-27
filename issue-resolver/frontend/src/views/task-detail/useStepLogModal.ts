@@ -100,25 +100,30 @@ export function useStepLogModal({
 
   const historyPath = activeSource?.historyPath ?? null;
   const history = useSessionHistory(historyPath);
-  const [liveOffset, setLiveOffset] = useState(0);
-  const offsetKeyRef = useRef<string | null>(null);
+  const [liveBoundary, setLiveBoundary] = useState<PiLiveEvent | null>(null);
+  const sourceKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (historyPath === offsetKeyRef.current) return;
-    offsetKeyRef.current = historyPath;
+    if (historyPath === sourceKeyRef.current) return;
+    sourceKeyRef.current = historyPath;
     if (historyPath === null || !activeSource) {
-      setLiveOffset(0);
+      setLiveBoundary(null);
       return;
     }
-    setLiveOffset((liveRef.current[activeSource.liveKey] ?? []).length);
+    const buffer = liveRef.current[activeSource.liveKey] ?? [];
+    setLiveBoundary(buffer.at(-1) ?? null);
   }, [historyPath]);
 
   const liveBuffer = activeSource
     ? (liveEventsByRun[activeSource.liveKey] ?? [])
     : [];
   const targetEntries = history.entries;
-  const targetLive =
-    targetEntries.length > 0 ? liveBuffer.slice(liveOffset) : liveBuffer;
+  let targetLive = liveBuffer;
+  if (targetEntries.length > 0 && liveBoundary) {
+    const boundaryIndex = liveBuffer.indexOf(liveBoundary);
+    targetLive =
+      boundaryIndex >= 0 ? liveBuffer.slice(boundaryIndex + 1) : liveBuffer;
+  }
 
   const devopsLive = liveEventsByRun[devopsRunId] ?? [];
   const expandedLive = expandedStepRun

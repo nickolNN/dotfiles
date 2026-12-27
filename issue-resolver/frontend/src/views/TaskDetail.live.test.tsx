@@ -550,4 +550,76 @@ describe('TaskDetail — live SSE', () => {
       'Какой подход выбрать?',
     );
   });
+
+  it('модалка: живой стрим работает, когда буфер уже забит до cap до открытия', async () => {
+    const issue = makeIssue();
+    const iteration = makeIteration();
+    const stepRun = {
+      id: 'run-1',
+      issue_id: 'issue-1',
+      iteration_id: 'iter-1',
+      step: 'resolve',
+      attempt: 1,
+      status: 'running',
+      context: '',
+      feedback: null,
+      created_at: '2026-10-09T00:00:00.000Z',
+      updated_at: '2026-10-09T00:00:00.000Z',
+      stdout: '',
+      stderr: '',
+      sessionId: null,
+      stats: null,
+      report: null,
+      screenshots_dir: null,
+    };
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/session')) {
+        return Promise.resolve(ndjsonResponse([piEntryText('первый')]));
+      }
+      if (url.endsWith('/step-runs')) {
+        return Promise.resolve(jsonResponse([stepRun]));
+      }
+      if (url.endsWith('/iterations')) {
+        return Promise.resolve(jsonResponse([iteration]));
+      }
+      return Promise.resolve(jsonResponse(issue));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<TaskDetail issueId="issue-1" />);
+    await screen.findByText('Fix login bug');
+
+    act(() => {
+      for (let i = 0; i < 500; i += 1) {
+        FakeEventSource.instances[0].emit({
+          type: 'step_event',
+          issueId: 'issue-1',
+          stepRunId: 'run-1',
+          data: JSON.stringify(piText(`старое-${i}`)),
+          ts: '2026-10-09T00:00:00.000Z',
+        });
+      }
+    });
+
+    fireEvent.click(await screen.findByTestId('step-expand'));
+    const scroll = screen.getByTestId('step-log-scroll');
+    await within(scroll).findByTestId('modal-session');
+
+    act(() => {
+      FakeEventSource.instances[0].emit({
+        type: 'step_event',
+        issueId: 'issue-1',
+        stepRunId: 'run-1',
+        data: JSON.stringify(piText('новое-после-открытия')),
+        ts: '2026-10-09T00:00:00.000Z',
+      });
+    });
+
+    await waitFor(() =>
+      expect(
+        within(scroll).getByText('новое-после-открытия'),
+      ).toBeInTheDocument(),
+    );
+  });
 });
