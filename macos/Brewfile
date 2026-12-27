@@ -30,6 +30,7 @@ brew "zsh-syntax-highlighting"
 # GPU-accelerated terminal emulator
 cask "alacritty"
 cask "font-fira-code-nerd-font"
+cask "font-jetbrains-mono-nerd-font"
 # Peer-to-peer video and text chat
 cask "keet"
 # Smooths scrolling and set mouse scroll directions independently

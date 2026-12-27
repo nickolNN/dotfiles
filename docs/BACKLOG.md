@@ -8,11 +8,7 @@ that makes it actionable.
   and its live links point at `common/`/`macos/` paths. Until then the compat
   links keep old Mac symlinks resolving.
 - **Mac deploy session**. Trigger: next live session on a MacBook. Run
-  `bin/dot deploy` there, verify tmux/nvim/alacritty/pi, install
-  JetBrainsMono Nerd Font (Brewfile cask), compare `common/zshrc` against the
-  real Mac `~/.zshrc` and reconcile differences (the Mac config is not fully
-  satisfactory to the user; the common one is built from the documented
-  stack).
+  `docs/HANDOFF-MAC.md` (full runbook, gotchas, verification checklist).
 - **zshrc reconciliation on Mac**. Trigger: Mac deploy session. The common
   zshrc was reconstructed from AGENTS.md documentation, not from the live Mac
   file; diff and merge the user's real tweaks.

@@ -32,6 +32,7 @@ there instead of trusting a summary here:
 | Sync vocabulary (managed file, adopt, capture, drift, layer, theme snapshot) | `GLOSSARY.md` |
 | Settled design decisions and the machine-local list | `docs/DECISIONS.md` |
 | Deferred work and its triggers | `docs/BACKLOG.md` |
+| Mac deploy session runbook + gotchas | `docs/HANDOFF-MAC.md` |
 | The container I run in: toolchain, ports, durability | the `container-environment` skill |
 | Building and operating that container | `dotfiles-agent/README.md` |
 | Corporate CA / VPN trust | `dotfiles-agent/certs/README.md` |
