@@ -39,8 +39,9 @@ menus driven by `energiya_dispatch` / `buran_dispatch`; a vertical read loop +
 ANSI printf, no fzf/node/tput) — they never mix action sets:
 
 - `energiya` → the panel for the CURRENT folder, CONTAINER ops only: raise
-  energi / enter the container console / forward a port / stop the container
-  / status. Link b) «пульт бурана (dotfiles)» only when the folder has buran.
+  energi / raise with host inference (i — llama.cpp :18080) / enter the
+  container console / forward a port / stop the container / status. Link b)
+  «пульт бурана (dotfiles)» only when the folder has buran.
 - `buran` → a LAUNCHER panel for the DOTFILES container, cwd-independent
   (repo root = `buran/..`), FLIGHT ops only: orbit / restart / land /
   telemetry / analog / the in-container flight panel — each `docker exec`'d
@@ -152,6 +153,12 @@ Warn the user before writing anything important outside the workspace.
     port into a *running* container with no restart.
 - The in-container server must listen on `0.0.0.0` (not `127.0.0.1`) for the
   host to reach it.
+- Host-local inference (llama.cpp on `:18080`): the host energiya panel's i)
+  item launches with host access. Linux → `--network-host`, reach it at
+  `http://127.0.0.1:18080` (works even when llama.cpp binds loopback only);
+  macOS → plain launch, `http://host.docker.internal:18080` already forwards
+  to the Mac's loopback (`--network-host` enters the VM, not macOS — useless
+  there).
 - Optionally: `energiya channel down` removes all forwards for the folder;
   `energiya abort` tears down every `energiya` container and its forwards.
 - Corporate VPN traffic **does** reach the container: Docker Desktop NATs
@@ -177,6 +184,7 @@ Warn the user before writing anything important outside the workspace.
 | The user wants to… | Suggest… |
 | ------------------ | -------- |
 | View a dev server / live reload from the host | `energiya channel up HOST:GUEST` (ad-hoc) or restart with `energiya launch -p HOST:GUEST`; remind them to bind `0.0.0.0` |
+| Use the host's local inference (llama.cpp :18080) inside the container | host `energiya` panel → i) «поднять энергию + инференс хоста». Linux: `--network-host` → `http://127.0.0.1:18080`; macOS: `http://host.docker.internal:18080` (works by default) |
 | Work in a different project | run `energiya launch` / `energiya dock` from that folder — it gets its own container |
 | Start from a bare host | install docker only, then `energiya launch` in the project folder — the portable launcher needs no fzf/node on the host and enters pi in the full dev environment |
 | Control the buran flight | inside the dotfiles container: `buran orbit` / `restart` / `land` / `telemetry` (`dock` → pi); no args opens the flight panel (service control, dotfiles-only). From the host: `buran` no-args opens the dotfiles FLIGHT control panel (flight ops only; container ops are in the energiya panel, e link) and `buran <verb>` docker-exec's inside (hint if the container is stopped), or `energiya launch --buran` enters the flight panel directly |

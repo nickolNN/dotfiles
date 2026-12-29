@@ -580,6 +580,16 @@ RUN jq '.mcpServers["web-search"] = {"command": "node", "args": ["/opt/web-searc
   && mv /tmp/pi-settings.merged /home/agent/.pi/agent/settings.json \
   && rm -rf /tmp/pi-config /tmp/pi-pkg-meta.json
 
+# ── Active theme snapshot → pi theme ─────────────────────────────
+# settings ask for "omarchy-system" (settings.partial.json / the baked
+# settings.json). On Linux hosts `dot deploy` links it from the repo
+# snapshot (manifests/linux.tsv); the container never runs `dot deploy`
+# (no Omarchy state dir — platform detection says unknown) and the repo
+# is not mounted in most containers, so bake the snapshot instead.
+# Digest-based like the config COPY above: a theme change rebuilds this
+# layer and the light layers after it.
+COPY --chown=agent:agent theme/active/pi.json /home/agent/.pi/agent/themes/omarchy-system.json
+
 # ── pi-lens posture + durable LSP toolchain ──────────────────────
 # The config carries lsp.serverOverrides to pin each LSP server to an
 # image-owned binary (and tsserver to the preinstalled npm store). pi-lens

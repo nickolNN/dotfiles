@@ -25,6 +25,10 @@ disposable and safe to recreate on the fly.
   The packages come from the `BASE_PKGS` seed in the `Dockerfile`, which
   overrides the host's `pi/settings.json` list at finalize: a package added
   only on the host is missing here until the seed lists it too
+- the active theme snapshot: `theme/active/pi.json` is baked in as
+  `~/.pi/agent/themes/omarchy-system.json` — the theme `settings.json` asks
+  for. The container never runs `dot deploy` (no Omarchy state dir), so the
+  bake is its theme path; a theme change on Linux lands here on the next build
 - `tini` as PID 1 (`ENTRYPOINT ["/usr/bin/tini", "--"]`) so orphaned
   MCP / chrome / esbuild children are reaped instead of accumulating as
   zombie processes
@@ -177,7 +181,9 @@ apparatus runs only inside energiya.
     в консоль контейнера (`docker exec -it … bash -l`), 3 прокинуть порт
     (`channel.sh -f FOLDER up`, prompts `HOST:GUEST`), 4 остановить контейнер
     (`docker stop`), 5 статус контейнера (`docker ps -a --filter
-    ancestor=energiya` + forwards). No flight actions. Link b) «пульт бурана
+    ancestor=energiya` + forwards), i поднять энергию + инференс хоста
+    (`launch.sh --no-pi --network-host` on Linux; plain launch on macOS —
+    see «Host inference» below). No flight actions. Link b) «пульт бурана
     (dotfiles)» appears ONLY when the folder has buran (`buran/bin` present,
     i.e. dotfiles) → jumps to the buran panel.
   - **buran panel — flight ops only.** Header: container state + buran
@@ -307,6 +313,23 @@ Notes:
   and recreate forever
 - the in-container dev server must listen on `0.0.0.0` (not `127.0.0.1`) for
   host access to reach it
+
+### Host inference (llama.cpp on the host)
+
+The energiya panel's i) item («поднять энергию + инференс хоста») launches the
+container so a host-local inference server (llama.cpp on `:18080`) is reachable
+from inside:
+
+- **Linux** — `energiya launch --network-host`: the container shares the host
+  network namespace, so `http://127.0.0.1:18080` inside reaches the host's
+  llama.cpp even when it binds only loopback. `-p` is incompatible (all
+  container ports are already on the host); switching a RUNNING container to
+  host networking recreates it — the panel asks for confirmation first
+  (`--recreate` on the CLI).
+- **macOS** — nothing special: Docker Desktop's `host.docker.internal` already
+  forwards to the Mac's loopback, so `http://host.docker.internal:18080` works
+  on the default bridge. `--network-host` would enter the Linux VM's
+  namespace, not macOS's — never use it for this.
 
 ## Reaching the corporate network (VPN, internal CAs)
 

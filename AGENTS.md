@@ -172,7 +172,8 @@ verbs (`assemble`, `abort`, `preflight`). On the host the prerequisites are
 bash + docker only (no fzf, no node): `energiya <verb>` is a plain docker CLI
 for any folder and no-args opens the zero-dependency **container control panel
 for the current folder** (`bin/host-panel.sh`) — CONTAINER ops only (raise
-energi, container console, port forward, stop, status); the b) link to the
+energi, raise with host inference (llama.cpp :18080), container console, port
+forward, stop, status); the b) link to the
 buran panel appears only when the folder has buran. Hard separation from the
 host `buran` flight panel — the two never mix action sets; docker-only
 orchestration, help via `-h`. The host launcher is portable — no
@@ -195,7 +196,7 @@ control, dotfiles-only). Help is Russian: every verb has
   `dock`, so a new skill needs no rebuild — but a skill added to the
   **Dockerfile** list does, and the launch overlay cannot add it.
 
-The Dockerfile COPYs `common/pi/` and `common/nvim/` (post-restructure paths).
+The Dockerfile COPYs `common/pi/`, `common/nvim/` and the theme snapshot (`theme/active/pi.json` baked as the `omarchy-system` theme) (post-restructure paths).
 Full detail: `energ/README.md`.
 
 ## buran

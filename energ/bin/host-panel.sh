@@ -78,6 +78,36 @@ host_panel_launch() {
   return 0
 }
 
+# Launch with the host's local inference (llama.cpp :18080) reachable inside.
+# Linux: host networking — 127.0.0.1:18080 works even when llama.cpp binds
+# loopback only. macOS: Docker Desktop's host.docker.internal already forwards
+# to the Mac's loopback, so a plain launch is enough (--network-host would
+# enter the VM's namespace, not macOS's).
+host_panel_launch_inference() {
+  local folder="$1" c="$2" os net ans
+  local args=(--no-pi)
+  os="$(uname -s)"
+  if [ "$os" != Darwin ]; then
+    args+=(--network-host)
+    net="$(docker inspect -f '{{.HostConfig.NetworkMode}}' "$c" 2>/dev/null || true)"
+    if [ -n "$net" ] && [ "$net" != host ] && host_panel_running "$c"; then
+      printf '⚠ сеть %s → host: пересоздание контейнера убьёт агентов внутри.\n' "$net"
+      read -r -p 'пересоздать? [y/N] ' ans || return 0
+      case "$ans" in
+      [yY] | [yY][eE][sS]) args+=(--recreate) ;;
+      *) return 0 ;;
+      esac
+    fi
+  fi
+  bash "${PANEL_DIR}/launch.sh" "${args[@]}" "$folder" || true
+  if [ "$os" = Darwin ]; then
+    printf 'Инференс хоста внутри: http://host.docker.internal:18080\n'
+  else
+    printf 'Инференс хоста внутри: http://127.0.0.1:18080 (сеть хоста — работает, даже если llama.cpp слушает только loopback)\n'
+  fi
+  return 0
+}
+
 host_panel_console() {
   host_panel_need_running "$1" || return 0
   docker exec -it -w /home/agent/workspace "$1" bash -l || true
@@ -253,6 +283,7 @@ energiya_dispatch() {
   3) host_panel_forward "$MENU_FOLDER" "$MENU_CONTAINER" ;;
   4) host_panel_stop "$MENU_CONTAINER" ;;
   5) host_panel_status "$MENU_CONTAINER" ;;
+  i) host_panel_launch_inference "$MENU_FOLDER" "$MENU_CONTAINER" ;;
   b) energiya_host_panel "$(host_panel_repo_root)" buran ;;
   esac
 }
@@ -284,8 +315,8 @@ energiya_host_panel() {
     MENU_LABELS=('поднять буран (orbit)' 'перезапустить (restart)' 'посадка (land)' 'телеметрия' 'облёт аналога (analog)' 'пульт бурана внутри' 'панель энергии (dotfiles)' 'выход')
     panel_loop buran_dispatch
   else
-    MENU_KEYS=(1 2 3 4 5)
-    MENU_LABELS=('поднять энергию' 'войти в консоль контейнера' 'прокинуть порт' 'остановить контейнер' 'статус контейнера')
+    MENU_KEYS=(1 2 3 4 5 i)
+    MENU_LABELS=('поднять энергию' 'войти в консоль контейнера' 'прокинуть порт' 'остановить контейнер' 'статус контейнера' 'поднять энергию + инференс хоста (llama.cpp :18080)')
     if host_panel_has_buran "$folder"; then
       MENU_KEYS+=(b)
       MENU_LABELS+=('пульт бурана (dotfiles)')
