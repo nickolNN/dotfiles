@@ -56,6 +56,25 @@ settled; revisit only with a new decision, not by accident.
   (`dot deploy`/`dot status`) already existed, the file count is small, and
   capture-after-atomic-write semantics are native to the manifest design.
 
+## Terminal separation (macOS vs Omarchy)
+
+Revised after the merge: a shared tmux session attached by every Alacritty
+window mirrors all windows and breaks Hyprland tiling. So:
+
+- **Alacritty autostart differs**: macOS attaches tmux (`tmux attach || tmux`);
+  Linux runs plain zsh (Hyprland is the multiplexer; tmux manual). The `shell`
+  key lives in the platform overlay.
+- **tmux bindings are the macOS set everywhere** (C-h/j/k/l panes, `"`/`%`
+  splits, c new-window, prefix C-a) — the Omarchy bindings were unfamiliar and
+  broke muscle memory. **The Omarchy look is kept maximally** (theme-aware
+  statusline, named colors, COPY/PREFIX/ZOOM): the user prefers it over the old
+  hackerman/tpm look and FPS improved.
+- **Structure**: `common/tmux/{bindings,look}.conf` shared; `macos/tmux.conf` /
+  `omarchy/tmux.conf` are platform entry points sourcing them.
+- **tpm/tmux-sensible removed** (Brewfile dep dropped, defaults inlined);
+  restoring is a deferred option (`docs/BACKLOG.md`). `default-terminal` is
+  `tmux-256color` on both.
+
 ## Public repo hygiene
 
 The repo is public. `shell.json` was scanned and holds no credentials (the

@@ -6,6 +6,10 @@
 
 general.import = ["~/.config/alacritty/themes/omarchy-system.toml"]
 
+[terminal]
+# macOS: tmux is the multiplexer — attach the shared session, or create it.
+shell = { program = "zsh", args = ["-l", "-c", "tmux attach || tmux"] }
+
 [window]
 option_as_alt = "Both"
 decorations_theme_variant = "Dark"

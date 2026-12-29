@@ -4,6 +4,11 @@
 
 general.import = ["~/.local/state/omarchy/current/theme/alacritty.toml"]
 
+[terminal]
+# Linux: plain zsh, no tmux autostart — Hyprland tiles independent windows.
+# tmux is available manually when wanted.
+shell = { program = "zsh", args = ["-l"] }
+
 [window]
 padding = { x = 14, y = 14 }
 decorations = "None"

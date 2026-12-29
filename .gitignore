@@ -45,3 +45,6 @@ node_modules/
 /.issue-step-result.json
 /plan.md
 buran/backend/test-results/
+
+# Deploy backups — never track (may contain secrets)
+*.bak.*

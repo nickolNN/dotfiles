@@ -27,8 +27,9 @@ themselves — do NOT create a PR.
 - pi: only `retry` + `theme` are synced (injected from
   `common/pi/settings.partial.json`); everything else machine-local.
 - Font: JetBrainsMono Nerd Font, size 14, both platforms. Brewfile cask added.
-- tmux: Omarchy theme-aware base, prefix `Ctrl-A`, OSC52 passthrough;
-  `heading.sh` deleted.
+- tmux: macOS bindings (C-h/j/k/l panes, `"`/`%` splits, prefix `Ctrl-A`) +
+  Omarchy theme-aware look, shared via `common/tmux/{bindings,look}.conf`;
+  platform entry `macos/tmux.conf`. tpm removed; `heading.sh` deleted.
 - alacritty: common base + `platform.toml` overlay (imports replace arrays
   wholesale, so keyboard/window keys live in the overlay).
 - nvim: LazyVim union; Omarchy plugins conditional on `$OMARCHY_PATH`;
@@ -131,8 +132,8 @@ Execute in order. Backups are automatic (`<path>.bak.<epoch>`).
 ## Verification checklist
 
 - `bin/dot status` → 0 drift.
-- tmux: `tmux show-options -g prefix` → `C-a`; statusline is theme-aware
-  (named colors), no heading.sh segment.
+- tmux: `tmux show-options -g prefix` → `C-a`; pane nav C-h/j/k/l; statusline
+  is theme-aware (named colors), no heading.sh segment; no tpm.
 - alacritty: base + `platform.toml` + `themes/omarchy-system.toml` parse
   (tomllib); font JetBrainsMono Nerd Font 14; new window launches zsh→tmux.
 - nvim: launches, colorscheme matches the snapshot (matte-black), pi-integration

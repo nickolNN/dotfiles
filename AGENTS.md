@@ -98,12 +98,19 @@ remain; cleanup is backlog).
   (`:Lazy sync` to update). See `docs/BACKLOG.md` for the Mac deploy session.
 - tmux prefix is `Ctrl-a` on both platforms (Omarchy's `Ctrl-Space` is taken by
   keyboard-layout switching); `Ctrl-a a` sends the prefix to a nested session.
-  The tmux config is Omarchy's theme-aware base plus OSC52 passthrough.
-- Alacritty launches `zsh -l -c "tmux attach || tmux"` on both platforms, so
-  tmux is always the outer shell. Font: JetBrainsMono Nerd Font, size 14, shared.
-  Alacritty config splits into a common base + platform overlay
-  (`platform.toml`), because imports replace arrays wholesale — keyboard/window
-  keys live in the overlay, not the base.
+  Bindings are the user's familiar **macOS set** (C-h/j/k/l panes, `"`/`%`
+  splits, c new-window) shared by both platforms; the **look is Omarchy's**
+  theme-aware statusline (named colors, COPY/PREFIX/ZOOM), kept maximally.
+  Config splits into `common/tmux/{bindings,look}.conf` sourced by the platform
+  entry points `macos/tmux.conf` / `omarchy/tmux.conf`. tpm/tmux-sensible removed
+  (defaults explicit; restoring is backlog).
+- Alacritty launches **tmux on macOS** (`zsh -l -c "tmux attach || tmux"`) but
+  **plain zsh on Linux** (`zsh -l`) — Hyprland tiles independent windows there,
+  so a shared tmux session would mirror every window and break tiling; tmux is
+  manual on Linux. The `shell` key lives in the platform overlay. Font:
+  JetBrainsMono Nerd Font, size 14, shared. Alacritty config splits into a common
+  base + platform overlay (`platform.toml`), because imports replace arrays
+  wholesale — keyboard/window/shell keys live in the overlay, not the base.
 - Neovim is LazyVim: plugins in `common/nvim/lua/plugins/*.lua` plus
   `lazyvim.json` extras; Omarchy-only plugins live in `lua/plugins/omarchy/`
   guarded on `$OMARCHY_PATH`. Colorscheme is owned by the theme snapshot on

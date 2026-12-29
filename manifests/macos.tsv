@@ -3,7 +3,7 @@
 # Compat symlinks at the repo root keep old Mac links alive until re-deploy.
 
 # ── terminal core (common) ──
-link	common/tmux/tmux.conf	.config/tmux/tmux.conf
+link	macos/tmux.conf	.config/tmux/tmux.conf
 link	common/nvim	.config/nvim
 link	common/alacritty/alacritty.toml	.config/alacritty/alacritty.toml
 link	macos/alacritty-platform.toml	.config/alacritty/platform.toml

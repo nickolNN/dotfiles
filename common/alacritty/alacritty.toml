@@ -20,4 +20,5 @@ bold_italic = { family = "JetBrainsMono Nerd Font", style = "Bold Italic" }
 
 [terminal]
 osc52 = "CopyPaste"
-shell = { program = "zsh", args = ["-l", "-c", "tmux attach || tmux"] }
+# shell lives in the platform overlay: macOS attaches tmux, Linux runs plain
+# zsh so Hyprland tiles independent windows.

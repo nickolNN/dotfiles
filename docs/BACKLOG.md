@@ -19,6 +19,12 @@ that makes it actionable.
 - **Generalize menu LAN IP**. Done pre-push: InvokeAI menu entry switched from
   LAN IP to localhost. If other machines need the LAN address, make it a
   host-specific overlay.
+- **tpm removal is temporary**. Trigger: user wants plugin management back.
+  tpm/tmux-sensible were removed (Brewfile dep dropped, defaults inlined into
+  `common/tmux/bindings.conf`) because the Omarchy theme-aware look without them
+  is better and FPS improved. To restore: re-add `brew "tpm"`, put the tpm run
+  line + `@plugin` declarations in `macos/tmux.conf` (platform-specific), keep
+  bindings/look shared.
 - **Third-party plugin reinstall manifest verification**. Trigger: new Linux
   machine bootstrap. `omarchy/plugins.manifest` lists git URLs; confirm
   `dot deploy` clones them correctly on a fresh machine.

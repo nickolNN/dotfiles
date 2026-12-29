@@ -22,7 +22,6 @@ brew "ripgrep"
 # Terminal multiplexer
 brew "tmux"
 # Plugin manager for tmux
-brew "tpm"
 # Fish-like fast/unobtrusive autosuggestions for zsh
 brew "zsh-autosuggestions"
 # Zsh command-line syntax highlighting as you type (source it last)
