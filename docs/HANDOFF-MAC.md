@@ -20,9 +20,8 @@ themselves — do NOT create a PR.
   overlay), `omarchy/` (Linux-only), `theme/active/` (matte-black snapshot).
 - `bin/dot` — manifest-driven deploy/status/adopt/theme capture|apply.
 - `manifests/macos.tsv` — the Mac manifest (already written, reviewed).
-- Root compat symlinks (`tmux → common/tmux`, `pi → common/pi`, `Brewfile →
-  macos/Brewfile`, etc.) keep the Mac's pre-restructure live links resolving
-  until you re-deploy.
+- Root compat symlinks are REMOVED: the repo moved from `~/.config` to
+  `~/dotfiles`, so every live link points straight at a layer path.
 - Theme authority is Linux. `theme/active/` is the generated snapshot; the Mac
   consumes it. The handmade hackerman is retired from active use.
 - pi: only `retry` + `theme` are synced (injected from
@@ -34,9 +33,10 @@ themselves — do NOT create a PR.
   wholesale, so keyboard/window keys live in the overlay).
 - nvim: LazyVim union; Omarchy plugins conditional on `$OMARCHY_PATH`;
   colorscheme owned by the theme snapshot.
-- zsh: `common/zshrc` reconstructed from the documented stack (NOT from the live
-  Mac file — reconciliation is your task). zsh stack installed on Linux; Mac
-  already has it via brew.
+- zsh: `common/zshrc` adopted from the live Mac config (the user's reference
+  setup — reconciliation DONE). `energiya` is symlinked into `~/.local/bin` by
+  `energ/install-cli.sh`; provider keys stay in pi's gitignored `models.json`.
+  zsh stack installed on Linux; Mac already has it via brew.
 
 ## Mac deploy runbook
 
@@ -54,12 +54,16 @@ Execute in order. Backups are automatic (`<path>.bak.<epoch>`).
    backed up, then linked to `common/`/`macos/`/`theme/active/`. The pi inject
    writes `common/pi/settings.json` (see gotcha G1).
 5. `bin/dot status` — expect 0 drift. Investigate any DRIFT/MISSING.
-6. Reconcile zshrc (gotcha G2): the deploy backed up the Mac's original
-   `~/.zshrc` to `~/.zshrc.bak.<epoch>`. Diff it against `common/zshrc`, merge
-   the user's real tweaks into `common/zshrc` (keep platform branches), verify
-   `zsh -n common/zshrc` and a clean interactive start. The user is NOT fully
-   satisfied with the old Mac config — improve, don't blindly restore.
-7. Remove the dangling `~/.config/tmux/heading.sh` link (repo deleted the file).
+6. zshrc reconciliation — DONE. `common/zshrc` adopts the live Mac config from
+   `~/.zshrc.bak.1798389180` (the user likes it; it is the reference setup),
+   with Linux platform branches kept. The YADRO key lives only in pi's
+   gitignored `models.json` (no shell export); `energ/install-cli.sh` symlinks
+   `energiya` into `~/.local/bin` and removes the legacy alias block from
+   `~/.zshrc.local` (never through the `~/.zshrc` symlink into the repo).
+   Verified:
+   `zsh -n` + clean interactive start (0.22 s, plugins and completions loaded).
+7. heading.sh — DONE: `~/.config/tmux` is a real directory with only the
+   manifest-linked `tmux.conf`.
 8. Verify each app (checklist below). Reload tmux: `tmux source-file
    ~/.config/tmux/tmux.conf`. New alacritty windows launch zsh→tmux.
 9. Close Mac-triggered backlog items in `docs/BACKLOG.md` (mark done / move to
@@ -81,20 +85,22 @@ Execute in order. Backups are automatic (`<path>.bak.<epoch>`).
   expected; commit it. The bulk keys remain Mac-specific but live in the repo
   (this is the existing fully-git-backed Mac pi design). Linux ignores this file
   (machine-local there), so no cross-contamination.
-- **G2 — zshrc reconciliation source is the backup.** `common/zshrc` was built
-  from AGENTS.md documentation, not the live Mac file. After deploy the original
-  Mac zshrc is at `~/.zshrc.bak.<epoch>`. Diff/merge from there. Preserve the
-  user's real tweaks; keep Mac/Linux platform branches; `~/.zshrc.local`
-  (untracked) is sourced last for secrets.
+- **G2 — zshrc reconciliation source is the backup (DONE).** The original Mac
+  zshrc lives at `~/.zshrc.bak.1798389180`; `common/zshrc` adopts it with
+  Mac/Linux platform branches. Machine-local overrides live in
+  `~/.zshrc.local` (untracked, sourced last); `energ/install-cli.sh` removes
+  the retired alias block and symlinks `energiya`; the YADRO key lives in pi's
+  gitignored `models.json`. The Docker Desktop marker
+  block is generalized to `$HOME`
+  so Docker Desktop does not re-append through the symlink into the repo.
 - **G3 — git config path.** The manifest links `~/.config/git/config`. If the
   Mac reads `~/.gitconfig` instead, either move/merge its content into
   `common/git/config` or add `[include] path = ~/.config/git/config` to
   `~/.gitconfig`. The credential helper is now portable (`!gh auth
   git-credential`, PATH-resolved) — verify `gh auth status` works on the Mac.
-- **G4 — compat symlinks removal.** After deploy, confirm every Mac live link
-  resolves to a `common/`/`macos/`/`theme/` path (not through a root compat
-  link). Then remove the root compat symlinks (`alacritty`, `cliamp`, `nvim`,
-  `pi`, `tmux`, `Brewfile`), commit. This is the backlog trigger.
+- **G4 — compat symlinks removal (DONE).** The repo moved to `~/dotfiles`;
+  root compat symlinks (`alacritty`, `cliamp`, `nvim`, `pi`, `tmux`, `Brewfile`)
+  deleted via `git rm`. Every Mac live link resolves to a layer path.
 - **G5 — theme artifacts land inside the repo.** Because `.config/nvim` and
   `.config/pi` are dir symlinks into the repo, the Mac theme links
   (`common/nvim/lua/plugins/omarchy-theme.lua`,
@@ -113,6 +119,14 @@ Execute in order. Backups are automatic (`<path>.bak.<epoch>`).
   config (speed/EQ/visualizer/radio customizations). The Mac's old cliamp config
   is backed up; verify the Linux-derived config is acceptable on the Mac or
   reconcile.
+- **G9 — repo must not live inside `~/.config`.** When the repo WAS `~/.config`,
+  manifest file links like `.config/tmux/tmux.conf` resolved onto the repo file
+  itself: `apply_link` backed up the repo file and left a self-referential
+  symlink (Alacritty fell back to a plain shell, no tmux). Fixed by moving the
+  repo to `~/dotfiles` + a self-link guard in `apply_link`. Related:
+  `energ/host-notify/install.sh` now bootout+bootstraps the LaunchAgent
+  (kickstart alone kept the old plist path in launchd's memory); re-run it and
+  `energ/install-cli.sh` after any repo move.
 
 ## Verification checklist
 
@@ -167,7 +181,8 @@ Full list in `docs/DECISIONS.md`. Key ones:
 
 - Lives in the terminal; wants ONE identical console experience across all
   devices (zsh + tmux + nvim + theme).
-- The old Mac zshrc is not fully satisfactory — improve during reconciliation.
+- The Mac zsh config is the reference setup — the user likes it; adopted as
+  `common/zshrc` (supersedes the earlier "not fully satisfactory" note).
 - Russian for human-facing reports/chat; English for all code/comments/agent
   docs. Repo is PUBLIC — never commit secrets.
 - User opens PRs themselves; agent pushes branches only.

@@ -20,13 +20,12 @@ link	common/pi/agents	.pi/agent/agents
 link	common/pi/extensions/subagent	.pi/agent/extensions/subagent
 link	common/pi/extensions/question.ts	.pi/agent/extensions/question.ts
 link	common/pi/extensions/skill-tool.ts	.pi/agent/extensions/skill-tool.ts
-link	common/pi/extensions/permissions.ts	.pi/agent/extensions/permissions.ts
 link	common/pi/extensions/notify-desktop.ts	.pi/agent/extensions/notify-desktop.ts
 link	common/pi/themes/hackerman.json	.pi/agent/themes/hackerman.json
 link	common/pi/themes/matrix.json	.pi/agent/themes/matrix.json
 link	agent-skills/container-environment	.pi/agent/skills/container-environment
 link	agent-skills/refine	.pi/agent/skills/refine
-link	agent-skills/issue-resolver-ops	.pi/agent/skills/issue-resolver-ops
+link	agent-skills/buran-ops	.pi/agent/skills/buran-ops
 link	agent-skills/artifact-style	.pi/agent/skills/artifact-style
 link	agent-skills/devops-recipes	.pi/agent/skills/devops-recipes
 link	agent-skills/task-manager	.pi/agent/skills/task-manager

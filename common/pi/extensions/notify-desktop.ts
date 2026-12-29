@@ -4,12 +4,12 @@
  *
  * Host session:  auto-loaded from ~/.config/pi/extensions/, posts to the
  *                loopback bridge (127.0.0.1).
- * Container:     baked from pi/extensions/ into the dotfiles-agent image,
+ * Container:     baked from pi/extensions/ into the energiya image,
  *                posts to the host bridge via Docker Desktop's
  *                `host.docker.internal` (forwards to the host loopback).
  *
  * Every notification is labelled with its source: PI_NOTIFY_LABEL when set
- * (spawn-pi-agent.sh and attach.sh pass the workspace folder basename — the
+ * (launch.sh and dock.sh pass the workspace folder basename — the
  * same key as the ~/.pi-notify/<label>.attach file the bridge matches for
  * Attach and focus), otherwise "container" inside a container or "host" for
  * a host session. PI_NOTIFY_URL and PI_NOTIFY_PORT override the bridge
@@ -24,7 +24,7 @@
  *
  * On the host, the tmux session owning this Pi is recorded under
  * ~/.pi-notify so the bridge can attach and judge focus (containers record it
- * from spawn-pi-agent.sh instead).
+ * from launch.sh instead).
  *
  * Message bodies are flattened from markdown to plain text BEFORE trimming,
  * so truncation can never strand a `**bold**`, `[link]`, `]`, `)`, or other
@@ -59,7 +59,7 @@ function sourceLabel(): string {
 /**
  * On the host, record the tmux session that owns this Pi so the bridge can
  * offer Attach and judge focus. A no-op when not inside tmux; containers
- * record their session from spawn-pi-agent.sh instead.
+ * record their session from launch.sh instead.
  */
 function recordHostTmuxSession(label: string): void {
   if (IN_CONTAINER || !process.env.TMUX) return;

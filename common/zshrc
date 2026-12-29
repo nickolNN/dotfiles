@@ -1,77 +1,173 @@
 # Shared zsh config for macOS and Omarchy Linux (repo: common/zshrc).
+# Adopted from the live Mac config — the reference setup — with platform
+# branches for Omarchy. Machine-local bits (overrides) live in ~/.zshrc.local,
+# sourced last; `energiya` is symlinked into ~/.local/bin by
+# energ/install-cli.sh; provider API keys live in pi's gitignored models.json,
+# not in shell env.
+#
 # Plugin order is load-bearing: compinit -> fzf key-bindings ->
 # zsh-autosuggestions -> zsh-syntax-highlighting. Highlighting goes last
-# because it re-wraps every ZLE widget. No plugin manager.
+# because it re-wraps every ZLE widget; autosuggestions wraps whatever
+# bindings exist when it loads, so fzf's ^R/^T must be bound before it.
+# No plugin manager.
+#
+# zsh-autocomplete is deliberately NOT used: it takes over the ZLE completion
+# layer, demands the top of the file and forbids any call to compinit, which
+# collides with zsh-autosuggestions (both repaint the region).
 
-# Deduplicate; always assign to the path array, never the PATH scalar —
-# typeset -U only enforces uniqueness on array assignment.
+# Dedupe: fpath is tied to the exported FPATH, so without this every nested
+# shell (alacritty login zsh -> tmux -> panes) re-adds the same entries.
+# Always assign to the path array, never the PATH scalar: typeset -U only
+# enforces uniqueness on array assignment.
 typeset -U path fpath
 
-# zsh persists no history without these.
-HISTFILE=$HOME/.zsh_history
-HISTSIZE=10000
-SAVEHIST=10000
-setopt APPEND_HISTORY HIST_IGNORE_DUPS
-
 if [[ $OSTYPE == darwin* ]]; then
-	# Homebrew: Apple Silicon prefix, Intel fallback.
-	if [[ -d /opt/homebrew ]]; then
-		brew_prefix=/opt/homebrew
-	else
-		brew_prefix=/usr/local
+	# .zprofile runs `brew shellenv` for login shells; tmux panes are
+	# non-login, so keep a fork-free default here.
+	if [[ -z ${HOMEBREW_PREFIX:-} ]]; then
+		if   [[ -d /opt/homebrew ]]; then export HOMEBREW_PREFIX=/opt/homebrew
+		elif [[ -d /usr/local    ]]; then export HOMEBREW_PREFIX=/usr/local
+		fi
 	fi
-	path=($brew_prefix/bin $brew_prefix/sbin $path)
-	fpath=($brew_prefix/share/zsh/site-functions $fpath)
+	path=($HOMEBREW_PREFIX/bin $HOMEBREW_PREFIX/sbin $path)
+	fpath=($HOMEBREW_PREFIX/share/zsh/site-functions $fpath)
 
 	# pi keeps its config in the repo-backed directory on Mac only;
 	# Linux uses the ~/.pi/agent default.
 	export PI_CODING_AGENT_DIR=$HOME/.config/pi
 
-	fzf_key_bindings=$brew_prefix/opt/fzf/shell/key-bindings.zsh
-	autosuggestions=$brew_prefix/share/zsh-autosuggestions/zsh-autosuggestions.zsh
-	syntax_highlighting=$brew_prefix/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
-else
-	# Mirrors Omarchy's env stub (~/.local/bin on PATH) without touching
-	# the bash integration; zsh is terminal-only, the login shell stays bash.
-	path=($HOME/.local/bin $path)
+	# pnpm's Mac location; on Linux pnpm lives under ~/.local/share.
+	export PNPM_HOME=$HOME/Library/pnpm
+	path=($PNPM_HOME $path)
 
+	fzf_key_bindings=$HOMEBREW_PREFIX/opt/fzf/shell/key-bindings.zsh
+	autosuggestions=$HOMEBREW_PREFIX/share/zsh-autosuggestions/zsh-autosuggestions.zsh
+	syntax_highlighting=$HOMEBREW_PREFIX/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
+else
 	fzf_key_bindings=/usr/share/fzf/key-bindings.zsh
 	autosuggestions=/usr/share/zsh/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh
 	syntax_highlighting=/usr/share/zsh/plugins/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
 fi
 
-autoload -Uz compinit
-compinit
-zstyle ':completion:*' menu select
+# energ/install-cli.sh links `energiya`/`buran` into ~/.local/bin on both
+# platforms; on Linux this mirrors Omarchy's env stub without touching the
+# bash integration (zsh is terminal-only, the login shell stays bash).
+path=($HOME/.local/bin $path)
 
-# nvm, only when installed: resolve the default alias straight to a node
-# version instead of sourcing nvm.sh at startup (that line cost ~0.5s of
-# a 0.75s shell start). The nvm command itself lazy-loads.
+path+=($HOME/go/bin)
+
+# pi-memory (long-term memory) for host sessions; containers use the
+# shared agent-memory Docker volume instead (energ/README.md).
+export PI_MEMORY_DIR=$HOME/.config/pi/memory
+
+# --- node ------------------------------------------------------------------
 export NVM_DIR=$HOME/.nvm
+
+# Put nvm's default version on PATH without sourcing nvm.sh: that one line was
+# ~0.5 s of the 0.75 s startup (zprof: nvm 47%, nvm_auto 30%). `node`, `npm` and
+# the global packages (pi, agent-browser, yarn) keep working; the `nvm` command
+# itself is loaded on first use.
+_zshrc_nvm_onpath() {
+	setopt localoptions nullglob
+	[[ -d $NVM_DIR/versions/node ]] || return
+	local req d
+	read -r req < $NVM_DIR/alias/default || true
+	req=${req#v}
+	req=${req//[!0-9.]/}          # "lts/iron", "node", "system" -> empty
+	for d in $NVM_DIR/versions/node/v${req}(N/); do path=("$d/bin" $path); return; done
+	for d in $NVM_DIR/versions/node/v${req}.(N/on); do path=("$d/bin" $path); return; done
+	for d in $NVM_DIR/versions/node/*(N/on); do path=("$d/bin" $path); return; done
+}
+_zshrc_nvm_onpath
+unfunction _zshrc_nvm_onpath
+
 if [[ -d $NVM_DIR ]]; then
-	if [[ -r $NVM_DIR/alias/default ]]; then
-		nvm_alias=$(<"$NVM_DIR/alias/default")
-		nvm_alias=${nvm_alias#v}
-		# Numeric-sort glob, highest version first; a partial alias like
-		# "22" matches every installed v22.x. Non-version aliases
-		# ("lts/*", "node") fall back to the highest installed version.
-		nvm_versions=($NVM_DIR/versions/node/v${nvm_alias}*(NnOn))
-		(( $#nvm_versions )) || nvm_versions=($NVM_DIR/versions/node/v*(NnOn))
-		(( $#nvm_versions )) && path=(${nvm_versions[1]}/bin $path)
-		unset nvm_alias nvm_versions
-	fi
-	if [[ -s $NVM_DIR/nvm.sh ]]; then
-		nvm() {
-			unset -f nvm
-			. "$NVM_DIR/nvm.sh"
-			nvm "$@"
-		}
-	fi
+	nvm() {
+		unfunction nvm
+		[[ -s $NVM_DIR/nvm.sh ]] && source $NVM_DIR/nvm.sh
+		nvm "$@"
+	}
 fi
 
-[[ -r $fzf_key_bindings ]] && . "$fzf_key_bindings"
-[[ -r $autosuggestions ]] && . "$autosuggestions"
-[[ -r $syntax_highlighting ]] && . "$syntax_highlighting"
+# --- history ---------------------------------------------------------------
+# macOS /etc/zshrc caps history at HISTSIZE=2000/SAVEHIST=1000 with no sharing,
+# so panes forgot each other's commands. SHARE_HISTORY keeps every open shell
+# in sync.
+HISTFILE=$HOME/.zsh_history
+HISTSIZE=50000
+SAVEHIST=50000
+setopt SHARE_HISTORY EXTENDED_HISTORY \
+       HIST_IGNORE_ALL_DUPS HIST_EXPIRE_DUPS_FIRST HIST_REDUCE_BLANKS \
+       HIST_IGNORE_SPACE HIST_VERIFY
+
+# --- options ---------------------------------------------------------------
+unsetopt FLOW_CONTROL   # Ctrl-S / Ctrl-Q no longer freeze the terminal
+setopt NO_BEEP
+bindkey '^A' beginning-of-line   # tmux prefix is also Ctrl-a; harmless here
+[[ -n ${terminfo[khome]} ]] && bindkey "${terminfo[khome]}" beginning-of-line
+[[ -n ${terminfo[kend]}  ]] && bindkey "${terminfo[kend]}"  end-of-line
+
+# --- completion ------------------------------------------------------------
+# Docker's completion dir must be on fpath before compinit, so ${_comps[docker]}
+# is set and the Docker Desktop marker block below stays a no-op.
+[[ -d $HOME/.docker/completions ]] && fpath=($HOME/.docker/completions $fpath)
+
+zstyle ':completion:*' menu select                     # arrow-key picker
+zstyle ':completion:*' completer _complete _match _approximate
+zstyle ':completion:*:match:*' original only
+zstyle ':completion:*:approximate:*' max-errors 1 numeric
+zstyle ':completion:*' matcher-list 'm:{a-zA-Z}={A-Za-z}' \
+  'r:|[._-]=* r:|=*' 'l:|=* r:|=*'                     # case- and word-insensitive
+zstyle ':completion:*' list-colors \
+  ${(s.:.)LS_COLORS:-'di=34:ln=35:so=32:pi=33:ex=31:bd=46;34:cd=43;34:su=41;30:sg=46;30:tw=42;30:ow=43;30'}
+zstyle ':completion:*' group-name ''
+zstyle ':completion:*:descriptions' format '%F{yellow}-- %d --%f'
+zstyle ':completion:*:warnings' format '%F{red}-- no matches --%f'
+zstyle ':completion:*' use-cache yes
+zstyle ':completion:*' cache-path "$HOME/.zsh/compcache"
+[[ -d $HOME/.zsh/compcache ]] || mkdir -p "$HOME/.zsh/compcache"
+
+autoload -Uz compinit
+if [[ -f $HOME/.zcompdump && $HOME/.zcompdump(#qN.mh-24) ]]; then
+	compinit -C            # dump < 24 h old: skip the insecure-directory audit
+else
+	compinit
+fi
+
+# The following lines have been added by Docker Desktop to enable Docker CLI completions.
+# Generalized to $HOME and kept so Docker Desktop sees its marker block and
+# does not re-append it through the ~/.zshrc symlink into the repo. No-op:
+# docker completions are already on fpath and compinit has run above.
+if [[ -d $HOME/.docker/completions ]]; then
+	fpath=($HOME/.docker/completions $fpath)
+	autoload -Uz compinit
+	(( ${+_comps[docker]} )) || compinit
+fi
+# End of Docker CLI completions
+
+# --- fzf -------------------------------------------------------------------
+# Fuzzy history (^R), file picker (^T), cd-by-dir (Alt-C). Only the key
+# bindings are sourced; completion stays with compinit above. The -t 0 test
+# skips this in a non-tty shell, where fzf would emit "can't change option: zle".
+if [[ -t 0 && -r $fzf_key_bindings ]]; then
+	export FZF_DEFAULT_OPTS='--layout=reverse --height 40% --border --info=inline'
+	source $fzf_key_bindings
+fi
+
+# --- zsh-autosuggestions ----------------------------------------------------
+if [[ -r $autosuggestions ]]; then
+	source $autosuggestions
+	ZSH_AUTOSUGGEST_STRATEGY=(history completion)
+	ZSH_AUTOSUGGEST_HIGHLIGHT_STYLE='fg=8'
+fi
+
+# --- zsh-syntax-highlighting -------------------------------------------------
+# Keep last: it re-wraps all ZLE widgets, including fzf's and
+# zsh-autosuggestions'.
+[[ -r $syntax_highlighting ]] && source $syntax_highlighting
 
 # Machine-local overrides and secrets; untracked, never synced.
-[[ -r $HOME/.zshrc.local ]] && . "$HOME/.zshrc.local"
+# energ/install-cli.sh removes the legacy alias block from this file and
+# symlinks `energiya` into ~/.local/bin (no ZLE widgets involved, so loading
+# below the plugins is harmless).
+[[ -r $HOME/.zshrc.local ]] && . $HOME/.zshrc.local

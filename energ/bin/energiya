@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+  cat <<'EOF'
+Использование: energiya <глагол> [аргументы...]
+       energiya (без аргументов): на хосте — панель энергии текущей папки (bash); внутри — панель окружения (fzf)
+       energiya help <глагол>    справка глагола
+
+Глаголы — только с хоста: операции docker над контейнером.
+Внутри контейнера доступны панель окружения (energiya без аргументов) и buran.
+
+Папочные (от $PWD; FOLDER или -f переопределяет):
+  launch     [opts] [FOLDER]              pi-агент в контейнере папки
+  dock       [opts] [FOLDER] [-- CMD...]  оболочка — или любая команда — в контейнере папки
+  channel    [-f FOLDER] up|down|list     разовый проброс порта хост→контейнер (без перезапуска)
+  callsign   FOLDER                       имя контейнера для папки
+
+Общие:
+  assemble   [--no-cache]                 собрать образ energiya для архитектуры хоста
+  abort      [--prune-deps]               остановить и удалить все контейнеры energiya
+  preflight  <container> [dockerfile]     предупредить о remote-скиллах, которых нет в образе
+
+«Полёт без экипажа»
+EOF
+}
+
+# Resolve the real directory even when invoked through a ~/.local/bin symlink.
+SOURCE="${BASH_SOURCE[0]}"
+while [ -L "$SOURCE" ]; do
+  DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
+  SOURCE="$(readlink "$SOURCE")"
+  [[ "$SOURCE" != /* ]] && SOURCE="${DIR}/${SOURCE}"
+done
+SCRIPT_DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
+
+script_for() {
+  case "$1" in
+  launch) echo "launch.sh" ;;
+  dock) echo "dock.sh" ;;
+  channel) echo "channel.sh" ;;
+  abort) echo "abort.sh" ;;
+  assemble) echo "assemble.sh" ;;
+  preflight) echo "preflight.sh" ;;
+  callsign) echo "callsign.sh" ;;
+  *) return 1 ;;
+  esac
+}
+
+in_container() { [ -f /.dockerenv ]; }
+
+if [ $# -eq 0 ]; then
+  if in_container; then
+    source "${SCRIPT_DIR}/panel.sh"
+    energiya_panel
+    exit
+  fi
+  source "${SCRIPT_DIR}/host-panel.sh"
+  energiya_host_panel "$PWD" energiya
+  exit
+fi
+
+case "$1" in
+-h | --help)
+  usage
+  exit 0
+  ;;
+help)
+  shift
+  VERB="${1:-}"
+  if [ -z "${VERB}" ]; then
+    usage
+    exit 0
+  fi
+  SCRIPT="$(script_for "${VERB}")" || {
+    usage >&2
+    exit 1
+  }
+  exec "${SCRIPT_DIR}/${SCRIPT}" -h
+  ;;
+esac
+
+VERB="$1"
+shift
+
+SCRIPT="$(script_for "${VERB}")" || {
+  usage >&2
+  exit 1
+}
+
+if in_container; then
+  printf '%s\n' 'energiya <verb> управляет контейнером с хоста. Внутри доступны: панель окружения (energiya без аргументов) и буран (buran).' >&2
+  exit 1
+fi
+
+exec "${SCRIPT_DIR}/${SCRIPT}" "$@"

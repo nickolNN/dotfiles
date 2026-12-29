@@ -1,0 +1,144 @@
+#!/usr/bin/env bash
+set -u
+
+SCRIPT_PATH="${BASH_SOURCE[0]}"
+while [ -L "$SCRIPT_PATH" ]; do
+  DIR="$(cd -P "$(dirname "$SCRIPT_PATH")" && pwd)"
+  SCRIPT_PATH="$(readlink "$SCRIPT_PATH")"
+  [[ "$SCRIPT_PATH" != /* ]] && SCRIPT_PATH="$DIR/$SCRIPT_PATH"
+done
+ROOT="$(cd -P "$(dirname "$SCRIPT_PATH")/.." && pwd)"
+
+usage() {
+  cat <<'EOF'
+buran — оркестратор pi-агентов «Буран». Полёт без экипажа.
+
+usage: buran [<verb> [args]]
+
+Буран — аппарат конвейера; его логика исполняется ТОЛЬКО внутри контейнера
+энергии (energiya) в папке dotfiles. На хосте buran — лаунчер (bash+docker):
+без аргументов открывает панель управления бураном (контейнер dotfiles,
+независимо от текущей папки), глаголы исполняет внутри через docker exec.
+Внутри контейнера без аргументов — интерактивный пульт полёта (fzf).
+-h — эта справка; help <verb> — справка по глаголу (доступны везде).
+
+Жизненный цикл полёта (внутри энергии):
+  orbit      взлёт: поднять сервисы (backend+frontend), ждать готовности
+  restart    перезапуск В ПОЛЁТЕ: сервисы перезапускаются, контейнер не трогается
+  land       посадка: остановить сервисы (контейнер садится с хоста: energiya)
+  telemetry  статус сервисов; telemetry -f — живые логи
+  analog     облёт аналога: сквозной прогон живой задачи (БТС-002)
+  dock       вход для разработки: внутри — pi-агент, с хоста — консоль контейнера
+
+Примеры:
+  buran                 # с хоста: панель бурана (dotfiles); внутри: пульт полёта
+  buran orbit           # взлёт
+  buran telemetry -f    # логи
+  buran help land       # справка по посадке
+  buran land            # посадка
+EOF
+}
+
+in_container() { [ -f /.dockerenv ]; }
+
+# Host launcher: buran logic stays inside the dotfiles container; here we only
+# orchestrate docker. No-args opens the dotfiles control panel; verbs are
+# docker exec'd into the running container.
+host_buran() {
+  local repo energ container verb
+  repo="$(cd -P "$ROOT/.." && pwd)"
+  energ="$repo/energ/bin"
+  verb="${1:-}"
+  if [ -z "$verb" ]; then
+    # shellcheck source=../../energ/bin/host-panel.sh
+    source "$energ/host-panel.sh"
+    energiya_host_panel "$repo" buran
+    return $?
+  fi
+  case "$verb" in
+  orbit | land | telemetry | restart | analog | dock)
+    container="$(bash "$energ/callsign.sh" "$repo" 2>/dev/null || true)"
+    if [ "$(docker inspect -f '{{.State.Status}}' "$container" 2>/dev/null)" != running ]; then
+      echo "✗ контейнер dotfiles не запущен. Поднимите: energiya launch --buran (или меню buran)." >&2
+      return 1
+    fi
+    if [ "$verb" = dock ]; then
+      exec docker exec -it -w /home/agent/workspace "$container" bash -l
+    fi
+    exec docker exec "$container" bash /home/agent/workspace/buran/bin/buran "$@"
+    ;;
+  *)
+    usage >&2
+    return 1
+    ;;
+  esac
+}
+
+verb_help() {
+  case "$1" in
+    orbit) exec bash "$ROOT/bin/orbit.sh" -h ;;
+    land) exec bash "$ROOT/bin/land.sh" -h ;;
+    restart) exec bash "$ROOT/bin/restart.sh" -h ;;
+    telemetry) exec bash "$ROOT/bin/telemetry.sh" -h ;;
+    analog) exec node "$ROOT/bin/analog.mjs" -h ;;
+    dock)
+      cat <<'DOCK'
+Использование: buran dock
+
+Вход для разработки. Внутри контейнера энергии: запуск pi-агента
+в корне workspace (/home/agent/workspace) — там же живёт история сессий.
+С хоста: интерактивная консоль контейнера dotfiles (bash -l).
+Сервисы конвейера поднимаются отдельно: buran orbit.
+DOCK
+      ;;
+    *) return 1 ;;
+  esac
+}
+
+# Inner supervisor ALWAYS runs locally, before the inside-only guard.
+if [ "${1:-}" = "__supervise-backend" ]; then
+  source "$ROOT/bin/flight.sh"
+  supervise_backend
+  exit $?
+fi
+
+case "${1:-}" in
+  -h|--help)
+    usage
+    exit 0
+    ;;
+  help)
+    shift
+    if [ $# -eq 0 ]; then usage; exit 0; fi
+    case "$1" in help|-h|--help) usage; exit 0 ;; esac
+    if verb_help "$1"; then exit 0; fi
+    echo "buran: неизвестный глагол «$1»." >&2
+    usage >&2
+    exit 1
+    ;;
+esac
+
+# Host: buran is a launcher (panel + docker exec into the dotfiles container).
+if ! in_container; then
+  host_buran "$@"
+  exit $?
+fi
+
+if [ $# -eq 0 ]; then
+  source "$ROOT/bin/panel.sh"
+  buran_panel
+  exit $?
+fi
+
+VERB="$1"
+shift
+
+case "$VERB" in
+  orbit) exec bash "$ROOT/bin/orbit.sh" "$@" ;;
+  land) exec bash "$ROOT/bin/land.sh" "$@" ;;
+  telemetry) exec bash "$ROOT/bin/telemetry.sh" "$@" ;;
+  restart) exec bash "$ROOT/bin/restart.sh" "$@" ;;
+  analog) exec node "$ROOT/bin/analog.mjs" "$@" ;;
+  dock) cd "$ROOT/.." && PI_SKIP_VERSION_CHECK=1 exec pi ;;
+  *) usage >&2; exit 1 ;;
+esac

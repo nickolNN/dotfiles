@@ -1,7 +1,7 @@
 ---
 name: refine
 description: >-
-  Adapter for the refine step of the issue-resolver pipeline: the `grilling`
+  Adapter for the refine step of the buran pipeline: the `grilling`
   interview through the `round` tool, producing `plan.md` and the `execution`
   object. Use when the refine step runs and a raw ticket must become a plan.
 ---
@@ -10,7 +10,7 @@ description: >-
 
 Refine sizes the work and writes the executor's brief. **The method lives in the
 `grilling` skill; the step's contract lives in
-`issue-resolver/prompts/step-refine.md` (repo-relative).**
+`buran/prompts/step-refine.md` (repo-relative).**
 This file only glues them: how the interview reaches the user here, where the
 answer goes, and what the step must not do.
 

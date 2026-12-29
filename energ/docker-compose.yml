@@ -1,0 +1,61 @@
+services:
+  agent:
+    build:
+      context: ..
+      dockerfile: energ/Dockerfile
+      args:
+        AGENT_UID: "${AGENT_UID:-1000}"
+        AGENT_GID: "${AGENT_GID:-1000}"
+      secrets:
+        - npmrc
+    image: energiya
+    container_name: energiya
+    command: sleep infinity
+    environment:
+      # Same label contract as launch.sh/dock.sh: the bridge matches
+      # notifications against ~/.pi-notify/<label>.attach. Compose cannot
+      # record that file itself (host-side tmux capture) — see README
+      # "Desktop notifications". When WORKSPACE points outside energ/,
+      # set PI_NOTIFY_LABEL to that folder's basename to match.
+      PI_NOTIFY_LABEL: "${PI_NOTIFY_LABEL:-energiya}"
+    volumes:
+      - "${WORKSPACE:-.}:/home/agent/workspace"
+      # .ssh is dir->dir and safe even if missing (Docker auto-creates it).
+      # NOTE: .gitconfig mount removed — a missing host file makes Docker
+      # create a DIRECTORY that can't mount over the image's baked-in
+      # ~/.gitconfig file (OCI "not a directory"). Pass git identity via
+      # `docker exec ... git config` instead.
+      - "${HOME}/.ssh:/home/agent/.ssh:ro"
+      - agent-sessions:/home/agent/.pi/agent/sessions
+      # Long-term memory: ONE volume shared by every container, so all agents
+      # (and all repos) share a single brain — see README "Long-term memory".
+      - agent-memory:/home/agent/.pi/agent/memory
+      # Shadow the host's node_modules with a private named volume: the host
+      # tree may hold macOS-built native modules and virtiofs IO is slow for
+      # small files. nocopy is essential — without it Docker seeds the volume
+      # from the host tree. It survives `docker compose down` (no -v), so a
+      # container recreate does not cost a reinstall. A fresh nocopy volume is
+      # root-owned, so chown it once (launch/dock do this automatically):
+      #   docker run --rm -u root -v agent-node-modules-energiya:/d \
+      #     energiya chown -R ${AGENT_UID:-1000}:${AGENT_GID:-1000} /d
+      - type: volume
+        source: agent-node-modules-energiya
+        target: /home/agent/workspace/node_modules
+        volume:
+          nocopy: true
+    ports: []
+    stdin_open: true
+    tty: true
+
+volumes:
+  agent-sessions:
+  agent-memory:
+  agent-node-modules-energiya:
+
+# npm registry secret for the build (mounted as .npmrc, never baked in).
+# Default /dev/null = empty npmrc = public npmjs. For the corporate
+# Artifactory registry set NPMRC_FILE=$HOME/.npmrc (assemble.sh does this
+# automatically with a reachability probe + fallback; compose does not).
+secrets:
+  npmrc:
+    file: ${NPMRC_FILE:-/dev/null}

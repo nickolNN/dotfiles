@@ -57,6 +57,13 @@ apply_link() {
 		# authoritative; preserve the live dir as a backup, then link.
 		backup "$l"
 	elif [[ -e $l ]]; then
+		# A live path resolving to the repo file itself means a parent dir is
+		# a symlink into the repo: backing up + linking would replace the repo
+		# file with a self-referential loop. Skip and report instead.
+		if [[ $(readlink -f "$l") == "$(readlink -f "$r")" ]]; then
+			printf 'SKIP     %s (resolves to the repo file itself; parent dir symlink?)\n' "$2"
+			return 0
+		fi
 		# Regular file where a link belongs. If the live file is NEWER than the
 		# repo copy, an Omarchy CLI replaced the link (atomic mktemp+mv) after
 		# the last sync — capture its content so the change survives as a diff.

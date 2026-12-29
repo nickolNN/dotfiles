@@ -1,6 +1,6 @@
-# Container toolchain (dotfiles-agent)
+# Container toolchain (energiya)
 
-The concrete tool map for the `dotfiles-agent` container; the abstract principle (the tool that owns the job before its shell equivalent) lives in `GLOBAL_AGENTS.md`.
+The concrete tool map for the `energiya` container; the abstract principle (the tool that owns the job before its shell equivalent) lives in `GLOBAL_AGENTS.md`.
 
 ## Verify in the order the tools fail
 
@@ -16,7 +16,7 @@ The concrete tool map for the `dotfiles-agent` container; the abstract principle
 3. **The tests that cover your change.** Name the test files, or use the
    runner's related-test selection (`vitest related <files>`,
    `jest --findRelatedTests <files>`). The full suite belongs to whoever owns
-   the whole: in the issue-resolver pipeline that is the `test` step, and N
+   the whole: in the buran pipeline that is the `test` step, and N
    workers running it at once is N× the wait on a shared machine.
 
 Leave your scope clean — every run green for the files you touched, with the
@@ -32,14 +32,22 @@ invented.
   pi-lens tools (`symbol_search`, `project_report`,
   `module_report`, `read_symbol`, `read_enclosing`, `lsp_navigation`,
   `ast_grep_search`, `lens_diagnostics`). Per-question triggers live in
-  `issue-resolver/prompts/lens.md`. A cold index answers
+  `buran/prompts/lens.md`. A cold index answers
   `available: false` and starts a background build — retry once, then decide.
 - Browser: MCP web tools first, `agent-browser` (system Chromium) as the
   fallback; playwright/puppeteer for scripted scenarios. Binaries are the
   image's own version (`PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright`).
 - Local proxy: `nginx` is installed — serve a repository's local proxy config
   natively; docker-in-docker does not work here.
+- Flight control: `buran` runs **only inside this container** —
+  `orbit`/`restart`/`land`/`telemetry`/`analog` drive the local services
+  (`flight.sh`), `dock` execs pi; on the host it refuses and points at
+  `energiya launch`. No args opens an fzf panel: `buran` → the flight panel,
+  `energiya` → the environment panel (listening ports from `/proc`, buran
+  services, tmux/pi sessions). The host side is a minimal bootstrap
+  (bash + docker, no fzf): `energiya <verb>` only, no-args prints help.
+  `help <verb>` and per-verb `-h` give Russian help.
 
 The full toolchain snapshot, durability and networking rules are in the
-`container-environment` skill; `dotfiles-agent/Dockerfile` is the authoritative
+`container-environment` skill; `energ/Dockerfile` is the authoritative
 list of what is installed.

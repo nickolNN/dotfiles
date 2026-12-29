@@ -31,17 +31,17 @@ common/pi/*.sh
 !common/pi/sync-thinking-rules.sh
 common/pi/web-search-cache/
 # Хостовые CA-сертификаты: содержимое игнорируется, но ПУСТАЯ папка обязана
-# оставаться в репо — на ней держится `COPY dotfiles-agent/certs/` в образ.
-dotfiles-agent/certs/*
-!dotfiles-agent/certs/.gitkeep
-!dotfiles-agent/certs/README.md
+# оставаться в репо — на ней держится `COPY energ/certs/` в образ.
+energ/certs/*
+!energ/certs/.gitkeep
+!energ/certs/README.md
 node_modules/
 .vitest/
 
-.issue-resolver/
+.buran/
 
 # рантайм/артефакты агентских прогонов (не контент репо)
 .pnpm-store/
 /.issue-step-result.json
 /plan.md
-issue-resolver/backend/test-results/
+buran/backend/test-results/

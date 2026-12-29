@@ -3,15 +3,8 @@
 Items intentionally postponed during the omarchy merge. Each has a trigger
 that makes it actionable.
 
-- **Remove compat symlinks** (`alacritty`, `cliamp`, `nvim`, `pi`, `tmux`,
-  `Brewfile` at the repo root). Trigger: Mac re-deployed with `bin/dot deploy`
-  and its live links point at `common/`/`macos/` paths. Until then the compat
-  links keep old Mac symlinks resolving.
 - **Mac deploy session**. Trigger: next live session on a MacBook. Run
   `docs/HANDOFF-MAC.md` (full runbook, gotchas, verification checklist).
-- **zshrc reconciliation on Mac**. Trigger: Mac deploy session. The common
-  zshrc was reconstructed from AGENTS.md documentation, not from the live Mac
-  file; diff and merge the user's real tweaks.
 - **Legacy theme cleanup** (`common/pi/themes/hackerman.json`, `matrix.json`,
   `common/alacritty/themes/*`, nvim hackerman colorscheme). Trigger: theme
   snapshot proven stable on both platforms. The handmade hackerman is no
@@ -23,12 +16,41 @@ that makes it actionable.
 - **btop color_theme on Mac**. Trigger: Mac deploy. The theme file is linked
   as `themes/current.theme` (matches `color_theme = "current"` in btop.conf);
   verify it renders.
-- **Dangling Mac tmux heading.sh link**. Trigger: Mac deploy. The repo dropped
-  `heading.sh`; the old Mac live link `~/.config/tmux/heading.sh` will dangle
-  after pull — remove it during the Mac deploy session.
 - **Generalize menu LAN IP**. Done pre-push: InvokeAI menu entry switched from
   LAN IP to localhost. If other machines need the LAN address, make it a
   host-specific overlay.
 - **Third-party plugin reinstall manifest verification**. Trigger: new Linux
   machine bootstrap. `omarchy/plugins.manifest` lists git URLs; confirm
   `dot deploy` clones them correctly on a fresh machine.
+- **Move the shared core inside `buran/`** (`common/`, `agent-skills/`,
+  AGENTS.md). Trigger: explicit user signal — then a launch can mount
+  `buran/` alone. Today they stay at the dotfiles repo root, so launching
+  from the repo root mounts the root.
+- **TUI: host published/forwards overview** («информативное состояние
+  пробросов портов»: published `-p` + `channel` forwards + host-порты), not a
+  lazydocker clone. The inside environment panel already shows LISTEN ports
+  (from `/proc`); the host-side published/forward overview is deferred — the
+  host is a minimal bootstrap with no fzf. Trigger: user signal, or a host
+  overview that fits plain CLI output.
+
+## Done
+
+- **Rename to energiya + buran** (2026-12-28) — landed: folders `energ/` +
+  `buran/`; dispatchers `energiya <verb>` and `buran <verb>` with shared
+  `energ/bin/lib.sh`; `energ/install-cli.sh` symlinks `energiya` into
+  `~/.local/bin`; hard-cut identifiers (`BURAN_*`, `@buran/*`, `buran.db`,
+  `/buran/api/v1`, `.buran/`, `buran-<id>`); skill `buran-ops`; docs,
+  manifests and AGENTS.md synced; verified by grep across owned paths plus
+  repo typecheck / lint / related tests.
+
+- **Remove compat symlinks** — repo moved from `~/.config` to `~/dotfiles`;
+  every live link points straight at `common/`/`macos/`/`theme/` paths, root
+  compat symlinks deleted (`git rm`).
+- **Dangling Mac tmux heading.sh link** — `~/.config/tmux` is now a real
+  directory with only the manifest-linked `tmux.conf`; no heading.sh.
+- **zshrc reconciliation on Mac** — `common/zshrc` adopted from the live Mac
+  config (`~/.zshrc.bak.1798389180`), Linux platform branches kept. The
+  alias block moved to `~/.zshrc.local` (later retired by
+  `energ/install-cli.sh`); the YADRO key stays in pi's gitignored `models.json`
+  (no shell env export). Verified: `zsh -n` + clean interactive start
+  (0.22 s, plugins and completions loaded).

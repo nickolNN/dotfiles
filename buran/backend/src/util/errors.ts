@@ -1,0 +1,1 @@
+export { messageOf } from '@buran/shared';

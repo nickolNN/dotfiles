@@ -1,0 +1,83 @@
+import { mkdir, mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { RepoInfo } from '@buran/shared';
+import { buildApp } from '../src/app';
+import { createDb, dbPathFromEnv } from '../src/db/client';
+import { reconcileInterruptedRuns } from '../src/db/reconcile';
+import { FakeContainerController } from '../src/docker/controller';
+import { FakeMrClient } from '../src/pr/mr';
+import { InMemoryStepSessionRegistry } from '../src/pi/session-registry';
+import { InMemorySseHub } from '../src/sse/hub';
+import type { RepoResolverFactory } from '../src/repo-resolver/resolver';
+import type { ReposValidator } from '../src/repo-resolver/validate';
+import {
+  ScenarioController,
+  ScenarioGitService,
+  ScenarioPiRunner,
+  createScenarioDevOpsFactory,
+  registerScenarioRoutes,
+} from './e2e-scenarios';
+
+const bootstrapHoldMs = Number(process.env.E2E_BOOTSTRAP_HOLD_MS ?? 300);
+
+const fakeRepoInfo = (url: string): RepoInfo => ({
+  platform: 'github',
+  fullName: 'e2e/example',
+  defaultBranch: 'main',
+  branches: ['main', 'develop'],
+  language: 'TypeScript',
+  description: 'E2E fixture repository',
+  stars: 0,
+  isPrivate: false,
+  cloneUrl: url,
+  writeAccess: true,
+});
+
+const fakeReposValidator: ReposValidator = async (urls) =>
+  urls.map((url) => ({
+    url,
+    valid: true,
+    platform: 'github',
+    info: fakeRepoInfo(url),
+  }));
+
+const fakeResolverFactory: RepoResolverFactory = () => ({
+  resolve: async (url: string) => fakeRepoInfo(url),
+});
+
+const dataDir =
+  process.env.BURAN_DATA_DIR ??
+  (await mkdtemp(join(tmpdir(), 'buran-e2e-')));
+await mkdir(dataDir, { recursive: true });
+process.env.BURAN_DATA_DIR = dataDir;
+
+const db = createDb(dbPathFromEnv(process.env));
+reconcileInterruptedRuns(db);
+
+const scenarioController = new ScenarioController();
+const piRunner = new ScenarioPiRunner(scenarioController);
+
+const app = buildApp(db, {
+  container: new FakeContainerController(),
+  git: new ScenarioGitService(scenarioController),
+  pi: piRunner,
+  mr: new FakeMrClient(),
+  sse: new InMemorySseHub(),
+  control: new InMemoryStepSessionRegistry(),
+  repos: fakeReposValidator,
+  repoResolverFactory: fakeResolverFactory,
+  devopsFactory: createScenarioDevOpsFactory(scenarioController, {
+    holdMs: bootstrapHoldMs,
+  }),
+  workspaceRoot: join(dataDir, 'workspaces'),
+  local: true,
+});
+
+registerScenarioRoutes(app, { controller: scenarioController, runner: piRunner });
+
+const port = Number(process.env.PORT) || 8080;
+await app.listen({ host: '0.0.0.0', port });
+console.log(
+  `[e2e] buran test server on http://localhost:${port} (data: ${dataDir})`,
+);

@@ -1,7 +1,7 @@
 ---
 name: task-manager
 description: >
-  The task manager («менеджер задачи») of an issue-resolver task: answering
+  The task manager («менеджер задачи») of a buran task: answering
   the user's questions about the task, composing the report, proposing a new
   iteration, appending durable facts to TASK-NOTES.md. Use when spawned as
   the manager (report or chat ask run). Not for editing code — implementation

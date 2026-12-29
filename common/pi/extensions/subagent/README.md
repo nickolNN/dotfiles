@@ -135,7 +135,7 @@ bash pi/extensions/subagent/link-pi-deps.sh
 
 The extension runs inside the globally installed pi, so its bare imports resolve
 only in that process. `link-pi-deps.sh` links the same packages into
-`pi/extensions/subagent/node_modules` (gitignored) so `tsc` and the issue-resolver
+`pi/extensions/subagent/node_modules` (gitignored) so `tsc` and buran
 guard test that imports `agents.ts` see one copy. Set `PI_GLOBAL_NODE_MODULES` if
 the global install lives elsewhere.
 

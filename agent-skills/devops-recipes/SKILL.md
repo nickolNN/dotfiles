@@ -1,6 +1,6 @@
 ---
 name: devops-recipes
-description: DevOps recipes for the issue-resolver devops step. Use when the repository is a micro-frontend shell workspace or behind a proxy.
+description: DevOps recipes for the buran devops step. Use when the repository is a micro-frontend shell workspace or behind a proxy.
 ---
 
 # DevOps recipes: micro-frontend workspaces

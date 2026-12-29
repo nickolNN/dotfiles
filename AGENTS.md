@@ -13,9 +13,9 @@ manifest-driven symlinks (or generated copies) pointing into it.
   documentation an agent reads: change the behaviour it describes in the same
   change.
 - **Code comments: follow the nearest repo rule, and it wins.** The rule lives
-  next to the code — `issue-resolver/AGENTS.md` allows **none**, so there no
+  next to the code — `buran/AGENTS.md` allows **none**, so there no
   docstring and no `//`, and the non-obvious "why" goes to
-  `docs/DESIGN-NOTES.md`. A few comments are the fallback for repos that have
+  `buran/docs/DESIGN-NOTES.md`. A few comments are the fallback for repos that have
   no rule of their own, never a licence to add one where a repo says zero; a
   skill that likes explanatory comments (`clean-code`) loses to it. No Russian
   in code — not in a comment, docstring, or TODO. Russian stays only where it
@@ -34,9 +34,9 @@ there instead of trusting a summary here:
 | Deferred work and its triggers | `docs/BACKLOG.md` |
 | Mac deploy session runbook + gotchas | `docs/HANDOFF-MAC.md` |
 | The container I run in: toolchain, ports, durability | the `container-environment` skill |
-| Building and operating that container | `dotfiles-agent/README.md` |
-| Corporate CA / VPN trust | `dotfiles-agent/certs/README.md` |
-| The issue-resolver project | `issue-resolver/AGENTS.md`, then `docs/DESIGN-NOTES.md` |
+| Building and operating that container | `energ/README.md` |
+| Corporate CA / VPN trust | `energ/certs/README.md` |
+| The buran project | `buran/AGENTS.md`, then `buran/docs/DESIGN-NOTES.md` |
 
 The configs themselves are authoritative for their own details —
 `common/nvim/lua/`, `common/tmux/tmux.conf`, `common/alacritty/alacritty.toml`,
@@ -68,8 +68,9 @@ Three layers plus a theme snapshot:
   or push repo snapshot edits back into live state.
 
 Platform detection: `$OMARCHY_PATH` / `/usr/share/omarchy` → linux; Darwin → macos.
-Root compat symlinks (`tmux → common/tmux`, etc.) keep pre-restructure Mac links
-alive; their removal is deferred (`docs/BACKLOG.md`).
+The repo lives at `~/dotfiles` on both platforms; `~/.config` holds only live
+links and state. Root compat symlinks are removed — live links point straight
+at layer paths.
 
 A post-update hook (`omarchy/hooks/post-update.d/dotfiles-deploy.hook`) runs
 `dot deploy` + `dot status` after `omarchy update`, re-asserting links and
@@ -114,8 +115,9 @@ remain; cleanup is backlog).
 
 - Terminals on both platforms run **zsh** (`common/zshrc`, tracked), launched
   by Alacritty into tmux. The Linux system login shell stays bash (no chsh) so
-  Omarchy's bash integration is untouched; `~/.bashrc` user additions live in
-  managed blocks installed by `dotfiles-agent/install-aliases.sh`.
+  Omarchy's bash integration is untouched; `energ/install-cli.sh` symlinks
+  both `energiya` and `buran` into `~/.local/bin` on the host and inside the
+  container.
 - Zsh stack: `compinit` → fzf key-bindings → `zsh-autosuggestions` →
   `zsh-syntax-highlighting` (last, it re-wraps every ZLE widget). No plugin
   manager. Platform branches handle brew vs Arch paths; nvm lazy-loads from its
@@ -124,8 +126,9 @@ remain; cleanup is backlog).
   path` only enforces uniqueness on array assignment.
 - `~/.zshrc.local` (untracked) is sourced last for machine secrets/overrides.
 - After editing zshrc, verify: `zsh -n common/zshrc` then a clean interactive start.
-- The common zshrc was reconstructed from this documented stack; reconcile it
-  against the live Mac `~/.zshrc` during the Mac deploy session (backlog).
+- The common zshrc is adopted from the live Mac config (the reference setup);
+  machine-local overrides live in `~/.zshrc.local` (provider keys stay in the
+  gitignored `models.json`).
 
 ## Pi
 
@@ -133,7 +136,7 @@ remain; cleanup is backlog).
   symlink to the repo's `common/pi/`, fully git-backed.
 - **Linux:** `~/.pi/agent` stays the live agent dir; `dot deploy` links the
   repo-owned pieces (AGENTS.md, agents/, extensions/{subagent,question,
-  skill-tool,permissions,notify-desktop}, themes/{hackerman,matrix}, skills).
+  skill-tool,notify-desktop}, themes/{hackerman,matrix}, skills).
   Omarchy-owned pieces stay machine-local: `extensions/omarchy` (package),
   `themes/omarchy-system.json` (linked to the theme snapshot), auth, models,
   mcp, sessions, memory.
@@ -153,20 +156,64 @@ remain; cleanup is backlog).
   (`PI_MEMORY_DIR`), the shared `agent-memory` volume inside containers.
 - Runtime data (sessions, memory, npm, auth, caches) is gitignored.
 
-## dotfiles-agent
+## energiya
 
-`dotfiles-agent/` builds the image and the `agent-*` aliases. Two things that
-bite:
+`energ/` builds the `energiya` image and the `energiya` dispatcher — the host
+bootstrap and the in-container environment surface. Verbs group into folder
+verbs (`launch`, `dock`, `channel`, `callsign` — default `$PWD`) and general
+verbs (`assemble`, `abort`, `preflight`). On the host the prerequisites are
+bash + docker only (no fzf, no node): `energiya <verb>` is a plain docker CLI
+for any folder and no-args opens the zero-dependency **container control panel
+for the current folder** (`bin/host-panel.sh`) — CONTAINER ops only (raise
+energi, container console, port forward, stop, status); the b) link to the
+buran panel appears only when the folder has buran. Hard separation from the
+host `buran` flight panel — the two never mix action sets; docker-only
+orchestration, help via `-h`. The host launcher is portable — no
+`realpath`/`sha256sum`/`mapfile`/`readlink -f`; `energ/bin/portable.sh`
+provides `abspath_dir`/`hash256`/`hash8`. `energiya launch` builds and starts
+the folder's container and enters pi; `launch --no-pi` brings up container +
+overlay without entering; `launch --buran` bootstraps energi for the dotfiles
+repo root and enters the buran flight panel inside (host convenience — buran
+itself never runs on the host). Inside the container (fzf baked into the image) no-args
+opens the **environment panel** (панель окружения): container overview —
+listening ports from `/proc`, buran services, tmux/pi sessions — in any
+energi container, even without buran (the buran flight panel is service
+control, dotfiles-only). Help is Russian: every verb has
+`-h`, and `energiya help <verb>` works. Two things that bite:
 
 - Containers are per directory and disposable; durable state is in volumes, so
   recreating one is cheap. Changing ports or `AGENT_DOCKER_ARGS` *recreates* it,
-  killing whatever runs inside — set them before spawning.
-- `agent-skills/` is re-synced into the container on every launch, so a new
-  skill needs no rebuild — but a skill added to the **Dockerfile** list does,
-  and the launch overlay cannot add it.
+  killing whatever runs inside — set them before `energiya launch` / `dock`.
+- `agent-skills/` is re-synced into the container on every `energiya launch` /
+  `dock`, so a new skill needs no rebuild — but a skill added to the
+  **Dockerfile** list does, and the launch overlay cannot add it.
 
 The Dockerfile COPYs `common/pi/` and `common/nvim/` (post-restructure paths).
-Full detail: `dotfiles-agent/README.md`.
+Full detail: `energ/README.md`.
+
+## buran
+
+`buran/` holds the pipeline; `buran` is its dispatcher. The apparatus is
+**dotfiles-only**: buran logic runs only inside the dotfiles repo's energiya
+container — never in another folder's container, never on the host. On the
+host `buran` is a **launcher** (bash + docker): no-args opens the
+zero-dependency **dotfiles flight control panel** (`energ/bin/host-panel.sh`,
+cwd-independent — repo root = `buran/..`) — FLIGHT ops only (orbit / restart /
+land / telemetry / analog / the in-container flight panel), no container ops.
+Hard separation from the energiya container panel: the e) link always jumps
+to it (the carrier), and it links back via b) when the folder has buran.
+Verbs (`orbit`/`land`/`telemetry`/`restart`/`analog`) `docker exec`
+into the running dotfiles container (hint if stopped), `dock` opens its
+console (`bash -l`). Energiya launches in any folder; buran only in dotfiles —
+no container picker. For one-command entry from the host use
+`energiya launch --buran`: it bootstraps energi and enters the flight panel
+inside. Flight verbs, all executed in-container: `orbit` (взлёт:
+backend + frontend up, wait for readiness), `restart` (перезапуск в полёте:
+services only), `land` (посадка: stop the services — tearing the container down
+is host-side `energiya`), `telemetry` (service status; `-f` tails logs),
+`analog` (test flight), `dock` (`exec pi`). With no args INSIDE it opens the
+flight panel — service control (fzf, shared frozen `energ/bin/panel-lib.sh`
+engine). Russian help, `help <verb>`, per-verb `-h`.
 
 ## Branches
 
