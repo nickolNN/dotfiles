@@ -80,7 +80,11 @@ describe('процессы рабочей папки задачи', () => {
 
   it('находит процесс, у которого путь папки есть только в командной строке', async () => {
     const ws = tempRoot();
-    const child = spawnDetached('sh', ['-c', 'sleep 60', ws], tmpdir());
+    // `sleep 60 & wait`, а не просто `sleep 60`: bash заменяет процесс последней
+    // простой командой (exec-оптимизация) и выбрасывает позиционные аргументы —
+    // путь остался бы только в $0 и исчез бы из cmdline. `wait` — builtin, поэтому
+    // шелл живёт и полный argv с путём виден в /proc.
+    const child = spawnDetached('sh', ['-c', 'sleep 60 & wait', ws], tmpdir());
     await wait(200);
 
     const found = listWorkspaceProcesses(ws);

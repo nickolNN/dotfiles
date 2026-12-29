@@ -1,7 +1,7 @@
 import type { ChildProcess } from 'node:child_process';
 import { PipelineStep } from '@buran/shared';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { questionAllowed } from '../../../pi/extensions/question';
+import { questionAllowed } from '../../../common/pi/extensions/question';
 import { childRosterDirFor, stepChildAllow } from '../src/pi/child-agents';
 import type { PiRunOptions } from '../src/pi/runner';
 import { spawnRpcSession } from '../src/pi/rpc-spawn';

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   CHILD_EXCLUDED_TOOLS,
   discoverAgents,
-} from '../../../pi/extensions/subagent/agents';
+} from '../../../common/pi/extensions/subagent/agents';
 import { writeChildRoster } from '../src/pi/child-agents';
 
 const ENV_KEYS = [
