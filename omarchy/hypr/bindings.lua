@@ -28,7 +28,6 @@ hl.unbind("SUPER + SHIFT + A")
 
 -- Logitech MX Keys examples:
 -- o.bind("SUPER + SHIFT + S", nil, "omarchy-capture-screenshot")
-o.bind("F9", nil, "voxtype record toggle")
 -- o.bind("SUPER + PERIOD", nil, "omarchy-shell shell toggle omarchy.emojis")
 
 -- Command+Tab switches windows (macOS muscle memory); Option+Tab switches
@@ -56,11 +55,9 @@ o.bind("SUPER + SHIFT + TAB", "Reveal active window on top", hl.dsp.window.bring
 o.bind("ALT + TAB", "Next workspace", hl.dsp.focus({ workspace = "e+1" }))
 o.bind("ALT + SHIFT + TAB", "Previous workspace", hl.dsp.focus({ workspace = "e-1" }))
 
--- Dictation keys from before Alt + Space and Right Alt became the defaults.
--- Remove these lines to give the keys back to applications.
-if o.dictation_installed and o.dictation_installed() then
-  o.rebind("SUPER + CTRL + X", "Toggle dictation", "omarchy-dictation toggle")
-end
+-- Dictation rides on Omarchy's defaults (default/hypr/bindings/dictation.lua):
+-- Alt + Space toggles, holding Right Option is push-to-talk. The personal
+-- toggles (F9, Super + Ctrl + X) were removed in favour of the defaults.
 
 -- Copy and paste follow the macOS convention: Command copies and pastes
 -- everywhere, while Ctrl stays with the application (Ctrl+C keeps interrupting
