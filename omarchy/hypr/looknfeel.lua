@@ -16,6 +16,14 @@ o.window({ tag = "default-opacity" }, { opacity = "1.0 override 0.85 override" }
 o.window({ tag = "chromium-based-browser" }, { opacity = "1.0 override 0.85 override 1.0 override" })
 o.window({ tag = "firefox-based-browser" }, { opacity = "1.0 override 0.85 override 1.0 override" })
 
+-- btop floats over the tiling via Omarchy's floating-window tag (875x600 =
+-- 75x23 cells at font 14, under btop's 80x24 minimum for cpu/mem/net/proc, so
+-- it warns "Terminal size too small"). Tag size rules override class size
+-- rules, and a later tag rule wins over an earlier one — so give btop its own
+-- tag with a larger float (~95x29 cells) without resizing every other float.
+o.window("org.omarchy.btop", { tag = "+btop-float" })
+o.window({ tag = "btop-float" }, { size = { 1100, 760 } })
+
 -- https://wiki.hypr.land/Configuring/Basics/Variables/#general
 -- hl.config({
 --   general = {

@@ -75,10 +75,15 @@ window mirrors all windows and breaks Hyprland tiling. So:
   restoring is a deferred option (`docs/BACKLOG.md`). `default-terminal` is
   `tmux-256color` on both.
 - **Alacritty default window grid**: macOS 150×50; Omarchy 120×36
-  (`[window.dimensions]` in each platform overlay). btop needs ≥ 80×24 for
-  cpu/mem/net/proc; with font 14 a small default window fell under that
-  ("Terminal size too small"). 120×36 keeps the liked font 14 and gives btop
-  margin (verified: a new Omarchy window tiles to ~133×32 cells).
+  (`[window.dimensions]` per platform overlay) — a comfortable default for
+  tiled windows. Font 14 is kept on Linux (the user prefers it).
+- **btop float size**: btop needs ≥ 80×24 cells (cpu/mem/net/proc). It floats
+  over the tiling via Omarchy's `floating-window` tag (875×600 px = 75×23 at
+  font 14 → "Terminal size too small"); alacritty dimensions do not apply
+  because Hyprland forces the float size. Fix: a dedicated `btop-float` tag
+  sized 1100×760 (~95×29 cells) in `omarchy/hypr/looknfeel.lua`. Tag size rules
+  override class size rules, and a later tag rule wins over an earlier one, so
+  this targets btop only — other floating windows keep 875×600 (verified).
 
 ## Host terminal UI (docker + zsh)
 
