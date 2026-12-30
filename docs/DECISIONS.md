@@ -74,6 +74,11 @@ window mirrors all windows and breaks Hyprland tiling. So:
 - **tpm/tmux-sensible removed** (Brewfile dep dropped, defaults inlined);
   restoring is a deferred option (`docs/BACKLOG.md`). `default-terminal` is
   `tmux-256color` on both.
+- **Alacritty default window grid**: macOS 150×50; Omarchy 120×36
+  (`[window.dimensions]` in each platform overlay). btop needs ≥ 80×24 for
+  cpu/mem/net/proc; with font 14 a small default window fell under that
+  ("Terminal size too small"). 120×36 keeps the liked font 14 and gives btop
+  margin (verified: a new Omarchy window tiles to ~133×32 cells).
 
 ## Host terminal UI (docker + zsh)
 

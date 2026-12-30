@@ -13,6 +13,13 @@ shell = { program = "zsh", args = ["-l"] }
 padding = { x = 14, y = 14 }
 decorations = "None"
 
+# Default window grid: btop needs >= 80x24 for cpu/mem/net/proc. With font 14
+# a small default window falls under that ("Terminal size too small"), so
+# request a comfortable margin. macOS uses 150x50 (macos/alacritty-platform.toml).
+[window.dimensions]
+columns = 120
+lines = 36
+
 [keyboard]
 bindings = [
   { key = "Insert", mods = "Shift", action = "Paste" },
