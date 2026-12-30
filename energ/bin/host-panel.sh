@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
-# Host control panels: small zero-dependency bash menus (no fzf/node/tput).
+# Host control panels. Host dependencies are docker + zsh ONLY: the menu is a
+# pure-zsh TUI selector (zsh-menu.zsh — themed, arrow keys + type-to-filter),
+# with the original bash menu kept as a fallback for a host without zsh. fzf
+# and everything else live INSIDE the container (energ/bin/panel.sh panel_run).
 # Sourced by BOTH host dispatchers:
 #   energiya no-args (host) -> energiya_host_panel "$PWD"  energiya  (this folder)
 #   buran    no-args (host) -> energiya_host_panel "$REPO" buran     (dotfiles)
@@ -260,6 +263,41 @@ panel_pause() {
 }
 
 panel_loop() {
+  local dispatch="$1"
+  if command -v zsh >/dev/null 2>&1; then
+    panel_loop_zsh "$dispatch"
+  else
+    panel_loop_bash "$dispatch"
+  fi
+}
+
+# Host TUI: zsh renders the menu and returns the chosen key; bash dispatches it.
+# The frozen MENU_KEYS / MENU_LABELS / dispatch contract is unchanged — zsh is
+# only the UI half. Header is re-evaluated each loop and passed in for live status.
+panel_loop_zsh() {
+  local dispatch="$1" title header actions choice i
+  title="энергия"
+  [ "$MENU_MODE" = buran ] && title="буран"
+  while true; do
+    header="$(panel_header_fn 2>&1)"
+    actions=""
+    for i in "${!MENU_KEYS[@]}"; do
+      actions+="${MENU_KEYS[$i]}"$'\t'"${MENU_LABELS[$i]}"$'\n'
+    done
+    choice="$(zsh "${PANEL_DIR}/zsh-menu.zsh" "$title" "$header" "$actions")"
+    case "$choice" in
+    "" | q | Q) exit 0 ;;
+    *)
+      "$dispatch" "$choice"
+      MENU_CONTAINER="$(host_panel_container "$MENU_FOLDER")"
+      panel_pause
+      ;;
+    esac
+  done
+}
+
+# Fallback: original bash menu for a host without zsh.
+panel_loop_bash() {
   local dispatch="$1"
   while true; do
     panel_draw

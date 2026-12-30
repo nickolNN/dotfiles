@@ -35,9 +35,9 @@ that makes it actionable.
 - **TUI: host published/forwards overview** («информативное состояние
   пробросов портов»: published `-p` + `channel` forwards + host-порты), not a
   lazydocker clone. The inside environment panel already shows LISTEN ports
-  (from `/proc`); the host-side published/forward overview is deferred — the
-  host is a minimal bootstrap with no fzf. Trigger: user signal, or a host
-  overview that fits plain CLI output.
+  (from `/proc`); the host-side published/forward overview is deferred. The
+  host now has a pure-zsh TUI (`zsh-menu.zsh`, no fzf — host deps docker+zsh),
+  so a host overview can reuse that selector. Trigger: user signal.
 
 ## Done
 

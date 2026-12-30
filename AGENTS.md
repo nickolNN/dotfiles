@@ -121,10 +121,17 @@ remain; cleanup is backlog).
 ## Shell
 
 - Terminals on both platforms run **zsh** (`common/zshrc`, tracked), launched
-  by Alacritty into tmux. The Linux system login shell stays bash (no chsh) so
+  by Alacritty (tmux on macOS, plain zsh on Linux). The prompt is **starship**
+  (`common/starship.toml`, the Mac look: cyan ❯), initialized in `common/zshrc`.
+  The Linux system login shell stays bash (no chsh) so
   Omarchy's bash integration is untouched; `energ/install-cli.sh` symlinks
   both `energiya` and `buran` into `~/.local/bin` on the host and inside the
   container.
+- Host panel TUI: the `energiya`/`buran` no-args host menu is a **pure-zsh
+  selector** (`energ/bin/zsh-menu.zsh`: themed, arrows + type-to-filter), with
+  bash orchestration (`panel_loop`) and a bash-menu fallback. Host deps are
+  **docker + zsh only**; fzf and the rest live inside the container
+  (`panel.sh` keeps the fzf `panel_run` engine).
 - Zsh stack: `compinit` → fzf key-bindings → `zsh-autosuggestions` →
   `zsh-syntax-highlighting` (last, it re-wraps every ZLE widget). No plugin
   manager. Platform branches handle brew vs Arch paths; nvm lazy-loads from its

@@ -75,6 +75,19 @@ window mirrors all windows and breaks Hyprland tiling. So:
   restoring is a deferred option (`docs/BACKLOG.md`). `default-terminal` is
   `tmux-256color` on both.
 
+## Host terminal UI (docker + zsh)
+
+The host layer keeps only two dependencies — docker and zsh. The host panel
+(`energiya`/`buran` no-args) renders its menu through a pure-zsh selector
+(`energ/bin/zsh-menu.zsh`: cyan theme matching the starship look, arrow keys,
+direct number/letter keys, type-to-filter), while bash `panel_loop` owns
+orchestration and dispatches the returned key. The frozen MENU_KEYS /
+MENU_LABELS / dispatch contract is unchanged; a bash-menu fallback covers a
+host without zsh. fzf and every other tool stay inside the container, where
+`panel.sh` keeps the fzf `panel_run` engine. The zsh prompt itself is starship
+(`common/starship.toml`), initialized in `common/zshrc` — without that init zsh
+showed the stock `nick@omarchy %`.
+
 ## Public repo hygiene
 
 The repo is public. `shell.json` was scanned and holds no credentials (the
