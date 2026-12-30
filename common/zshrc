@@ -166,6 +166,16 @@ fi
 # zsh-autosuggestions'.
 [[ -r $syntax_highlighting ]] && source $syntax_highlighting
 
+# --- starship prompt ------------------------------------------------------
+# The Mac look (common/starship.toml -> ~/.config/starship.toml): cyan ❯,
+# truncated directory, git branch/status. Without this init zsh falls back
+# to the stock %n@%m %# prompt (nick@host %). Guarded so a missing binary
+# degrades to the default prompt instead of erroring. Before .zshrc.local
+# so machine-local overrides can still tweak the prompt.
+if (( $+commands[starship] )); then
+	eval "$(starship init zsh)"
+fi
+
 # Machine-local overrides and secrets; untracked, never synced.
 # energ/install-cli.sh removes the legacy alias block from this file and
 # symlinks `energiya` into ~/.local/bin (no ZLE widgets involved, so loading
